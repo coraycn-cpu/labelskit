@@ -23,7 +23,7 @@ export const DEFAULT_CANVAS_UI: CanvasUiState = {
 	viewMode: "item",
 	selectedItemId: null,
 	leftPanelOpen: false,
-	rightPanelOpen: false,
+	rightPanelOpen: true,
 	showGrid: true,
 	viewport: {
 		zoom: 1,

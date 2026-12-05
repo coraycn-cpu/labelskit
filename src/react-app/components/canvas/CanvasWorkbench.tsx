@@ -2,21 +2,29 @@ import {
 	useCallback,
 	useEffect,
 	useMemo,
+	useRef,
 	useState,
 	type ReactNode,
 } from "react";
 import { Link } from "react-router-dom";
 import type { MaterialType } from "../../../shared/catalog";
 import type {
+	DesignItemParams,
 	DesignItemRecord,
 	ProjectBundleResponse,
 } from "../../../shared/design";
 import type { CanvasUiState, CanvasViewMode } from "../../../shared/canvas-ui";
 import {
+	applyItemParamPatch,
+	computeQuotePlaceholder,
+	sewPlacementFromGuide,
+} from "../../../shared/item-params";
+import {
 	loadCanvasUi,
 	saveCanvasUi,
 } from "../../lib/canvas-ui-storage";
-import { addProjectItem } from "../../lib/projects-api";
+import { addProjectItem, patchDesignItemParams } from "../../lib/projects-api";
+import { ItemParamDrawer } from "./ItemParamDrawer";
 import { MmCanvasViewport } from "./MmCanvasViewport";
 
 const MATERIAL_LABELS: Record<MaterialType, string> = {
@@ -43,6 +51,11 @@ export function CanvasWorkbench({
 	);
 	const [adding, setAdding] = useState(false);
 	const [addError, setAddError] = useState<string | null>(null);
+	const [savingItemId, setSavingItemId] = useState<string | null>(null);
+	const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+	const pendingSaveItemIdRef = useRef<string | null>(null);
+	const bundleRef = useRef(bundle);
+	bundleRef.current = bundle;
 
 	useEffect(() => {
 		setBundle(initialBundle);
@@ -72,6 +85,87 @@ export function CanvasWorkbench({
 	const selectedItem = useMemo(
 		() => bundle.items.find((i) => i.id === ui.selectedItemId) ?? bundle.items[0],
 		[bundle.items, ui.selectedItemId],
+	);
+
+	const projectQuoteLabel = useMemo(() => {
+		let totalCents = 0;
+		for (const item of bundle.items) {
+			const q = computeQuotePlaceholder(item.params);
+			const match = q.lineLabel.match(/\$([0-9.]+)/);
+			if (match) totalCents += Math.round(parseFloat(match[1]) * 100);
+		}
+		return `整套预估 $${(totalCents / 100).toFixed(2)}（占位）`;
+	}, [bundle.items]);
+
+	const flushItemSave = useCallback(async () => {
+		const itemId = pendingSaveItemIdRef.current;
+		pendingSaveItemIdRef.current = null;
+		if (!itemId) return;
+		const item = bundleRef.current.items.find((i) => i.id === itemId);
+		if (!item) return;
+		setSavingItemId(itemId);
+		try {
+			const updated = await patchDesignItemParams(
+				projectId,
+				itemId,
+				item.params,
+			);
+			setBundle(updated);
+			onBundleChange(updated);
+		} catch {
+			/* keep optimistic local state */
+		} finally {
+			setSavingItemId(null);
+		}
+	}, [projectId, onBundleChange]);
+
+	const scheduleItemSave = useCallback(
+		(itemId: string) => {
+			pendingSaveItemIdRef.current = itemId;
+			if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
+			saveTimerRef.current = setTimeout(() => {
+				void flushItemSave();
+			}, 450);
+		},
+		[flushItemSave],
+	);
+
+	useEffect(
+		() => () => {
+			if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
+		},
+		[],
+	);
+
+	const updateItemParams = useCallback(
+		(itemId: string, patch: Partial<DesignItemParams>) => {
+			let mergedPatch = { ...patch };
+			if (patch.sewGuideOffsetMm !== undefined) {
+				const item = bundle.items.find((i) => i.id === itemId);
+				if (item) {
+					mergedPatch = {
+						...patch,
+						sewPlacement: sewPlacementFromGuide(
+							item.params.sewPlacement,
+							patch.sewGuideOffsetMm,
+						),
+					};
+				}
+			}
+
+			setBundle((prev) => ({
+				...prev,
+				items: prev.items.map((item) => {
+					if (item.id !== itemId) return item;
+					return {
+						...item,
+						params: applyItemParamPatch(item.params, mergedPatch),
+					};
+				}),
+			}));
+			scheduleItemSave(itemId);
+		},
+		[bundle.items, scheduleItemSave],
 	);
 
 	const setViewMode = (viewMode: CanvasViewMode) => {
@@ -126,6 +220,9 @@ export function CanvasWorkbench({
 					{bundle.items
 						.map((i) => MATERIAL_LABELS[i.materialType])
 						.join(" · ")}
+				</p>
+				<p className="text-[length:var(--text-mark)] text-ochre">
+					{projectQuoteLabel}
 				</p>
 				<div className="ml-auto flex flex-wrap items-center gap-2">
 					<ViewModeToggle mode={ui.viewMode} onChange={setViewMode} />
@@ -238,6 +335,7 @@ export function CanvasWorkbench({
 						zoom={ui.viewport.zoom}
 						panX={ui.viewport.panX}
 						panY={ui.viewport.panY}
+						editableGuides={ui.viewMode === "item"}
 						onViewportChange={(next) =>
 							patchUi({
 								viewport: { ...ui.viewport, ...next },
@@ -246,10 +344,11 @@ export function CanvasWorkbench({
 						onSelectItem={(id) =>
 							patchUi({ selectedItemId: id, viewMode: "item" })
 						}
+						onItemParamsChange={updateItemParams}
 					/>
 					<p className="border-t border-line bg-linen/50 px-3 py-1.5 text-[length:var(--text-mark)] text-brown">
-						黄虚线：安全区 · 灰虚线：折线 · 砖红上缘：车缝边示意 ·
-						网格不导出生产文件
+						黄虚线：安全区 · 可拖动灰折线 / 砖红车缝边（单物料编辑）·
+						与右侧参数双向同步
 					</p>
 				</div>
 
@@ -262,10 +361,16 @@ export function CanvasWorkbench({
 					label="属性"
 				>
 					{selectedItem ? (
-						<ItemReadonlyPanel item={selectedItem} />
+						<ItemParamDrawer
+							item={selectedItem}
+							saving={savingItemId === selectedItem.id}
+							onChange={(patch) =>
+								updateItemParams(selectedItem.id, patch)
+							}
+						/>
 					) : (
 						<p className="text-[length:var(--text-mark)] text-brown">
-							选择物料查看参数（Phase 4 起可编辑）
+							选择物料以编辑商品参数
 						</p>
 					)}
 				</SideRail>
@@ -343,7 +448,7 @@ function SideRail({
 
 	return (
 		<aside
-			className={`flex w-56 shrink-0 flex-col border-line bg-paper p-3 ${side === "left" ? "border-r" : "border-l"}`}
+			className={`flex w-64 shrink-0 flex-col border-line bg-paper p-3 ${side === "left" ? "border-r" : "border-l"}`}
 		>
 			<button
 				type="button"
@@ -385,42 +490,5 @@ function ItemList({
 				</li>
 			))}
 		</ul>
-	);
-}
-
-function ItemReadonlyPanel({ item }: { item: DesignItemRecord }) {
-	const p = item.params;
-	return (
-		<dl className="space-y-2 text-[length:var(--text-mark)]">
-			<div>
-				<dt className="text-brown">物料</dt>
-				<dd className="text-ink">{item.name}</dd>
-			</div>
-			<div>
-				<dt className="text-brown">材质 / 工艺</dt>
-				<dd>
-					{p.material} · {p.process}
-				</dd>
-			</div>
-			<div>
-				<dt className="text-brown">尺寸 / 折法</dt>
-				<dd>
-					{p.finishedWidthMm}×{p.finishedHeightMm} mm · {p.foldMethod}
-				</dd>
-			</div>
-			<div>
-				<dt className="text-brown">车缝位 / 缝份</dt>
-				<dd>
-					{p.sewPlacement} · {p.seamAllowanceMm} mm
-				</dd>
-			</div>
-			<div>
-				<dt className="text-brown">数量</dt>
-				<dd>{p.quantity} pcs</dd>
-			</div>
-			<p className="rounded-[var(--radius-sm)] border border-ochre/50 bg-ai/30 px-2 py-1 text-brown">
-				参数双向同步与抽屉编辑见 Phase 4
-			</p>
-		</dl>
 	);
 }

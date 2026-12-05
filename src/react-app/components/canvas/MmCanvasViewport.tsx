@@ -1,10 +1,11 @@
 import { useCallback, useRef, useState } from "react";
-import type { DesignItemRecord } from "../../../shared/design";
+import type { DesignItemParams, DesignItemRecord } from "../../../shared/design";
 import {
 	CANVAS_PX_PER_MM,
 	CANVAS_RULER_PX,
 	type CanvasViewMode,
 } from "../../../shared/canvas-ui";
+import { withParamDefaults } from "../../../shared/item-params";
 import { suiteLayoutOffsetMm } from "../../lib/canvas-ui-storage";
 
 interface ViewportProps {
@@ -15,12 +16,17 @@ interface ViewportProps {
 	zoom: number;
 	panX: number;
 	panY: number;
+	editableGuides: boolean;
 	onViewportChange: (next: {
 		zoom?: number;
 		panX?: number;
 		panY?: number;
 	}) => void;
 	onSelectItem: (itemId: string) => void;
+	onItemParamsChange: (
+		itemId: string,
+		patch: Partial<DesignItemParams>,
+	) => void;
 }
 
 function mmToPx(mm: number): number {
@@ -39,10 +45,11 @@ export function MmCanvasViewport({
 	zoom,
 	panX,
 	panY,
+	editableGuides,
 	onViewportChange,
 	onSelectItem,
+	onItemParamsChange,
 }: ViewportProps) {
-	const containerRef = useRef<HTMLDivElement>(null);
 	const dragRef = useRef<{ x: number; y: number; panX: number; panY: number } | null>(
 		null,
 	);
@@ -62,6 +69,7 @@ export function MmCanvasViewport({
 		if (e.button !== 0 && e.button !== 1) return;
 		const target = e.target as HTMLElement;
 		if (target.closest("[data-canvas-item]")) return;
+		if (target.closest("[data-guide-handle]")) return;
 		e.currentTarget.setPointerCapture(e.pointerId);
 		dragRef.current = { x: e.clientX, y: e.clientY, panX, panY };
 		setIsPanning(true);
@@ -111,24 +119,15 @@ export function MmCanvasViewport({
 		<div className="relative flex min-h-0 flex-1 flex-col overflow-hidden bg-paper">
 			<div className="flex min-h-0 flex-1">
 				<div
-					className="shrink-0 bg-linen/90 border-r border-line"
+					className="shrink-0 border-r border-line bg-linen/90"
 					style={{ width: CANVAS_RULER_PX }}
 					aria-hidden
 				>
-					<VerticalRuler
-						zoom={zoom}
-						panY={panY}
-						heightMm={worldH}
-					/>
+					<VerticalRuler zoom={zoom} panY={panY} heightMm={worldH} />
 				</div>
 				<div className="flex min-h-0 min-w-0 flex-1 flex-col">
-					<HorizontalRuler
-						zoom={zoom}
-						panX={panX}
-						widthMm={worldW}
-					/>
+					<HorizontalRuler zoom={zoom} panX={panX} widthMm={worldW} />
 					<div
-						ref={containerRef}
 						role="application"
 						aria-label="毫米画板"
 						className={`relative min-h-[420px] flex-1 touch-none overflow-hidden bg-paper ${isPanning ? "cursor-grabbing" : "cursor-grab"}`}
@@ -153,6 +152,8 @@ export function MmCanvasViewport({
 								const selected = item.id === selectedItemId;
 								const showGuides =
 									viewMode === "item" || selected;
+								const guidesEditable =
+									editableGuides && selected && showGuides;
 								return (
 									<CanvasLabelItem
 										key={item.id}
@@ -161,12 +162,16 @@ export function MmCanvasViewport({
 										yMm={pos.y}
 										selected={selected}
 										showGuides={showGuides}
+										guidesEditable={guidesEditable}
 										dimmed={
 											viewMode === "item" &&
 											!selected &&
 											items.length > 1
 										}
 										onSelect={() => onSelectItem(item.id)}
+										onParamsChange={(patch) =>
+											onItemParamsChange(item.id, patch)
+										}
 									/>
 								);
 							})}
@@ -277,20 +282,58 @@ function CanvasLabelItem({
 	yMm,
 	selected,
 	showGuides,
+	guidesEditable,
 	dimmed,
 	onSelect,
+	onParamsChange,
 }: {
 	item: DesignItemRecord;
 	xMm: number;
 	yMm: number;
 	selected: boolean;
 	showGuides: boolean;
+	guidesEditable: boolean;
 	dimmed: boolean;
 	onSelect: () => void;
+	onParamsChange: (patch: Partial<DesignItemParams>) => void;
 }) {
-	const w = item.params.finishedWidthMm;
-	const h = item.params.finishedHeightMm;
-	const inset = 3;
+	const p = withParamDefaults(item.params);
+	const w = p.finishedWidthMm;
+	const h = p.finishedHeightMm;
+	const inset = p.safetyInsetMm;
+
+	const startGuideDrag = (
+		e: React.PointerEvent,
+		kind: "fold" | "sew",
+	) => {
+		if (!guidesEditable) return;
+		e.stopPropagation();
+		e.preventDefault();
+		const el = e.currentTarget as HTMLElement;
+		el.setPointerCapture(e.pointerId);
+		const rect = el.parentElement?.getBoundingClientRect();
+		if (!rect) return;
+
+		const onMove = (ev: PointerEvent) => {
+			const localY = (ev.clientY - rect.top) / CANVAS_PX_PER_MM;
+			if (kind === "fold") {
+				const ratio = Math.min(0.85, Math.max(0.15, localY / h));
+				onParamsChange({ foldLineRatio: ratio });
+			} else {
+				const offset = Math.min(h * 0.4, Math.max(0, localY));
+				onParamsChange({ sewGuideOffsetMm: offset });
+			}
+		};
+
+		const onUp = () => {
+			el.releasePointerCapture(e.pointerId);
+			window.removeEventListener("pointermove", onMove);
+			window.removeEventListener("pointerup", onUp);
+		};
+
+		window.addEventListener("pointermove", onMove);
+		window.addEventListener("pointerup", onUp);
+	};
 
 	return (
 		<button
@@ -300,7 +343,7 @@ function CanvasLabelItem({
 				e.stopPropagation();
 				onSelect();
 			}}
-			className={`absolute block border-2 bg-paper p-0 text-left transition-opacity ${selected ? "border-brick ring-2 ring-brick/30" : "border-ink/80 hover:border-brick"} ${dimmed ? "pointer-events-none opacity-25" : ""}`}
+			className={`absolute block border-2 bg-paper p-0 text-left transition-[width,height] duration-150 ${selected ? "border-brick ring-2 ring-brick/30" : "border-ink/80 hover:border-brick"} ${dimmed ? "pointer-events-none opacity-25" : ""}`}
 			style={{
 				left: mmToPx(xMm),
 				top: mmToPx(yMm),
@@ -320,20 +363,28 @@ function CanvasLabelItem({
 						}}
 						aria-hidden
 					/>
-					{hasFoldLine(item.params.foldMethod) ? (
+					{hasFoldLine(p.foldMethod) ? (
 						<div
-							className="pointer-events-none absolute inset-x-0 top-1/2 border-t-2 border-dashed border-line"
-							aria-hidden
+							data-guide-handle={guidesEditable ? "fold" : undefined}
+							role={guidesEditable ? "slider" : undefined}
+							aria-label="折线"
+							onPointerDown={(e) => startGuideDrag(e, "fold")}
+							className={`absolute inset-x-0 border-t-2 border-dashed border-line ${guidesEditable ? "cursor-row-resize" : "pointer-events-none"}`}
+							style={{ top: `${p.foldLineRatio * 100}%` }}
 						/>
 					) : null}
 					<div
-						className="pointer-events-none absolute inset-x-1 top-0 border-t-2 border-brick/80"
-						aria-label="车缝边示意"
+						data-guide-handle={guidesEditable ? "sew" : undefined}
+						role={guidesEditable ? "slider" : undefined}
+						aria-label="车缝边"
+						onPointerDown={(e) => startGuideDrag(e, "sew")}
+						className={`absolute inset-x-1 border-t-2 border-brick/80 ${guidesEditable ? "cursor-row-resize" : "pointer-events-none"}`}
+						style={{ top: mmToPx(p.sewGuideOffsetMm) }}
 					/>
 				</>
 			) : null}
-			<span className="flex h-full flex-col items-center justify-center px-1 text-center font-display text-[length:var(--text-mark)] leading-tight text-ink">
-				<span className="truncate">{item.params.templateName.slice(0, 12)}</span>
+			<span className="pointer-events-none flex h-full flex-col items-center justify-center px-1 text-center font-display text-[length:var(--text-mark)] leading-tight text-ink">
+				<span className="truncate">{p.templateName.slice(0, 12)}</span>
 				<span className="text-brown">
 					{w}×{h}mm
 				</span>
