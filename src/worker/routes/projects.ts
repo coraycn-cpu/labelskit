@@ -7,7 +7,9 @@ import type {
 	DesignItemParams,
 	DesignProjectContext,
 	ProjectBundleResponse,
+	UpdateDesignItemParamsBody,
 } from "../../shared/design";
+import { applyItemParamPatch } from "../../shared/item-params";
 import { buildStyleDetail, findCompanionStyleForProject } from "../catalog/detail";
 import { getStyleByIdOrSlug } from "../catalog/query";
 import { createDb, schema } from "../db";
@@ -203,6 +205,44 @@ projectRoutes.post("/:projectId/items", async (c) => {
 
 	const updated = await loadProjectBundle(db, projectId);
 	return c.json(updated, 201);
+});
+
+projectRoutes.patch("/:projectId/items/:itemId", async (c) => {
+	const projectId = c.req.param("projectId");
+	const itemId = c.req.param("itemId");
+	const body = (await c.req.json()) as UpdateDesignItemParamsBody;
+	const db = createDb(c.env.DB);
+
+	const row = await db
+		.select()
+		.from(schema.designItems)
+		.where(eq(schema.designItems.id, itemId))
+		.get();
+
+	if (!row || row.projectId !== projectId) {
+		return c.json({ error: "item_not_found" }, 404);
+	}
+
+	let current: DesignItemParams;
+	try {
+		current = JSON.parse(row.paramsJson) as DesignItemParams;
+	} catch {
+		return c.json({ error: "invalid_params" }, 500);
+	}
+
+	const next = applyItemParamPatch(current, body.params);
+	const now = Date.now();
+
+	await db
+		.update(schema.designItems)
+		.set({
+			paramsJson: JSON.stringify(next),
+			updatedAt: new Date(now),
+		})
+		.where(eq(schema.designItems.id, itemId));
+
+	const updated = await loadProjectBundle(db, projectId);
+	return c.json(updated);
 });
 
 projectRoutes.get("/:projectId", async (c) => {

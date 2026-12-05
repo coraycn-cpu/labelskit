@@ -29,6 +29,12 @@ export interface DesignItemParams {
 	sewEdge: string;
 	seamAllowanceMm: number;
 	quantity: number;
+	/** Canvas-synced fold line (0–1 from top); optional until Phase 4+. */
+	foldLineRatio?: number;
+	/** Canvas-synced safety inset (mm). */
+	safetyInsetMm?: number;
+	/** Canvas-synced sew guide offset from top (mm). */
+	sewGuideOffsetMm?: number;
 	leadTimeDaysMin: number;
 	leadTimeDaysMax: number;
 	moq: number;
@@ -107,4 +113,8 @@ export interface ProjectBundleResponse {
 
 export interface AddProjectItemBody {
 	materialType: MaterialType;
+}
+
+export interface UpdateDesignItemParamsBody {
+	params: Partial<DesignItemParams>;
 }

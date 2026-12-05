@@ -169,6 +169,9 @@ export function buildStyleDetail(style: StyleCard): StyleDetailPayload {
 		moq: style.moq,
 		referencePriceCents: style.referencePriceCents,
 		referencePriceNote: "最终价格以数量、工艺和配送配置为准",
+		foldLineRatio: 0.5,
+		safetyInsetMm: 3,
+		sewGuideOffsetMm: 0,
 	};
 
 	const projectDefaults: DesignProjectContext = {
