@@ -21,7 +21,7 @@
 	},
 	"vars": {
 		"APP_ENV": "development",
-		"APP_VERSION": "0.0.0-phase0"
+		"APP_VERSION": "0.1.0-phase1"
 	},
 	"assets": {
 		"binding": "ASSETS",
@@ -53,7 +53,7 @@
 			"name": "labelskit-staging",
 			"vars": {
 				"APP_ENV": "staging",
-				"APP_VERSION": "0.0.0-phase0"
+				"APP_VERSION": "0.1.0-phase1"
 			},
 			"observability": {
 				"enabled": true,
@@ -86,7 +86,7 @@
 			"name": "labelskit",
 			"vars": {
 				"APP_ENV": "production",
-				"APP_VERSION": "0.0.0-phase0"
+				"APP_VERSION": "0.1.0-phase1"
 			},
 			"observability": {
 				"enabled": true,
