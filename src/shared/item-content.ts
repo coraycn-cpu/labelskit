@@ -1,0 +1,50 @@
+/** Editable label content (Phase 5) — separate from production params. */
+
+export interface ItemContent {
+	logoText: string;
+	logoNote: string;
+	brandName: string;
+	composition: string;
+	sizeLabel: string;
+	languages: string[];
+	careSymbols: string[];
+	layoutHint: "stacked" | "compact" | "bilingual";
+}
+
+export const DEFAULT_ITEM_CONTENT: ItemContent = {
+	logoText: "YOUR BRAND",
+	logoNote: "",
+	brandName: "YOUR BRAND",
+	composition: "80% COTTON · 20% POLY",
+	sizeLabel: "M / L / XL",
+	languages: ["English"],
+	careSymbols: ["wash_30", "no_bleach", "tumble_low"],
+	layoutHint: "stacked",
+};
+
+export const CARE_SYMBOL_LABELS: Record<string, string> = {
+	wash_30: "30°",
+	no_bleach: "✕漂白",
+	tumble_low: "低温烘干",
+	iron_low: "低温熨烫",
+	dry_clean: "干洗",
+};
+
+export function contentFromProjectBrand(
+	brandName: string,
+	languages: string[],
+): ItemContent {
+	return {
+		...DEFAULT_ITEM_CONTENT,
+		logoText: brandName || DEFAULT_ITEM_CONTENT.logoText,
+		brandName: brandName || DEFAULT_ITEM_CONTENT.brandName,
+		languages: languages.length ? languages : DEFAULT_ITEM_CONTENT.languages,
+	};
+}
+
+export function mergeItemContent(
+	current: ItemContent,
+	patch: Partial<ItemContent>,
+): ItemContent {
+	return { ...current, ...patch };
+}

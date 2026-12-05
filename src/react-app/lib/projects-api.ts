@@ -1,4 +1,5 @@
 import type { MaterialType } from "../../shared/catalog";
+import type { ItemContent } from "../../shared/item-content";
 import type {
 	CreateProjectFromDetailBody,
 	CreateProjectResponse,
@@ -29,6 +30,21 @@ export function fetchProjectBundle(
 	projectId: string,
 ): Promise<ProjectBundleResponse> {
 	return getJson(`/api/projects/${encodeURIComponent(projectId)}`);
+}
+
+export function patchDesignItemContent(
+	projectId: string,
+	itemId: string,
+	content: Partial<ItemContent>,
+): Promise<ProjectBundleResponse> {
+	return getJson(
+		`/api/projects/${encodeURIComponent(projectId)}/items/${encodeURIComponent(itemId)}/content`,
+		{
+			method: "PATCH",
+			headers: { "Content-Type": "application/json" },
+			body: JSON.stringify({ content }),
+		},
+	);
 }
 
 export function patchDesignItemParams(

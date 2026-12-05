@@ -7,8 +7,14 @@ import type {
 	DesignItemParams,
 	DesignProjectContext,
 	ProjectBundleResponse,
+	UpdateDesignItemContentBody,
 	UpdateDesignItemParamsBody,
 } from "../../shared/design";
+import {
+	contentFromProjectBrand,
+	mergeItemContent,
+	type ItemContent,
+} from "../../shared/item-content";
 import { applyItemParamPatch } from "../../shared/item-params";
 import { buildStyleDetail, findCompanionStyleForProject } from "../catalog/detail";
 import { getStyleByIdOrSlug } from "../catalog/query";
@@ -28,6 +34,25 @@ function mergeItemParams(
 	patch?: Partial<DesignItemParams>,
 ): DesignItemParams {
 	return { ...base, ...patch };
+}
+
+function parseItemContent(
+	row: { contentJson: string | null },
+	context: DesignProjectContext,
+): ItemContent {
+	const base = contentFromProjectBrand(
+		context.brandName,
+		context.targetLanguages,
+	);
+	if (!row.contentJson) return base;
+	try {
+		return mergeItemContent(
+			base,
+			JSON.parse(row.contentJson) as Partial<ItemContent>,
+		);
+	} catch {
+		return base;
+	}
 }
 
 async function loadProjectBundle(
@@ -81,6 +106,7 @@ async function loadProjectBundle(
 				materialType: row.materialType as DesignItemParams["materialType"],
 				name: row.name,
 				params: JSON.parse(row.paramsJson) as DesignItemParams,
+				content: parseItemContent(row, context),
 				status: row.status,
 				sortOrder: row.sortOrder,
 			})),
@@ -116,6 +142,11 @@ projectRoutes.post("/from-detail", async (c) => {
 		updatedAt: new Date(now),
 	});
 
+	const initialContent = contentFromProjectBrand(
+		context.brandName,
+		context.targetLanguages,
+	);
+
 	await db.insert(schema.designItems).values({
 		id: itemId,
 		projectId,
@@ -124,6 +155,7 @@ projectRoutes.post("/from-detail", async (c) => {
 		materialType: style.materialType,
 		name: style.name,
 		paramsJson: JSON.stringify(params),
+		contentJson: JSON.stringify(initialContent),
 		status: "draft",
 		sortOrder: 0,
 		createdAt: new Date(now),
@@ -146,6 +178,7 @@ projectRoutes.post("/from-detail", async (c) => {
 			materialType: style.materialType,
 			name: style.name,
 			params,
+			content: initialContent,
 			status: "draft",
 			sortOrder: 0,
 		},
@@ -189,6 +222,11 @@ projectRoutes.post("/:projectId/items", async (c) => {
 	const sortOrder =
 		bundle.items.reduce((max, i) => Math.max(max, i.sortOrder), -1) + 1;
 
+	const itemContent = contentFromProjectBrand(
+		bundle.project.context.brandName,
+		bundle.project.context.targetLanguages,
+	);
+
 	await db.insert(schema.designItems).values({
 		id: itemId,
 		projectId,
@@ -197,6 +235,7 @@ projectRoutes.post("/:projectId/items", async (c) => {
 		materialType: style.materialType,
 		name: style.name,
 		paramsJson: JSON.stringify(params),
+		contentJson: JSON.stringify(itemContent),
 		status: "draft",
 		sortOrder,
 		createdAt: new Date(now),
@@ -205,6 +244,36 @@ projectRoutes.post("/:projectId/items", async (c) => {
 
 	const updated = await loadProjectBundle(db, projectId);
 	return c.json(updated, 201);
+});
+
+projectRoutes.patch("/:projectId/items/:itemId/content", async (c) => {
+	const projectId = c.req.param("projectId");
+	const itemId = c.req.param("itemId");
+	const body = (await c.req.json()) as UpdateDesignItemContentBody;
+	const db = createDb(c.env.DB);
+
+	const bundle = await loadProjectBundle(db, projectId);
+	if (!bundle) {
+		return c.json({ error: "project_not_found" }, 404);
+	}
+	const item = bundle.items.find((i) => i.id === itemId);
+	if (!item) {
+		return c.json({ error: "item_not_found" }, 404);
+	}
+
+	const next = mergeItemContent(item.content, body.content);
+	const now = Date.now();
+
+	await db
+		.update(schema.designItems)
+		.set({
+			contentJson: JSON.stringify(next),
+			updatedAt: new Date(now),
+		})
+		.where(eq(schema.designItems.id, itemId));
+
+	const updated = await loadProjectBundle(db, projectId);
+	return c.json(updated);
 });
 
 projectRoutes.patch("/:projectId/items/:itemId", async (c) => {
