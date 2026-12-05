@@ -1,0 +1,57 @@
+@import "tailwindcss";
+@import "./styles/tokens.css";
+
+/* Tailwind theme tokens — same Visual C freeze values as :root */
+@theme {
+	--color-ink: #252422;
+	--color-brown: #4b3830;
+	--color-moss: #536457;
+	--color-brick: #a24f3f;
+	--color-ochre: #b48645;
+	--color-linen: #eee9de;
+	--color-paper: #fbfaf6;
+	--color-line: #cfc8bb;
+	--color-ai: #e7d8b8;
+	--font-display: "Fraunces", "Noto Serif SC", "Songti SC", serif;
+	--font-body: "DM Sans", "Noto Sans SC", "Microsoft YaHei", sans-serif;
+}
+
+@layer base {
+	html {
+		color: var(--color-ink);
+		background-color: var(--color-linen);
+		font-family: var(--font-body);
+		line-height: 1.5;
+		text-rendering: optimizeLegibility;
+		-webkit-font-smoothing: antialiased;
+	}
+
+	body {
+		margin: 0;
+		min-width: 320px;
+		min-height: 100vh;
+	}
+
+	h1,
+	h2,
+	h3 {
+		font-family: var(--font-display);
+		font-weight: 560;
+		letter-spacing: -0.02em;
+		color: var(--color-ink);
+	}
+
+	a {
+		color: var(--color-brown);
+		text-decoration-thickness: 1px;
+		text-underline-offset: 3px;
+	}
+
+	a:hover {
+		color: var(--color-brick);
+	}
+
+	button {
+		font-family: inherit;
+	}
+}

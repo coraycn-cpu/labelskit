@@ -1,0 +1,29 @@
+/**
+ * Visual C — textile studio edit baseline (PDR freeze table).
+ * Shared CSS custom properties for non-Tailwind consumers.
+ */
+:root {
+	--color-ink: #252422;
+	--color-brown: #4b3830;
+	--color-moss: #536457;
+	--color-brick: #a24f3f;
+	--color-ochre: #b48645;
+	--color-linen: #eee9de;
+	--color-paper: #fbfaf6;
+	--color-line: #cfc8bb;
+	--color-ai: #e7d8b8;
+
+	--font-display: "Fraunces", "Noto Serif SC", "Songti SC", serif;
+	--font-body: "DM Sans", "Noto Sans SC", "Microsoft YaHei", sans-serif;
+
+	--text-hero: 2.25rem;
+	--text-module: 1.25rem;
+	--text-body: 0.9375rem;
+	--text-meta: 0.8125rem;
+	--text-mark: 0.6875rem;
+
+	--space: 8px;
+	--radius-sm: 2px;
+	--radius-md: 8px;
+	--border-hairline: 1px solid var(--color-line);
+}

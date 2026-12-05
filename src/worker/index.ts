@@ -1,0 +1,56 @@
+import { Hono } from "hono";
+import { createDb, schema } from "./db";
+
+const app = new Hono<{ Bindings: Env }>();
+
+app.get("/api/health", (c) =>
+	c.json({
+		ok: true,
+		service: "labelskit",
+		env: c.env.APP_ENV,
+		version: c.env.APP_VERSION,
+	}),
+);
+
+app.get("/api/meta", (c) =>
+	c.json({
+		phase: 0,
+		bindings: {
+			db: Boolean(c.env.DB),
+			files: Boolean(c.env.FILES),
+			kv: Boolean(c.env.KV),
+		},
+		tables: [
+			"users",
+			"templates",
+			"projects",
+			"design_items",
+			"user_state",
+		] as const,
+	}),
+);
+
+/** Smoke endpoint: counts placeholder rows (empty until seeded in later phases). */
+app.get("/api/schema-smoke", async (c) => {
+	const db = createDb(c.env.DB);
+	const [users, templates, projects, items, states] = await Promise.all([
+		db.select({ id: schema.users.id }).from(schema.users).limit(1),
+		db.select({ id: schema.templates.id }).from(schema.templates).limit(1),
+		db.select({ id: schema.projects.id }).from(schema.projects).limit(1),
+		db.select({ id: schema.designItems.id }).from(schema.designItems).limit(1),
+		db.select({ id: schema.userState.id }).from(schema.userState).limit(1),
+	]);
+
+	return c.json({
+		ok: true,
+		reachable: {
+			users: users.length >= 0,
+			templates: templates.length >= 0,
+			projects: projects.length >= 0,
+			designItems: items.length >= 0,
+			userState: states.length >= 0,
+		},
+	});
+});
+
+export default app;
