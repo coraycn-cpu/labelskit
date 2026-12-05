@@ -1,4 +1,5 @@
 import { Hono } from "hono";
+import { buildStyleDetail } from "../catalog/detail";
 import {
 	catalogMeta,
 	getStyleByIdOrSlug,
@@ -32,6 +33,19 @@ catalogRoutes.get("/styles/:idOrSlug", (c) => {
 		return c.json({ error: "style_not_found" }, 404);
 	}
 	return c.json({ style: item, meta: catalogMeta });
+});
+
+catalogRoutes.get("/styles/:idOrSlug/detail", (c) => {
+	const item = getStyleByIdOrSlug(c.req.param("idOrSlug"));
+	if (!item) {
+		return c.json({ error: "style_not_found" }, 404);
+	}
+	const detail = buildStyleDetail(item);
+	return c.json({
+		style: item,
+		detail,
+		meta: catalogMeta,
+	});
 });
 
 catalogRoutes.get("/suites/:idOrSlug", (c) => {

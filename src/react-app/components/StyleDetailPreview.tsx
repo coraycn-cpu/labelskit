@@ -1,0 +1,177 @@
+import { useState } from "react";
+import type { DetailPreviewMode, StyleDetailPayload } from "../../shared/design";
+import type { MaterialType, StylePreview } from "../../shared/catalog";
+import { SwatchPreview } from "./SwatchPreview";
+
+const tabs: { id: DetailPreviewMode; label: string }[] = [
+	{ id: "flat", label: "平面" },
+	{ id: "fold", label: "折叠" },
+	{ id: "garment", label: "衣服实装" },
+];
+
+interface StyleDetailPreviewProps {
+	preview: StylePreview;
+	materialType: MaterialType;
+	badge?: string;
+	detail: StyleDetailPayload;
+}
+
+export function StyleDetailPreview({
+	preview,
+	materialType,
+	badge,
+	detail,
+}: StyleDetailPreviewProps) {
+	const [mode, setMode] = useState<DetailPreviewMode>("flat");
+	const { itemDefaults, extras } = detail;
+	const scale = Math.min(1, 320 / Math.max(itemDefaults.finishedWidthMm, itemDefaults.finishedHeightMm));
+	const w = itemDefaults.finishedWidthMm * scale;
+	const h = itemDefaults.finishedHeightMm * scale;
+
+	return (
+		<div className="space-y-3">
+			<div className="flex flex-wrap items-center justify-between gap-2">
+				<p className="font-display text-lg text-ink">样式预览</p>
+				<div className="flex gap-1 rounded-[var(--radius-sm)] border border-line p-0.5">
+					{tabs.map((tab) => (
+						<button
+							key={tab.id}
+							type="button"
+							onClick={() => setMode(tab.id)}
+							className={`rounded-[var(--radius-sm)] px-2.5 py-1 text-[length:var(--text-mark)] ${
+								mode === tab.id
+									? "bg-ink text-paper"
+									: "text-brown hover:bg-linen"
+							}`}
+						>
+							{tab.label}
+						</button>
+					))}
+				</div>
+			</div>
+
+			<div className="relative min-h-[420px] border border-line bg-linen/40 p-6">
+				{mode === "garment" ? (
+					<GarmentPreview
+						materialType={materialType}
+						sewPlacement={itemDefaults.sewPlacement}
+						labelW={w}
+						labelH={h}
+						preview={preview}
+					/>
+				) : (
+					<div className="flex h-full min-h-[360px] items-center justify-center">
+						<div
+							className="relative border-2 border-brown/70 bg-paper shadow-sm"
+							style={{ width: w, height: h }}
+						>
+							{mode === "fold" ? (
+								<>
+									<div
+										className="absolute inset-x-0 top-1/2 border-t-2 border-dashed border-brick/80"
+										aria-hidden
+									/>
+									<p className="absolute -top-6 left-0 text-[length:var(--text-mark)] text-brown">
+										折线 · {itemDefaults.foldMethod}
+									</p>
+								</>
+							) : null}
+							<div
+								className="absolute inset-2 border border-dashed border-ochre/90"
+								aria-label="安全区"
+							/>
+							<div className="flex h-full flex-col items-center justify-center px-2 text-center">
+								<span className="font-display text-sm tracking-wide">
+									{preview.brandMark}
+								</span>
+								{preview.subtitle ? (
+									<span className="mt-1 text-[length:var(--text-mark)] text-brown">
+										{preview.subtitle}
+									</span>
+								) : null}
+							</div>
+							<p className="absolute -bottom-7 left-0 text-[length:var(--text-mark)] text-brown">
+								成品 {itemDefaults.finishedWidthMm}×
+								{itemDefaults.finishedHeightMm} mm · 展开{" "}
+								{extras.expandedSizeLabel}
+							</p>
+						</div>
+					</div>
+				)}
+			</div>
+
+			<p className="text-[length:var(--text-mark)] text-brown">
+				预览含成品比例、折线、安全区与实装定位示意；进入画板后可按 mm 精确修改。
+			</p>
+
+			<div className="border border-line bg-paper">
+				<SwatchPreview preview={preview} kind={materialType} badge={badge} />
+			</div>
+		</div>
+	);
+}
+
+function GarmentPreview({
+	materialType,
+	sewPlacement,
+	labelW,
+	labelH,
+	preview,
+}: {
+	materialType: MaterialType;
+	sewPlacement: string;
+	labelW: number;
+	labelH: number;
+	preview: StylePreview;
+}) {
+	const isSide = sewPlacement.includes("侧缝");
+	const isNeck = sewPlacement.includes("后领");
+
+	return (
+		<div className="mx-auto flex max-w-md flex-col items-center gap-2">
+			<svg
+				viewBox="0 0 200 220"
+				className="h-56 w-full text-brown"
+				aria-label="成衣实装定位示意"
+			>
+				<path
+					d="M40 55 L100 30 L160 55 L175 85 L160 200 L40 200 L25 85 Z"
+					fill="var(--color-paper)"
+					stroke="currentColor"
+					strokeWidth="2"
+				/>
+				<path
+					d="M100 30 L100 95"
+					stroke="currentColor"
+					strokeWidth="1.5"
+					strokeDasharray="4 4"
+				/>
+				{isNeck && materialType !== "care_label" ? (
+					<rect
+						x={100 - labelW / 4}
+						y={38}
+						width={labelW / 2}
+						height={labelH / 3}
+						fill="var(--color-moss)"
+						fillOpacity={0.35}
+						stroke="var(--color-brick)"
+					/>
+				) : null}
+				{isSide || materialType === "care_label" ? (
+					<rect
+						x={isSide ? 158 : 155}
+						y={110}
+						width={labelH / 3}
+						height={labelW / 2}
+						fill="var(--color-moss)"
+						fillOpacity={0.35}
+						stroke="var(--color-brick)"
+					/>
+				) : null}
+			</svg>
+			<p className="text-center text-[length:var(--text-meta)] text-brown">
+				{preview.brandMark} · {sewPlacement}
+			</p>
+		</div>
+	);
+}

@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import { createDb, schema } from "./db";
 import { catalogRoutes } from "./routes/catalog";
+import { projectRoutes } from "./routes/projects";
 
 const app = new Hono<{ Bindings: Env }>();
 
@@ -15,7 +16,7 @@ app.get("/api/health", (c) =>
 
 app.get("/api/meta", (c) =>
 	c.json({
-		phase: 1,
+		phase: 2,
 		bindings: {
 			db: Boolean(c.env.DB),
 			files: Boolean(c.env.FILES),
@@ -34,9 +35,14 @@ app.get("/api/meta", (c) =>
 				"/api/catalog",
 				"/api/catalog/meta",
 				"/api/catalog/styles/:idOrSlug",
+				"/api/catalog/styles/:idOrSlug/detail",
 				"/api/catalog/suites/:idOrSlug",
 			],
 		},
+		projectRoutes: [
+			"/api/projects/from-detail",
+			"/api/projects/:projectId",
+		],
 	}),
 );
 
@@ -64,5 +70,6 @@ app.get("/api/schema-smoke", async (c) => {
 });
 
 app.route("/api/catalog", catalogRoutes);
+app.route("/api/projects", projectRoutes);
 
 export default app;

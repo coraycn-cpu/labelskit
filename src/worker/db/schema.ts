@@ -42,6 +42,8 @@ export const projects = sqliteTable("projects", {
 	id: text("id").primaryKey(),
 	userId: text("user_id").references(() => users.id),
 	name: text("name").notNull(),
+	/** Shared brand / style context (DesignProject). */
+	contextJson: text("context_json").notNull().default("{}"),
 	status: text("status").notNull().default("draft"),
 	createdAt: integer("created_at", { mode: "timestamp_ms" })
 		.notNull()

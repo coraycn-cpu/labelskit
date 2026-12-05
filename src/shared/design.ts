@@ -1,0 +1,106 @@
+import type { GarmentType, MaterialType } from "./catalog";
+
+/** Project-level shared context (PDR §8.2) — placeholders in Phase 2. */
+export interface DesignProjectContext {
+	brandName: string;
+	styleCode: string;
+	garmentTypes: GarmentType[];
+	targetLanguages: string[];
+	salesMarket: string;
+	sourceStyleId: string;
+	sourceStyleName: string;
+	sourceStyleSlug: string;
+}
+
+/** Per-item production parameters (PDR §7.4, §8.3). */
+export interface DesignItemParams {
+	materialType: MaterialType;
+	templateId: string;
+	templateSlug: string;
+	templateName: string;
+	material: string;
+	finishedWidthMm: number;
+	finishedHeightMm: number;
+	expandedWidthMm: number;
+	expandedHeightMm: number;
+	foldMethod: string;
+	process: string;
+	sewPlacement: string;
+	sewEdge: string;
+	seamAllowanceMm: number;
+	quantity: number;
+	leadTimeDaysMin: number;
+	leadTimeDaysMax: number;
+	moq: number;
+	referencePriceCents: number;
+	referencePriceNote: string;
+}
+
+export type DetailPreviewMode = "flat" | "fold" | "garment";
+
+export interface ModifiableField {
+	id: string;
+	label: string;
+}
+
+export interface RecommendedMaterial {
+	materialType: MaterialType;
+	label: string;
+	styleId: string;
+	styleName: string;
+	reason: string;
+}
+
+export interface StyleDetailExtras {
+	applicableGarmentLabel: string;
+	expandedSizeLabel: string;
+	process: string;
+	defaultLanguages: string;
+	leadTimeLabel: string;
+	previewAspectRatio: number;
+	modifiableFields: ModifiableField[];
+	recommendedMaterials: RecommendedMaterial[];
+}
+
+export interface StyleDetailPayload {
+	styleId: string;
+	projectDefaults: DesignProjectContext;
+	itemDefaults: DesignItemParams;
+	extras: StyleDetailExtras;
+}
+
+export interface CreateProjectFromDetailBody {
+	sourceStyleId: string;
+	projectContext?: Partial<DesignProjectContext>;
+	itemParams?: Partial<DesignItemParams>;
+}
+
+export interface DesignProjectRecord {
+	id: string;
+	name: string;
+	status: string;
+	context: DesignProjectContext;
+	createdAt: string;
+}
+
+export interface DesignItemRecord {
+	id: string;
+	projectId: string;
+	templateId: string | null;
+	source: string;
+	materialType: MaterialType;
+	name: string;
+	params: DesignItemParams;
+	status: string;
+	sortOrder: number;
+}
+
+export interface CreateProjectResponse {
+	project: DesignProjectRecord;
+	firstItem: DesignItemRecord;
+}
+
+export interface ProjectBundleResponse {
+	project: DesignProjectRecord;
+	items: DesignItemRecord[];
+}
