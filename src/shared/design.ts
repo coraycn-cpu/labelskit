@@ -104,3 +104,7 @@ export interface ProjectBundleResponse {
 	project: DesignProjectRecord;
 	items: DesignItemRecord[];
 }
+
+export interface AddProjectItemBody {
+	materialType: MaterialType;
+}

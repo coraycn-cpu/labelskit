@@ -1,3 +1,4 @@
+import type { MaterialType } from "../../shared/catalog";
 import type {
 	CreateProjectFromDetailBody,
 	CreateProjectResponse,
@@ -27,4 +28,18 @@ export function fetchProjectBundle(
 	projectId: string,
 ): Promise<ProjectBundleResponse> {
 	return getJson(`/api/projects/${encodeURIComponent(projectId)}`);
+}
+
+export function addProjectItem(
+	projectId: string,
+	body: { materialType: MaterialType },
+): Promise<ProjectBundleResponse> {
+	return getJson(
+		`/api/projects/${encodeURIComponent(projectId)}/items`,
+		{
+			method: "POST",
+			headers: { "Content-Type": "application/json" },
+			body: JSON.stringify(body),
+		},
+	);
 }

@@ -16,7 +16,7 @@ app.get("/api/health", (c) =>
 
 app.get("/api/meta", (c) =>
 	c.json({
-		phase: 2,
+		phase: 3,
 		bindings: {
 			db: Boolean(c.env.DB),
 			files: Boolean(c.env.FILES),
@@ -41,6 +41,7 @@ app.get("/api/meta", (c) =>
 		},
 		projectRoutes: [
 			"/api/projects/from-detail",
+			"/api/projects/:projectId/items",
 			"/api/projects/:projectId",
 		],
 	}),
