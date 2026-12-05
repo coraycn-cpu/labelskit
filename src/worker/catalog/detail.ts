@@ -84,6 +84,23 @@ function pickCompanionStyle(
 	);
 }
 
+/** Resolve a catalog style to add as a companion material in a project. */
+export function findCompanionStyleForProject(
+	sourceStyleId: string,
+	materialType: MaterialType,
+): StyleCard | undefined {
+	const source = styleSeed.find((s) => s.id === sourceStyleId);
+	if (!source) return undefined;
+	const companion = pickCompanionStyle(
+		materialType,
+		source.styleTags,
+		source.id,
+	);
+	return companion ?? styleSeed.find(
+		(s) => s.status === "published" && s.materialType === materialType,
+	);
+}
+
 function buildRecommended(style: StyleCard): RecommendedMaterial[] {
 	const types = style.suiteMaterials ?? [];
 	const materialLabels = Object.fromEntries(

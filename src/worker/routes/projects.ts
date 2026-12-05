@@ -1,13 +1,14 @@
 import { eq } from "drizzle-orm";
 import { Hono } from "hono";
 import type {
+	AddProjectItemBody,
 	CreateProjectFromDetailBody,
 	CreateProjectResponse,
 	DesignItemParams,
 	DesignProjectContext,
 	ProjectBundleResponse,
 } from "../../shared/design";
-import { buildStyleDetail } from "../catalog/detail";
+import { buildStyleDetail, findCompanionStyleForProject } from "../catalog/detail";
 import { getStyleByIdOrSlug } from "../catalog/query";
 import { createDb, schema } from "../db";
 
@@ -25,6 +26,63 @@ function mergeItemParams(
 	patch?: Partial<DesignItemParams>,
 ): DesignItemParams {
 	return { ...base, ...patch };
+}
+
+async function loadProjectBundle(
+	db: ReturnType<typeof createDb>,
+	projectId: string,
+): Promise<ProjectBundleResponse | null> {
+	const projectRow = await db
+		.select()
+		.from(schema.projects)
+		.where(eq(schema.projects.id, projectId))
+		.get();
+
+	if (!projectRow) return null;
+
+	const items = await db
+		.select()
+		.from(schema.designItems)
+		.where(eq(schema.designItems.projectId, projectId));
+
+	let context: DesignProjectContext;
+	try {
+		context = JSON.parse(projectRow.contextJson) as DesignProjectContext;
+	} catch {
+		context = {
+			brandName: "",
+			styleCode: "",
+			garmentTypes: [],
+			targetLanguages: [],
+			salesMarket: "",
+			sourceStyleId: "",
+			sourceStyleName: "",
+			sourceStyleSlug: "",
+		};
+	}
+
+	return {
+		project: {
+			id: projectRow.id,
+			name: projectRow.name,
+			status: projectRow.status,
+			context,
+			createdAt: new Date(projectRow.createdAt).toISOString(),
+		},
+		items: items
+			.sort((a, b) => a.sortOrder - b.sortOrder)
+			.map((row) => ({
+				id: row.id,
+				projectId: row.projectId,
+				templateId: row.templateId,
+				source: row.source,
+				materialType: row.materialType as DesignItemParams["materialType"],
+				name: row.name,
+				params: JSON.parse(row.paramsJson) as DesignItemParams,
+				status: row.status,
+				sortOrder: row.sortOrder,
+			})),
+	};
 }
 
 projectRoutes.post("/from-detail", async (c) => {
@@ -59,7 +117,6 @@ projectRoutes.post("/from-detail", async (c) => {
 	await db.insert(schema.designItems).values({
 		id: itemId,
 		projectId,
-		/** Mock catalog ids are not in `templates` yet — link via paramsJson. */
 		templateId: null,
 		source: "template",
 		materialType: style.materialType,
@@ -95,63 +152,65 @@ projectRoutes.post("/from-detail", async (c) => {
 	return c.json(response, 201);
 });
 
-projectRoutes.get("/:projectId", async (c) => {
+projectRoutes.post("/:projectId/items", async (c) => {
 	const projectId = c.req.param("projectId");
+	const body = (await c.req.json()) as AddProjectItemBody;
 	const db = createDb(c.env.DB);
 
-	const projectRow = await db
-		.select()
-		.from(schema.projects)
-		.where(eq(schema.projects.id, projectId))
-		.get();
-
-	if (!projectRow) {
+	const bundle = await loadProjectBundle(db, projectId);
+	if (!bundle) {
 		return c.json({ error: "project_not_found" }, 404);
 	}
 
-	const items = await db
-		.select()
-		.from(schema.designItems)
-		.where(eq(schema.designItems.projectId, projectId));
-
-	let context: DesignProjectContext;
-	try {
-		context = JSON.parse(projectRow.contextJson) as DesignProjectContext;
-	} catch {
-		context = {
-			brandName: "",
-			styleCode: "",
-			garmentTypes: [],
-			targetLanguages: [],
-			salesMarket: "",
-			sourceStyleId: "",
-			sourceStyleName: "",
-			sourceStyleSlug: "",
-		};
+	if (
+		bundle.items.some((item) => item.materialType === body.materialType)
+	) {
+		return c.json({ error: "material_type_already_in_project" }, 409);
 	}
 
-	const response: ProjectBundleResponse = {
-		project: {
-			id: projectRow.id,
-			name: projectRow.name,
-			status: projectRow.status,
-			context,
-			createdAt: new Date(projectRow.createdAt).toISOString(),
-		},
-		items: items
-			.sort((a, b) => a.sortOrder - b.sortOrder)
-			.map((row) => ({
-				id: row.id,
-				projectId: row.projectId,
-				templateId: row.templateId,
-				source: row.source,
-				materialType: row.materialType as DesignItemParams["materialType"],
-				name: row.name,
-				params: JSON.parse(row.paramsJson) as DesignItemParams,
-				status: row.status,
-				sortOrder: row.sortOrder,
-			})),
-	};
+	const sourceStyleId = bundle.project.context.sourceStyleId;
+	const style = findCompanionStyleForProject(
+		sourceStyleId,
+		body.materialType,
+	);
+	if (!style) {
+		return c.json({ error: "companion_style_not_found" }, 404);
+	}
 
-	return c.json(response);
+	const detail = buildStyleDetail(style);
+	const params = mergeItemParams(detail.itemDefaults, {
+		quantity: bundle.items[0]?.params.quantity,
+	});
+
+	const itemId = crypto.randomUUID();
+	const now = Date.now();
+	const sortOrder =
+		bundle.items.reduce((max, i) => Math.max(max, i.sortOrder), -1) + 1;
+
+	await db.insert(schema.designItems).values({
+		id: itemId,
+		projectId,
+		templateId: null,
+		source: "template",
+		materialType: style.materialType,
+		name: style.name,
+		paramsJson: JSON.stringify(params),
+		status: "draft",
+		sortOrder,
+		createdAt: new Date(now),
+		updatedAt: new Date(now),
+	});
+
+	const updated = await loadProjectBundle(db, projectId);
+	return c.json(updated, 201);
+});
+
+projectRoutes.get("/:projectId", async (c) => {
+	const projectId = c.req.param("projectId");
+	const db = createDb(c.env.DB);
+	const bundle = await loadProjectBundle(db, projectId);
+	if (!bundle) {
+		return c.json({ error: "project_not_found" }, 404);
+	}
+	return c.json(bundle);
 });
