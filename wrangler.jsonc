@@ -1,0 +1,119 @@
+/**
+ * LabelsKit — single Worker (SPA assets + Hono API).
+ * Staging / production are isolated via `env.*` (separate Worker names, D1, R2, KV).
+ *
+ * Placeholder resource IDs work for local `vite` / Miniflare.
+ * Replace with real IDs from `wrangler d1 create` / `r2 bucket create` / `kv namespace create`
+ * before remote deploy.
+ */
+{
+	"$schema": "node_modules/wrangler/config-schema.json",
+	"name": "labelskit",
+	"main": "./src/worker/index.ts",
+	"compatibility_date": "2026-08-18",
+	"compatibility_flags": ["nodejs_compat"],
+	"upload_source_maps": true,
+	"observability": {
+		"enabled": true,
+		"traces": {
+			"enabled": true
+		}
+	},
+	"vars": {
+		"APP_ENV": "development",
+		"APP_VERSION": "0.0.0-phase0"
+	},
+	"assets": {
+		"binding": "ASSETS",
+		"not_found_handling": "single-page-application",
+		"run_worker_first": ["/api/*"]
+	},
+	"d1_databases": [
+		{
+			"binding": "DB",
+			"database_name": "labelskit-db",
+			"database_id": "00000000-0000-0000-0000-000000000001",
+			"migrations_dir": "src/worker/db/migrations"
+		}
+	],
+	"r2_buckets": [
+		{
+			"binding": "FILES",
+			"bucket_name": "labelskit-files"
+		}
+	],
+	"kv_namespaces": [
+		{
+			"binding": "KV",
+			"id": "00000000000000000000000000000001"
+		}
+	],
+	"env": {
+		"staging": {
+			"name": "labelskit-staging",
+			"vars": {
+				"APP_ENV": "staging",
+				"APP_VERSION": "0.0.0-phase0"
+			},
+			"observability": {
+				"enabled": true,
+				"traces": {
+					"enabled": true
+				}
+			},
+			"d1_databases": [
+				{
+					"binding": "DB",
+					"database_name": "labelskit-db-staging",
+					"database_id": "00000000-0000-0000-0000-000000000002",
+					"migrations_dir": "src/worker/db/migrations"
+				}
+			],
+			"r2_buckets": [
+				{
+					"binding": "FILES",
+					"bucket_name": "labelskit-files-staging"
+				}
+			],
+			"kv_namespaces": [
+				{
+					"binding": "KV",
+					"id": "00000000000000000000000000000002"
+				}
+			]
+		},
+		"production": {
+			"name": "labelskit",
+			"vars": {
+				"APP_ENV": "production",
+				"APP_VERSION": "0.0.0-phase0"
+			},
+			"observability": {
+				"enabled": true,
+				"traces": {
+					"enabled": true
+				}
+			},
+			"d1_databases": [
+				{
+					"binding": "DB",
+					"database_name": "labelskit-db",
+					"database_id": "00000000-0000-0000-0000-000000000003",
+					"migrations_dir": "src/worker/db/migrations"
+				}
+			],
+			"r2_buckets": [
+				{
+					"binding": "FILES",
+					"bucket_name": "labelskit-files"
+				}
+			],
+			"kv_namespaces": [
+				{
+					"binding": "KV",
+					"id": "00000000000000000000000000000003"
+				}
+			]
+		}
+	}
+}
