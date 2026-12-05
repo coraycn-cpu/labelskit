@@ -1,0 +1,1 @@
+ALTER TABLE `design_items` ADD `content_json` text DEFAULT '{}' NOT NULL;

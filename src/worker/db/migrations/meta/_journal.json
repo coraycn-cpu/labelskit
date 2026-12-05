@@ -15,6 +15,13 @@
       "when": 1796446960828,
       "tag": "0001_phase2_project_context",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1796447262313,
+      "tag": "0002_phase5_item_content",
+      "breakpoints": true
     }
   ]
 }

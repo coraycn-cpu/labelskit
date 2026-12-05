@@ -5,6 +5,7 @@ import {
 	CANVAS_RULER_PX,
 	type CanvasViewMode,
 } from "../../../shared/canvas-ui";
+import { CARE_SYMBOL_LABELS } from "../../../shared/item-content";
 import { withParamDefaults } from "../../../shared/item-params";
 import { suiteLayoutOffsetMm } from "../../lib/canvas-ui-storage";
 
@@ -383,12 +384,45 @@ function CanvasLabelItem({
 					/>
 				</>
 			) : null}
-			<span className="pointer-events-none flex h-full flex-col items-center justify-center px-1 text-center font-display text-[length:var(--text-mark)] leading-tight text-ink">
-				<span className="truncate">{p.templateName.slice(0, 12)}</span>
-				<span className="text-brown">
-					{w}×{h}mm
-				</span>
-			</span>
+			<LabelContentPreview item={item} widthMm={w} heightMm={h} />
 		</button>
+	);
+}
+
+function LabelContentPreview({
+	item,
+	widthMm,
+	heightMm,
+}: {
+	item: DesignItemRecord;
+	widthMm: number;
+	heightMm: number;
+}) {
+	const c = item.content;
+	const compact = c.layoutHint === "compact";
+	const care = c.careSymbols
+		.map((s) => CARE_SYMBOL_LABELS[s] ?? s)
+		.join(" ");
+
+	return (
+		<span
+			className={`pointer-events-none flex h-full w-full flex-col px-1 text-center leading-tight text-ink ${compact ? "justify-center gap-0" : "justify-center gap-0.5"}`}
+			style={{ fontSize: widthMm < 30 ? 8 : 10 }}
+		>
+			<span className="font-display tracking-wide">{c.logoText}</span>
+			{!compact ? (
+				<span className="text-brown">{c.brandName}</span>
+			) : null}
+			<span className="line-clamp-2 text-brown">{c.composition}</span>
+			<span className="text-brown">{c.sizeLabel}</span>
+			{care ? (
+				<span className="text-[length:var(--text-mark)] text-brown">
+					{care}
+				</span>
+			) : null}
+			<span className="text-brown/70">
+				{widthMm}×{heightMm}mm
+			</span>
+		</span>
 	);
 }

@@ -23,9 +23,25 @@ import {
 	loadCanvasUi,
 	saveCanvasUi,
 } from "../../lib/canvas-ui-storage";
-import { addProjectItem, patchDesignItemParams } from "../../lib/projects-api";
+import type {
+	AiAssistAction,
+	AiAssistResponse,
+	AiUndoSnapshot,
+} from "../../../shared/ai-assist";
+import type { ItemContent } from "../../../shared/item-content";
+import { mergeItemContent } from "../../../shared/item-content";
+import { requestAiAssist } from "../../lib/ai-api";
+import {
+	addProjectItem,
+	patchDesignItemContent,
+	patchDesignItemParams,
+} from "../../lib/projects-api";
+import { AiAssistPanel } from "./AiAssistPanel";
+import { ItemContentDrawer } from "./ItemContentDrawer";
 import { ItemParamDrawer } from "./ItemParamDrawer";
 import { MmCanvasViewport } from "./MmCanvasViewport";
+
+type RightPanelTab = "params" | "content";
 
 const MATERIAL_LABELS: Record<MaterialType, string> = {
 	care_label: "洗水标",
@@ -52,8 +68,19 @@ export function CanvasWorkbench({
 	const [adding, setAdding] = useState(false);
 	const [addError, setAddError] = useState<string | null>(null);
 	const [savingItemId, setSavingItemId] = useState<string | null>(null);
+	const [savingContentItemId, setSavingContentItemId] = useState<
+		string | null
+	>(null);
+	const [rightTab, setRightTab] = useState<RightPanelTab>("content");
+	const [aiLoading, setAiLoading] = useState(false);
+	const [aiPending, setAiPending] = useState<AiAssistResponse | null>(null);
+	const [undoStack, setUndoStack] = useState<AiUndoSnapshot[]>([]);
 	const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+	const contentSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
+		null,
+	);
 	const pendingSaveItemIdRef = useRef<string | null>(null);
+	const pendingContentItemIdRef = useRef<string | null>(null);
 	const bundleRef = useRef(bundle);
 	bundleRef.current = bundle;
 
@@ -130,11 +157,64 @@ export function CanvasWorkbench({
 		[flushItemSave],
 	);
 
+	const flushContentSave = useCallback(async () => {
+		const itemId = pendingContentItemIdRef.current;
+		pendingContentItemIdRef.current = null;
+		if (!itemId) return;
+		const item = bundleRef.current.items.find((i) => i.id === itemId);
+		if (!item) return;
+		setSavingContentItemId(itemId);
+		try {
+			const updated = await patchDesignItemContent(
+				projectId,
+				itemId,
+				item.content,
+			);
+			setBundle(updated);
+			onBundleChange(updated);
+		} finally {
+			setSavingContentItemId(null);
+		}
+	}, [projectId, onBundleChange]);
+
+	const scheduleContentSave = useCallback(
+		(itemId: string) => {
+			pendingContentItemIdRef.current = itemId;
+			if (contentSaveTimerRef.current) {
+				clearTimeout(contentSaveTimerRef.current);
+			}
+			contentSaveTimerRef.current = setTimeout(() => {
+				void flushContentSave();
+			}, 450);
+		},
+		[flushContentSave],
+	);
+
 	useEffect(
 		() => () => {
 			if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
+			if (contentSaveTimerRef.current) {
+				clearTimeout(contentSaveTimerRef.current);
+			}
 		},
 		[],
+	);
+
+	const updateItemContent = useCallback(
+		(itemId: string, patch: Partial<ItemContent>) => {
+			setBundle((prev) => ({
+				...prev,
+				items: prev.items.map((item) => {
+					if (item.id !== itemId) return item;
+					return {
+						...item,
+						content: mergeItemContent(item.content, patch),
+					};
+				}),
+			}));
+			scheduleContentSave(itemId);
+		},
+		[scheduleContentSave],
 	);
 
 	const updateItemParams = useCallback(
@@ -167,6 +247,88 @@ export function CanvasWorkbench({
 		},
 		[bundle.items, scheduleItemSave],
 	);
+
+	const runAiAssist = useCallback(
+		async (action: AiAssistAction) => {
+			if (!selectedItem) return;
+			setAiLoading(true);
+			setAiPending(null);
+			try {
+				const response = await requestAiAssist({
+					action,
+					projectId,
+					itemId: selectedItem.id,
+					content: selectedItem.content,
+					params: selectedItem.params,
+					projectBrandName: bundle.project.context.brandName,
+				});
+				setAiPending(response);
+			} catch {
+				setAiPending(null);
+			} finally {
+				setAiLoading(false);
+			}
+		},
+		[selectedItem, projectId, bundle.project.context.brandName],
+	);
+
+	const confirmAiPending = useCallback(() => {
+		if (!selectedItem || !aiPending) return;
+		const snapshot: AiUndoSnapshot = {
+			itemId: selectedItem.id,
+			content: { ...selectedItem.content },
+			params: aiPending.sewingProposal
+				? {
+						sewPlacement: selectedItem.params.sewPlacement,
+						sewGuideOffsetMm: selectedItem.params.sewGuideOffsetMm,
+					}
+				: undefined,
+		};
+		setUndoStack((prev) => [...prev, snapshot]);
+
+		if (aiPending.contentProposal) {
+			updateItemContent(
+				selectedItem.id,
+				aiPending.contentProposal.contentPatch,
+			);
+		}
+		if (aiPending.sewingProposal) {
+			updateItemParams(selectedItem.id, {
+				sewPlacement: aiPending.sewingProposal.sewPlacement,
+				sewGuideOffsetMm: aiPending.sewingProposal.sewGuideOffsetMm,
+			});
+		}
+		setAiPending(null);
+	}, [selectedItem, aiPending, updateItemContent, updateItemParams]);
+
+	const undoAiConfirm = useCallback(() => {
+		setUndoStack((prev) => {
+			const last = prev[prev.length - 1];
+			if (!last) return prev;
+			setBundle((b) => ({
+				...b,
+				items: b.items.map((item) => {
+					if (item.id !== last.itemId) return item;
+					let next = {
+						...item,
+						content: last.content,
+					};
+					if (last.params) {
+						next = {
+							...next,
+							params: applyItemParamPatch(item.params, last.params),
+						};
+					}
+					return next;
+				}),
+			}));
+			void patchDesignItemContent(projectId, last.itemId, last.content);
+			if (last.params) {
+				void patchDesignItemParams(projectId, last.itemId, last.params);
+			}
+			return prev.slice(0, -1);
+		});
+	}, [projectId]);
 
 	const setViewMode = (viewMode: CanvasViewMode) => {
 		patchUi({ viewMode });
@@ -361,24 +523,62 @@ export function CanvasWorkbench({
 					label="属性"
 				>
 					{selectedItem ? (
-						<ItemParamDrawer
-							item={selectedItem}
-							saving={savingItemId === selectedItem.id}
-							onChange={(patch) =>
-								updateItemParams(selectedItem.id, patch)
-							}
-						/>
+						<>
+							<div className="mb-2 flex rounded-[var(--radius-sm)] border border-line p-0.5">
+								{(["content", "params"] as const).map((tab) => (
+									<button
+										key={tab}
+										type="button"
+										onClick={() => setRightTab(tab)}
+										className={`flex-1 rounded-[var(--radius-sm)] px-2 py-0.5 text-[length:var(--text-mark)] ${
+											rightTab === tab
+												? "bg-ink text-paper"
+												: "text-brown"
+										}`}
+									>
+										{tab === "content"
+											? "内容"
+											: "生产参数"}
+									</button>
+								))}
+							</div>
+							{rightTab === "content" ? (
+								<ItemContentDrawer
+									content={selectedItem.content}
+									saving={
+										savingContentItemId === selectedItem.id
+									}
+									onChange={(patch) =>
+										updateItemContent(selectedItem.id, patch)
+									}
+								/>
+							) : (
+								<ItemParamDrawer
+									item={selectedItem}
+									saving={savingItemId === selectedItem.id}
+									onChange={(patch) =>
+										updateItemParams(selectedItem.id, patch)
+									}
+								/>
+							)}
+						</>
 					) : (
 						<p className="text-[length:var(--text-mark)] text-brown">
-							选择物料以编辑商品参数
+							选择物料以编辑内容与参数
 						</p>
 					)}
 				</SideRail>
 			</div>
 
-			<div className="border-t border-ai bg-ai/40 px-3 py-2 text-[length:var(--text-mark)] text-brown">
-				✦ AI 助手（占位）· 本阶段不接入生成与参数自动修改
-			</div>
+			<AiAssistPanel
+				loading={aiLoading}
+				pending={aiPending}
+				canUndo={undoStack.length > 0}
+				onRun={(action) => void runAiAssist(action)}
+				onConfirm={confirmAiPending}
+				onDismiss={() => setAiPending(null)}
+				onUndo={undoAiConfirm}
+			/>
 		</div>
 	);
 }

@@ -1,4 +1,5 @@
 import type { GarmentType, MaterialType } from "./catalog";
+import type { ItemContent } from "./item-content";
 
 /** Project-level shared context (PDR §8.2) — placeholders in Phase 2. */
 export interface DesignProjectContext {
@@ -97,8 +98,13 @@ export interface DesignItemRecord {
 	materialType: MaterialType;
 	name: string;
 	params: DesignItemParams;
+	content: ItemContent;
 	status: string;
 	sortOrder: number;
+}
+
+export interface UpdateDesignItemContentBody {
+	content: Partial<ItemContent>;
 }
 
 export interface CreateProjectResponse {

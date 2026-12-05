@@ -65,6 +65,7 @@ export const designItems = sqliteTable("design_items", {
 	materialType: text("material_type").notNull(),
 	name: text("name").notNull(),
 	paramsJson: text("params_json").notNull().default("{}"),
+	contentJson: text("content_json").notNull().default("{}"),
 	status: text("status").notNull().default("draft"),
 	sortOrder: integer("sort_order").notNull().default(0),
 	createdAt: integer("created_at", { mode: "timestamp_ms" })
