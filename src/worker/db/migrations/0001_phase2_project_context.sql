@@ -1,0 +1,1 @@
+ALTER TABLE `projects` ADD `context_json` text DEFAULT '{}' NOT NULL;

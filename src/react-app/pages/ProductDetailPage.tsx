@@ -1,5 +1,12 @@
 import { useEffect, useMemo, useState } from "react";
-import { Link, useParams, useSearchParams } from "react-router-dom";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
+import {
+	draftFromDetail,
+	ProductParamFields,
+	type ProductParamDraft,
+} from "../components/ProductParamFields";
+import { RecommendedMaterials } from "../components/RecommendedMaterials";
+import { StyleDetailPreview } from "../components/StyleDetailPreview";
 import { SwatchPreview } from "../components/SwatchPreview";
 import {
 	fetchStyle,
@@ -10,10 +17,12 @@ import {
 	type StyleCard,
 	type SuiteCard,
 } from "../lib/catalog-api";
+import { fetchStyleDetail, type StyleDetailResponse } from "../lib/detail-api";
+import { createProjectFromDetail } from "../lib/projects-api";
 
 type DetailPayload =
-	| { kind: "style"; item: StyleCard; meta: CatalogMeta }
-	| { kind: "suite"; item: SuiteCard; meta: CatalogMeta };
+	| { kind: "style"; item: StyleCard; meta: CatalogMeta; styleDetail: StyleDetailResponse | null }
+	| { kind: "suite"; item: SuiteCard; meta: CatalogMeta; styleDetail: null };
 
 interface DetailFetchState {
 	key: string | null;
@@ -26,12 +35,16 @@ export function ProductDetailPage() {
 	const [searchParams] = useSearchParams();
 	const preferSuite = searchParams.get("kind") === "suite";
 	const requestKey = `${productId}:${preferSuite ? "suite" : "style"}`;
+	const navigate = useNavigate();
 
 	const [fetchState, setFetchState] = useState<DetailFetchState>({
 		key: null,
 		detail: null,
 		error: null,
 	});
+	const [paramDraft, setParamDraft] = useState<ProductParamDraft | null>(null);
+	const [submitting, setSubmitting] = useState(false);
+	const [submitError, setSubmitError] = useState<string | null>(null);
 
 	useEffect(() => {
 		let cancelled = false;
@@ -44,18 +57,26 @@ export function ProductDetailPage() {
 			if (preferSuite) {
 				try {
 					const { suite, meta } = await fetchSuite(productId);
-					return { kind: "suite", item: suite, meta };
+					return { kind: "suite", item: suite, meta, styleDetail: null };
 				} catch {
-					/* fall through to style lookup */
+					/* fall through */
 				}
 			}
 
 			try {
-				const { style, meta } = await fetchStyle(productId);
-				return { kind: "style", item: style, meta };
+				const [{ style, meta }, styleDetail] = await Promise.all([
+					fetchStyle(productId),
+					fetchStyleDetail(productId).catch(() => null),
+				]);
+				return {
+					kind: "style",
+					item: style,
+					meta,
+					styleDetail,
+				};
 			} catch {
 				const { suite, meta } = await fetchSuite(productId);
-				return { kind: "suite", item: suite, meta };
+				return { kind: "suite", item: suite, meta, styleDetail: null };
 			}
 		}
 
@@ -84,6 +105,24 @@ export function ProductDetailPage() {
 		};
 	}, [productId, preferSuite, requestKey]);
 
+	useEffect(() => {
+		const sd =
+			fetchState.key === requestKey &&
+			fetchState.detail?.kind === "style"
+				? fetchState.detail.styleDetail
+				: null;
+		if (sd) {
+			setParamDraft(
+				draftFromDetail(
+					sd.detail.itemDefaults,
+					sd.detail.extras.defaultLanguages,
+				),
+			);
+		} else {
+			setParamDraft(null);
+		}
+	}, [fetchState, requestKey]);
+
 	const loading = fetchState.key !== requestKey;
 	const detail = fetchState.key === requestKey ? fetchState.detail : null;
 	const error = fetchState.key === requestKey ? fetchState.error : null;
@@ -100,11 +139,67 @@ export function ProductDetailPage() {
 		return map;
 	}, [detail]);
 
+	async function enterCanvas() {
+		if (detail?.kind !== "style" || !detail.styleDetail || !paramDraft) return;
+		setSubmitting(true);
+		setSubmitError(null);
+		try {
+			const { detail: sd } = detail.styleDetail;
+			const langs = paramDraft.targetLanguages
+				.split(/[+＋,，]/)
+				.map((s) => s.trim())
+				.filter(Boolean);
+			const result = await createProjectFromDetail({
+				sourceStyleId: detail.item.id,
+				projectContext: {
+					targetLanguages: langs.length
+						? langs
+						: sd.projectDefaults.targetLanguages,
+				},
+				itemParams: {
+					material: paramDraft.material,
+					foldMethod: paramDraft.foldMethod,
+					process: paramDraft.process,
+					sewPlacement: paramDraft.sewPlacement,
+					quantity: paramDraft.quantity,
+				},
+			});
+			navigate(`/canvas?projectId=${result.project.id}`);
+		} catch (err: unknown) {
+			setSubmitError(err instanceof Error ? err.message : "create_failed");
+		} finally {
+			setSubmitting(false);
+		}
+	}
+
+	const styleDetail =
+		detail?.kind === "style" ? detail.styleDetail?.detail : null;
+	const styleItem = detail?.kind === "style" ? detail.item : null;
+
+	const breadcrumbMaterial =
+		detail?.kind === "suite"
+			? "品牌套装"
+			: styleItem
+				? (materialLabels[styleItem.materialType] ?? styleItem.materialType)
+				: "";
+
 	return (
 		<section className="space-y-5">
-			<p className="text-[length:var(--text-meta)] text-ochre">
-				商品详情 · Phase 1 入口壳（完整参数与多视图预览见 Phase 2）
-			</p>
+			{detail ? (
+				<p className="text-[length:var(--text-meta)] text-brown">
+					<Link to="/" className="text-brown">
+						首页
+					</Link>
+					{" / "}
+					{breadcrumbMaterial}
+					{" / "}
+					<span className="text-ink">{detail.item.name}</span>
+				</p>
+			) : (
+				<p className="text-[length:var(--text-meta)] text-ochre">
+					商品详情
+				</p>
+			)}
 
 			{loading ? (
 				<p className="border border-dashed border-line bg-paper p-6 text-brown">
@@ -121,94 +216,152 @@ export function ProductDetailPage() {
 				</div>
 			) : null}
 
-			{detail ? (
+			{detail && styleItem && styleDetail && paramDraft ? (
+				<>
+					<div className="grid gap-6 lg:grid-cols-[1.15fr_1fr]">
+						<div className="border border-line bg-paper p-4">
+							<StyleDetailPreview
+								preview={styleItem.preview}
+								materialType={styleItem.materialType}
+								badge={
+									materialLabels[styleItem.materialType] ??
+									styleItem.materialType
+								}
+								detail={styleDetail}
+							/>
+						</div>
+
+						<div className="space-y-4 border border-line bg-paper p-6">
+							<div className="flex flex-wrap gap-1.5">
+								{styleItem.styleTags.map((tag) => (
+									<span
+										key={tag}
+										className="rounded-[var(--radius-sm)] border border-line px-1.5 py-0.5 text-[length:var(--text-mark)] text-brown"
+									>
+										{styleLabels[tag] ?? tag}
+									</span>
+								))}
+							</div>
+
+							<h1 className="font-display text-[length:var(--text-hero)] leading-tight">
+								{styleItem.name}
+							</h1>
+
+							<p className="text-[length:var(--text-body)] text-brown">
+								适合：{styleDetail.extras.applicableGarmentLabel}
+							</p>
+
+							<ProductParamFields
+								itemDefaults={styleDetail.itemDefaults}
+								extras={styleDetail.extras}
+								draft={paramDraft}
+								onChange={setParamDraft}
+							/>
+
+							<p className="text-[length:var(--text-mark)] text-brown">
+								默认车缝位（摘要）：{styleItem.defaultSewPlacement}
+							</p>
+
+							{styleItem.isPlaceholder ? (
+								<p className="rounded-[var(--radius-sm)] border border-ochre/50 bg-ai px-3 py-2 text-[length:var(--text-meta)] text-brown">
+									吊牌为 MVP 占位，完整吊牌生产能力将在后续阶段开放。
+								</p>
+							) : null}
+
+							<div>
+								<p className="font-display text-xl text-ink">
+									{formatMoq(styleItem.moq)} ·{" "}
+									{formatReferencePrice(
+										styleItem.referencePriceCents,
+									)}
+								</p>
+								<p className="text-[length:var(--text-mark)] text-brown">
+									{styleDetail.itemDefaults.referencePriceNote}
+								</p>
+							</div>
+
+							<div className="flex flex-wrap gap-3 pt-1">
+								<button
+									type="button"
+									disabled={submitting}
+									onClick={() => void enterCanvas()}
+									className="rounded-[var(--radius-sm)] bg-brick px-4 py-2 text-paper disabled:opacity-60"
+								>
+									{submitting
+										? "创建设计项目…"
+										: "用此样式进入多物料画板"}
+								</button>
+								<Link
+									to="/"
+									className="rounded-[var(--radius-sm)] border border-line px-4 py-2 text-brown no-underline hover:border-brown"
+								>
+									返回样式库
+								</Link>
+							</div>
+							{submitError ? (
+								<p className="text-brick text-[length:var(--text-meta)]">
+									创建项目失败：{submitError}
+								</p>
+							) : null}
+							<p className="text-[length:var(--text-meta)] text-brown">
+								当前样式将作为项目中的第一个物料；进入画板后仍可修改全部参数。
+							</p>
+						</div>
+					</div>
+
+					<div className="space-y-4 border border-line bg-paper p-6">
+						<h2 className="font-display text-xl text-ink">
+							可修改内容与配套物料
+						</h2>
+						<p className="text-[length:var(--text-body)] text-brown">
+							{styleDetail.extras.modifiableFields
+								.map((f) => `✓ ${f.label}`)
+								.join("　")}
+						</p>
+						<RecommendedMaterials
+							items={styleDetail.extras.recommendedMaterials}
+						/>
+						<p className="text-[length:var(--text-meta)] text-brown">
+							每种物料会独立确认尺寸、材质、折法、工艺和数量；品牌信息可在画板中选择同步。
+						</p>
+					</div>
+				</>
+			) : null}
+
+			{detail?.kind === "suite" ? (
 				<div className="grid gap-6 lg:grid-cols-[1fr_1fr]">
 					<div className="border border-line bg-paper p-3">
 						<SwatchPreview
 							preview={detail.item.preview}
-							kind={
-								detail.kind === "suite"
-									? "suite"
-									: detail.item.materialType
-							}
-							badge={
-								detail.kind === "suite"
-									? "品牌套装"
-									: (materialLabels[detail.item.materialType] ??
-										detail.item.materialType)
-							}
+							kind="suite"
+							badge="品牌套装"
 						/>
 					</div>
-
 					<div className="space-y-3 border border-line bg-paper p-6">
-						<div className="flex flex-wrap gap-1.5">
-							{detail.item.styleTags.map((tag) => (
-								<span
-									key={tag}
-									className="rounded-[var(--radius-sm)] border border-line px-1.5 py-0.5 text-[length:var(--text-mark)] text-brown"
-								>
-									{styleLabels[tag] ?? tag}
-								</span>
-							))}
-						</div>
-
-						<h1 className="font-display text-[length:var(--text-hero)] leading-tight">
+						<h1 className="font-display text-[length:var(--text-hero)]">
 							{detail.item.name}
 						</h1>
-
-						{detail.kind === "style" ? (
-							<>
-								<p className="text-[length:var(--text-body)] text-brown">
-									{detail.item.defaultMaterial} ·{" "}
-									{detail.item.defaultSize} · {detail.item.defaultFold}
-								</p>
-								<p className="text-[length:var(--text-meta)] text-brown">
-									默认车缝位：{detail.item.defaultSewPlacement}
-								</p>
-								{detail.item.isPlaceholder ? (
-									<p className="rounded-[var(--radius-sm)] border border-ochre/50 bg-ai px-3 py-2 text-[length:var(--text-meta)] text-brown">
-										吊牌为 MVP 占位，完整吊牌生产能力将在后续阶段开放。
-									</p>
-								) : null}
-								<p className="font-display text-xl text-ink">
-									{formatMoq(detail.item.moq)} ·{" "}
-									{formatReferencePrice(
-										detail.item.referencePriceCents,
-									)}
-								</p>
-							</>
-						) : (
-							<>
-								<p className="text-[length:var(--text-body)] text-brown">
-									包含物料：
-									{detail.item.materials
-										.map((m) => materialLabels[m] ?? m)
-										.join(" + ")}
-								</p>
-								<p className="font-display text-xl text-ink">
-									{formatMoq(detail.item.moq)} ·{" "}
-									{detail.item.referencePriceLabel}{" "}
-									{formatReferencePrice(
-										detail.item.referencePriceCents,
-									)}
-								</p>
-							</>
-						)}
-
-						<div className="flex flex-wrap gap-3 pt-2">
-							<Link
-								to="/canvas"
-								className="rounded-[var(--radius-sm)] bg-brick px-4 py-2 text-paper no-underline hover:text-paper hover:opacity-90"
-							>
-								进入多物料画板（壳）
-							</Link>
-							<Link
-								to="/"
-								className="rounded-[var(--radius-sm)] border border-line px-4 py-2 text-brown no-underline hover:border-brown hover:text-ink"
-							>
-								返回样式库
-							</Link>
-						</div>
+						<p className="text-[length:var(--text-body)] text-brown">
+							包含物料：
+							{detail.item.materials
+								.map((m) => materialLabels[m] ?? m)
+								.join(" + ")}
+						</p>
+						<p className="font-display text-xl text-ink">
+							{formatMoq(detail.item.moq)} ·{" "}
+							{detail.item.referencePriceLabel}{" "}
+							{formatReferencePrice(detail.item.referencePriceCents)}
+						</p>
+						<p className="text-[length:var(--text-meta)] text-brown">
+							套装详情请先选择单品样式进入参数确认；Phase 2
+							套装一键建项将在画板阶段扩展。
+						</p>
+						<Link
+							to="/"
+							className="inline-block rounded-[var(--radius-sm)] border border-line px-4 py-2 text-brown no-underline"
+						>
+							浏览套装内样式
+						</Link>
 					</div>
 				</div>
 			) : null}
