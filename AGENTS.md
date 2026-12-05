@@ -5,4 +5,6 @@
 - After changing bindings: `bun run cf-typegen`.
 - Schema changes: edit `src/worker/db/schema.ts` → `bun run db:generate` → migrate local/staging/production.
 - Visual C CSS tokens live in `src/react-app/styles/tokens.css` (PDR freeze). Do not introduce purple/glow SaaS themes.
-- Phase 0 only: no real catalog, canvas editor, quote engine, AI, or payment.
+- Phase 1: home style library from `/api/catalog` mock seed (`src/worker/catalog/seed.ts`). Do not hardcode catalog rows in React components.
+- Shared catalog types: `src/shared/catalog.ts`.
+- Out of scope until later phases: full detail editor, canvas, quote, AI, payment, Cloudflare remote deploy.
