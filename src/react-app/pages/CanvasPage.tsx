@@ -2,7 +2,10 @@ import { useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import type { ProjectBundleResponse } from "../../shared/design";
 import { CanvasWorkbench } from "../components/canvas/CanvasWorkbench";
-import { fetchProjectBundle } from "../lib/projects-api";
+import {
+	explainProjectError,
+	fetchProjectBundle,
+} from "../lib/projects-api";
 
 interface ProjectLoadState {
 	key: string | null;
@@ -83,7 +86,10 @@ export function CanvasPage() {
 	if (error || !bundle) {
 		return (
 			<div className="flex flex-1 flex-col items-center justify-center gap-3 p-8">
-				<p className="text-brick">无法加载项目：{error ?? "unknown"}</p>
+				<p className="text-brick">
+					无法加载项目：
+					{error ? explainProjectError(error) : "未知错误"}
+				</p>
 				<Link to="/" className="text-brown">
 					返回样式库
 				</Link>

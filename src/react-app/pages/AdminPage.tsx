@@ -4,11 +4,15 @@ import type { ProductTemplateRecord } from "../../shared/template-admin";
 import {
 	addTemplatePreset,
 	bootstrapAdminSeed,
+	clearAdminToken,
 	createAdminTemplate,
+	fetchAdminAuthStatus,
 	fetchAdminTemplate,
+	getAdminToken,
 	listAdminTemplates,
 	publishCheckTemplate,
 	publishTemplate,
+	setAdminToken,
 	unpublishTemplate,
 	updateAdminTemplate,
 } from "../lib/admin-api";
@@ -21,6 +25,9 @@ const MATERIAL_OPTIONS: { id: MaterialType; label: string }[] = [
 ];
 
 export function AdminPage() {
+	const [authRequired, setAuthRequired] = useState<boolean | null>(null);
+	const [tokenInput, setTokenInput] = useState(() => getAdminToken());
+	const [adminToken, setAdminTokenState] = useState(() => getAdminToken());
 	const [templates, setTemplates] = useState<ProductTemplateRecord[]>([]);
 	const [selectedId, setSelectedId] = useState<string | null>(null);
 	const [bundle, setBundle] = useState<Awaited<
@@ -42,30 +49,50 @@ export function AdminPage() {
 		setSelectedId(id);
 	}, []);
 
+	const loadAdmin = useCallback(async () => {
+		setLoading(true);
+		setMessage(null);
+		try {
+			await bootstrapAdminSeed();
+			const list = await refreshList();
+			if (list[0]) {
+				await loadBundle(list[0].id);
+			}
+		} catch (err: unknown) {
+			const msg = err instanceof Error ? err.message : "admin_load_failed";
+			if (msg === "admin_unauthorized") {
+				setMessage("管理口令错误或已过期，请重新输入");
+				clearAdminToken();
+			} else {
+				setMessage(msg);
+			}
+		} finally {
+			setLoading(false);
+		}
+	}, [loadBundle, refreshList]);
+
 	useEffect(() => {
 		let cancelled = false;
-		(async () => {
-			setLoading(true);
-			try {
-				await bootstrapAdminSeed();
-				const list = await refreshList();
-				if (!cancelled && list[0]) {
-					await loadBundle(list[0].id);
-				}
-			} catch (err: unknown) {
-				if (!cancelled) {
-					setMessage(
-						err instanceof Error ? err.message : "admin_load_failed",
-					);
-				}
-			} finally {
-				if (!cancelled) setLoading(false);
-			}
-		})();
+		void fetchAdminAuthStatus().then((status) => {
+			if (!cancelled) setAuthRequired(status.required);
+		});
 		return () => {
 			cancelled = true;
 		};
-	}, [loadBundle, refreshList]);
+	}, []);
+
+	useEffect(() => {
+		if (authRequired === null) return;
+		if (authRequired && !adminToken) return;
+		void loadAdmin();
+	}, [authRequired, adminToken, loadAdmin]);
+
+	function submitAdminToken() {
+		const next = tokenInput.trim();
+		setAdminToken(next);
+		setAdminTokenState(next);
+		setMessage(null);
+	}
 
 	const selected = useMemo(
 		() => templates.find((t) => t.id === selectedId) ?? bundle?.template,
@@ -163,8 +190,50 @@ export function AdminPage() {
 		);
 	}
 
+	if (authRequired === null) {
+		return (
+			<p className="border border-dashed border-line bg-paper p-6 text-brown">
+				检查后台访问策略…
+			</p>
+		);
+	}
+
+	if (authRequired && !adminToken) {
+		return (
+			<section className="mx-auto max-w-md space-y-4">
+				<h1 className="font-display text-2xl text-ink">后台管理</h1>
+				<p className="text-[length:var(--text-body)] text-brown">
+					请输入环境变量 <code>ADMIN_TOKEN</code> 对应的管理口令以继续。
+				</p>
+				<label className="block">
+					<span className="text-[length:var(--text-mark)] text-brown">
+						管理口令
+					</span>
+					<input
+						type="password"
+						className="mt-1 w-full border border-line bg-paper px-2 py-2 text-ink"
+						value={tokenInput}
+						onChange={(e) => setTokenInput(e.target.value)}
+					/>
+				</label>
+				<button
+					type="button"
+					className="rounded-[var(--radius-sm)] bg-brick px-4 py-2 text-paper"
+					onClick={submitAdminToken}
+				>
+					进入后台
+				</button>
+			</section>
+		);
+	}
+
 	return (
 		<section className="space-y-4">
+			{!authRequired ? (
+				<p className="rounded-[var(--radius-sm)] border border-ochre/50 bg-ai px-3 py-2 text-[length:var(--text-meta)] text-brown">
+					当前环境未配置 <code>ADMIN_TOKEN</code>，后台接口未启用口令校验（仅限本地开发）。
+				</p>
+			) : null}
 			<p className="text-[length:var(--text-meta)] text-ochre">
 				后台 · 商品模板与套装
 			</p>

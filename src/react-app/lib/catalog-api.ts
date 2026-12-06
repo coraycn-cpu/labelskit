@@ -1,3 +1,4 @@
+import { userFacingApiError } from "../../shared/api-errors";
 import type {
 	CatalogListResponse,
 	CatalogMeta,
@@ -35,9 +36,20 @@ function buildQuery(filters: CatalogFilters): string {
 async function getJson<T>(url: string): Promise<T> {
 	const res = await fetch(url);
 	if (!res.ok) {
-		throw new Error(`catalog_request_failed:${res.status}`);
+		const raw = await res.text();
+		throw new Error(
+			`catalog_request_failed:${res.status}:${raw}`,
+		);
 	}
 	return res.json() as Promise<T>;
+}
+
+export function explainCatalogError(message: string): string {
+	if (!message.startsWith("catalog_request_failed:")) return message;
+	const rest = message.slice("catalog_request_failed:".length);
+	const status = Number(rest.split(":")[0]) || 0;
+	const raw = rest.includes(":") ? rest.slice(rest.indexOf(":") + 1) : "";
+	return userFacingApiError(status, raw);
 }
 
 export function fetchCatalog(
@@ -60,6 +72,18 @@ export function fetchSuite(
 	idOrSlug: string,
 ): Promise<{ suite: SuiteCard; meta: CatalogMeta }> {
 	return getJson(`/api/catalog/suites/${encodeURIComponent(idOrSlug)}`);
+}
+
+export function fetchSuiteDetail(
+	idOrSlug: string,
+): Promise<{
+	suite: SuiteCard;
+	members: StyleCard[];
+	meta: CatalogMeta;
+}> {
+	return getJson(
+		`/api/catalog/suites/${encodeURIComponent(idOrSlug)}/detail`,
+	);
 }
 
 export function formatReferencePrice(cents: number): string {

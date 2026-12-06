@@ -392,37 +392,41 @@ function CanvasLabelItem({
 function LabelContentPreview({
 	item,
 	widthMm,
-	heightMm,
 }: {
 	item: DesignItemRecord;
 	widthMm: number;
 	heightMm: number;
 }) {
 	const c = item.content;
-	const compact = c.layoutHint === "compact";
+	const mt = item.materialType;
 	const care = c.careSymbols
 		.map((s) => CARE_SYMBOL_LABELS[s] ?? s)
 		.join(" ");
+	const fontSize = widthMm < 30 ? 7 : widthMm < 40 ? 8 : 9;
 
 	return (
 		<span
-			className={`pointer-events-none flex h-full w-full flex-col px-1 text-center leading-tight text-ink ${compact ? "justify-center gap-0" : "justify-center gap-0.5"}`}
-			style={{ fontSize: widthMm < 30 ? 8 : 10 }}
+			className="pointer-events-none flex h-full w-full flex-col justify-center gap-0.5 overflow-hidden px-0.5 py-0.5 text-center leading-tight text-ink"
+			style={{ fontSize }}
 		>
-			<span className="font-display tracking-wide">{c.logoText}</span>
-			{!compact ? (
-				<span className="text-brown">{c.brandName}</span>
+			<span className="truncate font-display tracking-wide">{c.logoText}</span>
+			{mt !== "size_label" ? (
+				<span className="truncate text-brown">{c.brandName}</span>
 			) : null}
-			<span className="line-clamp-2 text-brown">{c.composition}</span>
-			<span className="text-brown">{c.sizeLabel}</span>
-			{care ? (
-				<span className="text-[length:var(--text-mark)] text-brown">
-					{care}
+			{mt === "care_label" && c.composition ? (
+				<span className="line-clamp-3 break-all text-brown">
+					{c.composition}
 				</span>
 			) : null}
-			<span className="text-brown/70">
-				{widthMm}×{heightMm}mm
-			</span>
+			{(mt === "care_label" || mt === "size_label") && c.sizeLabel ? (
+				<span className="truncate text-brown">{c.sizeLabel}</span>
+			) : null}
+			{mt === "care_label" && care ? (
+				<span className="truncate text-brown">{care}</span>
+			) : null}
+			{mt === "hangtag" && c.logoNote ? (
+				<span className="line-clamp-2 text-brown">{c.logoNote}</span>
+			) : null}
 		</span>
 	);
 }

@@ -80,7 +80,12 @@ const SEEDS: Record<MaterialType, MaterialSeed> = {
 	},
 };
 
-export type ProjectEntryOrigin = "template" | "custom" | "upload" | "duplicated";
+export type ProjectEntryOrigin =
+	| "template"
+	| "suite"
+	| "custom"
+	| "upload"
+	| "duplicated";
 
 export function buildCustomProjectContext(
 	patch?: Partial<DesignProjectContext> & { entryOrigin?: ProjectEntryOrigin },

@@ -4,6 +4,7 @@ import {
 	buildPublishedStyleDetail,
 	getStyleByIdOrSlug,
 	getSuiteByIdOrSlug,
+	getSuiteMemberStyles,
 	listPublishedStyles,
 	listPublishedSuites,
 } from "../catalog/store";
@@ -68,4 +69,15 @@ catalogRoutes.get("/suites/:idOrSlug", async (c) => {
 		return c.json({ error: "suite_not_found" }, 404);
 	}
 	return c.json({ suite: item, meta: catalogMeta });
+});
+
+catalogRoutes.get("/suites/:idOrSlug/detail", async (c) => {
+	const db = createDb(c.env.DB);
+	const idOrSlug = c.req.param("idOrSlug");
+	const suite = await getSuiteByIdOrSlug(db, idOrSlug);
+	if (!suite) {
+		return c.json({ error: "suite_not_found" }, 404);
+	}
+	const members = await getSuiteMemberStyles(db, idOrSlug);
+	return c.json({ suite, members, meta: catalogMeta });
 });

@@ -13,7 +13,11 @@ import type {
 	DesignItemRecord,
 	ProjectBundleResponse,
 } from "../../../shared/design";
-import type { CanvasUiState, CanvasViewMode } from "../../../shared/canvas-ui";
+import {
+	CANVAS_PX_PER_MM,
+	type CanvasUiState,
+	type CanvasViewMode,
+} from "../../../shared/canvas-ui";
 import { applyItemParamPatch, sewPlacementFromGuide } from "../../../shared/item-params";
 import {
 	buildProjectQuotePayload,
@@ -343,16 +347,41 @@ export function CanvasWorkbench({
 
 	const zoomPercent = Math.round(ui.viewport.zoom * 100);
 
-	const fitCanvas = () => {
+	const fitCanvas = useCallback(() => {
+		const item =
+			bundle.items.find((i) => i.id === ui.selectedItemId) ??
+			bundle.items[0];
+		if (!item) return;
+		const p = item.params;
+		const labelW = p.finishedWidthMm * CANVAS_PX_PER_MM;
+		const labelH = p.finishedHeightMm * CANVAS_PX_PER_MM;
+		const narrow =
+			typeof window !== "undefined" && window.innerWidth < 768;
+		const avail =
+			typeof window !== "undefined"
+				? window.innerWidth - (narrow ? 56 : 120)
+				: 400;
+		const zoom = Math.min(
+			2.2,
+			Math.max(0.45, (avail * 0.72) / Math.max(labelW, labelH, 100)),
+		);
 		patchUi({
+			...(narrow
+				? { leftPanelOpen: false, rightPanelOpen: false }
+				: {}),
 			viewport: {
 				...ui.viewport,
-				zoom: 1,
-				panX: 48,
-				panY: 48,
+				zoom,
+				panX: narrow ? 20 : 48,
+				panY: narrow ? 28 : 48,
 			},
 		});
-	};
+	}, [bundle.items, patchUi, ui.selectedItemId, ui.viewport]);
+
+	useEffect(() => {
+		if (typeof window === "undefined" || window.innerWidth >= 768) return;
+		fitCanvas();
+	}, [projectId, fitCanvas]);
 
 	async function addCompanion(materialType: MaterialType) {
 		setAdding(true);
@@ -446,7 +475,7 @@ export function CanvasWorkbench({
 				</div>
 			</header>
 
-			<div className="flex min-h-0 flex-1">
+			<div className="relative flex min-h-0 flex-1">
 				<SideRail
 					side="left"
 					open={ui.leftPanelOpen}
@@ -551,6 +580,7 @@ export function CanvasWorkbench({
 							</div>
 							{rightTab === "content" ? (
 								<ItemContentDrawer
+									materialType={selectedItem.materialType}
 									content={selectedItem.content}
 									saving={
 										savingContentItemId === selectedItem.id
@@ -669,7 +699,7 @@ function SideRail({
 
 	return (
 		<aside
-			className={`flex w-64 shrink-0 flex-col border-line bg-paper p-3 ${side === "left" ? "border-r" : "border-l"}`}
+			className={`flex w-64 shrink-0 flex-col border-line bg-paper p-3 max-md:absolute max-md:top-0 max-md:z-30 max-md:max-h-full max-md:overflow-y-auto max-md:shadow-md ${side === "left" ? "border-r max-md:left-0" : "border-l max-md:right-0"}`}
 		>
 			<button
 				type="button"

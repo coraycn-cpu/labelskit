@@ -1,10 +1,16 @@
 import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import type { ProjectListEntry } from "../../shared/design";
-import { copyProject, listProjects } from "../lib/projects-api";
+import { projectStatusLabel } from "../../shared/project-status";
+import {
+	copyProject,
+	explainProjectError,
+	listProjects,
+} from "../lib/projects-api";
 
 const ORIGIN_LABEL: Record<string, string> = {
 	template: "模板",
+	suite: "套装",
 	custom: "自定义",
 	upload: "上传",
 	duplicated: "复购副本",
@@ -29,7 +35,11 @@ export function ProjectsHistoryPage() {
 			})
 			.catch((e) => {
 				if (!cancelled) {
-					setError(e instanceof Error ? e.message : "load_failed");
+					setError(
+						explainProjectError(
+							e instanceof Error ? e.message : "load_failed",
+						),
+					);
 				}
 			})
 			.finally(() => {
@@ -53,7 +63,11 @@ export function ProjectsHistoryPage() {
 				`/canvas?projectId=${encodeURIComponent(bundle.project.id)}`,
 			);
 		} catch (e) {
-			setError(e instanceof Error ? e.message : "copy_failed");
+			setError(
+				explainProjectError(
+					e instanceof Error ? e.message : "copy_failed",
+				),
+			);
 		} finally {
 			setCopyingId(null);
 		}
@@ -134,7 +148,7 @@ export function ProjectsHistoryPage() {
 						<div className="min-w-0 flex-1">
 							<p className="font-medium text-ink">{p.name}</p>
 							<p className="text-[length:var(--text-meta)] text-brown">
-								{p.itemCount} 物料 · {p.status} ·{" "}
+								{p.itemCount} 物料 · {projectStatusLabel(p.status)} ·{" "}
 								{ORIGIN_LABEL[p.entryOrigin ?? "template"] ?? "模板"} ·{" "}
 								{new Date(p.updatedAt).toLocaleString("zh-CN", {
 									timeZone: "Asia/Shanghai",

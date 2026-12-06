@@ -15,8 +15,7 @@ import {
 	computeQuoteForItem,
 	type ItemQuoteSnapshot,
 } from "../../../shared/quote";
-
-const FOLD_OPTIONS = ["中折", "对折", "平标", "无折"] as const;
+import { defaultSchemaFor } from "../../../shared/parameter-schemas";
 
 interface ItemParamDrawerProps {
 	item: DesignItemRecord;
@@ -26,6 +25,11 @@ interface ItemParamDrawerProps {
 
 export function ItemParamDrawer({ item, onChange, saving }: ItemParamDrawerProps) {
 	const p = withParamDefaults(item.params);
+	const schema = defaultSchemaFor(item.materialType);
+	const foldOptions =
+		schema.fields.find((f) => f.key === "foldMethod")?.options ?? [];
+	const sewOptions =
+		schema.fields.find((f) => f.key === "sewPlacement")?.options ?? [];
 	const confirmed = withParamConfirmations(item.params).paramConfirmations;
 	const check = useMemo(() => computeCheckPlaceholder(item.params), [item.params]);
 	const quote = useMemo(
@@ -127,9 +131,9 @@ export function ItemParamDrawer({ item, onChange, saving }: ItemParamDrawerProps
 							});
 						}}
 					>
-						{FOLD_OPTIONS.map((opt) => (
-							<option key={opt} value={opt}>
-								{opt}
+						{foldOptions.map((opt) => (
+							<option key={opt.value} value={opt.value}>
+								{opt.label}
 							</option>
 						))}
 					</select>
@@ -144,11 +148,29 @@ export function ItemParamDrawer({ item, onChange, saving }: ItemParamDrawerProps
 				</label>
 				<label className="block">
 					<span className="text-brown">车缝位</span>
-					<input
-						className="mt-0.5 w-full border border-line bg-paper px-2 py-1 text-ink"
-						value={p.sewPlacement}
-						onChange={(e) => onChange({ sewPlacement: e.target.value })}
-					/>
+					{sewOptions.length > 0 ? (
+						<select
+							className="mt-0.5 w-full border border-line bg-paper px-2 py-1 text-ink"
+							value={p.sewPlacement}
+							onChange={(e) =>
+								onChange({ sewPlacement: e.target.value })
+							}
+						>
+							{sewOptions.map((opt) => (
+								<option key={opt.value} value={opt.value}>
+									{opt.label}
+								</option>
+							))}
+						</select>
+					) : (
+						<input
+							className="mt-0.5 w-full border border-line bg-paper px-2 py-1 text-ink"
+							value={p.sewPlacement}
+							onChange={(e) =>
+								onChange({ sewPlacement: e.target.value })
+							}
+						/>
+					)}
 				</label>
 				<label className="block">
 					<span className="text-brown">车缝边 / 缝份</span>

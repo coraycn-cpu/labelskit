@@ -26,8 +26,18 @@ import {
 	rowToProductTemplate,
 } from "../catalog/store";
 import { createDb, schema } from "../db";
+import {
+	adminAuthRequired,
+	requireAdminToken,
+} from "../middleware/admin-auth";
 
 export const adminRoutes = new Hono<{ Bindings: Env }>();
+
+adminRoutes.get("/auth-status", (c) =>
+	c.json({ required: adminAuthRequired(c) }),
+);
+
+adminRoutes.use("/*", requireAdminToken);
 
 adminRoutes.get("/templates", async (c) => {
 	const db = createDb(c.env.DB);

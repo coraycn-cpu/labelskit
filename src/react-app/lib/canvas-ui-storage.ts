@@ -16,13 +16,20 @@ export function loadCanvasUi(projectId: string): CanvasUiState {
 		const raw = localStorage.getItem(canvasStorageKey(projectId));
 		if (!raw) return { ...DEFAULT_CANVAS_UI };
 		const parsed = JSON.parse(raw) as Partial<CanvasUiState>;
+		const narrow =
+			typeof window !== "undefined" && window.innerWidth < 768;
 		return {
 			...DEFAULT_CANVAS_UI,
 			...parsed,
 			version: 1,
+			leftPanelOpen: narrow ? false : (parsed.leftPanelOpen ?? DEFAULT_CANVAS_UI.leftPanelOpen),
+			rightPanelOpen: narrow ? false : (parsed.rightPanelOpen ?? DEFAULT_CANVAS_UI.rightPanelOpen),
 			viewport: {
 				...DEFAULT_CANVAS_UI.viewport,
 				...(parsed.viewport ?? {}),
+				...(narrow
+					? { zoom: Math.min(parsed.viewport?.zoom ?? 0.8, 0.85) }
+					: {}),
 			},
 		};
 	} catch {

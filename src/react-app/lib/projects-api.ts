@@ -4,6 +4,7 @@ import type {
 	CopyProjectBody,
 	CreateProjectFromCustomBody,
 	CreateProjectFromDetailBody,
+	CreateProjectFromSuiteBody,
 	CreateProjectFromUploadBody,
 	CreateProjectResponse,
 	ConfirmUploadBody,
@@ -16,6 +17,7 @@ import type {
 } from "../../shared/design";
 import type { ProjectQuoteResponse } from "../../shared/quote";
 import type { WorkOrderBundle } from "../../shared/work-order";
+import { userFacingThrownError } from "../../shared/api-errors";
 
 async function getJson<T>(url: string, init?: RequestInit): Promise<T> {
 	const res = await fetch(url, init);
@@ -24,6 +26,10 @@ async function getJson<T>(url: string, init?: RequestInit): Promise<T> {
 		throw new Error(`project_request_failed:${res.status}:${message}`);
 	}
 	return res.json() as Promise<T>;
+}
+
+export function explainProjectError(message: string): string {
+	return userFacingThrownError(message);
 }
 
 export function listProjects(
@@ -36,6 +42,16 @@ export function createProjectFromDetail(
 	body: CreateProjectFromDetailBody,
 ): Promise<CreateProjectResponse> {
 	return getJson("/api/projects/from-detail", {
+		method: "POST",
+		headers: { "Content-Type": "application/json" },
+		body: JSON.stringify(body),
+	});
+}
+
+export function createProjectFromSuite(
+	body: CreateProjectFromSuiteBody,
+): Promise<CreateProjectResponse> {
+	return getJson("/api/projects/from-suite", {
 		method: "POST",
 		headers: { "Content-Type": "application/json" },
 		body: JSON.stringify(body),

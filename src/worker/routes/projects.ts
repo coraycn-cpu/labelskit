@@ -6,6 +6,7 @@ import type {
 	CopyProjectBody,
 	CreateProjectFromCustomBody,
 	CreateProjectFromDetailBody,
+	CreateProjectFromSuiteBody,
 	CreateProjectFromUploadBody,
 	CreateProjectResponse,
 	DesignItemParams,
@@ -29,6 +30,7 @@ import { buildProjectQuotePayload } from "../../shared/quote";
 import { buildDesignExportPackage, buildWorkOrderBundle } from "../../shared/work-order";
 import {
 	contentFromProjectBrand,
+	defaultContentForMaterial,
 	mergeItemContent,
 	type ItemContent,
 } from "../../shared/item-content";
@@ -41,6 +43,8 @@ import {
 	buildPublishedStyleDetail,
 	findCompanionStyleForProject,
 	getStyleByIdOrSlug,
+	getSuiteByIdOrSlug,
+	getSuiteMemberStyles,
 } from "../catalog/store";
 import { createDb, schema } from "../db";
 
@@ -57,7 +61,7 @@ function mergeItemParams(
 	base: DesignItemParams,
 	patch?: Partial<DesignItemParams>,
 ): DesignItemParams {
-	return { ...base, ...patch };
+	return applyItemParamPatch(base, patch ?? {});
 }
 
 function parseItemContent(
@@ -341,7 +345,8 @@ projectRoutes.post("/from-detail", async (c) => {
 		updatedAt: new Date(now),
 	});
 
-	const initialContent = contentFromProjectBrand(
+	const initialContent = defaultContentForMaterial(
+		style.materialType,
 		context.brandName,
 		context.targetLanguages,
 	);
@@ -381,6 +386,114 @@ projectRoutes.post("/from-detail", async (c) => {
 			status: "draft",
 			sortOrder: 0,
 		},
+	};
+
+	return c.json(response, 201);
+});
+
+projectRoutes.post("/from-suite", async (c) => {
+	const body = (await c.req.json()) as CreateProjectFromSuiteBody;
+	const db = createDb(c.env.DB);
+	const suite = await getSuiteByIdOrSlug(db, body.suiteId);
+	if (!suite) {
+		return c.json({ error: "suite_not_found" }, 404);
+	}
+
+	const memberStyles = await getSuiteMemberStyles(db, body.suiteId);
+	if (memberStyles.length === 0) {
+		return c.json({ error: "suite_has_no_members" }, 400);
+	}
+
+	const primary = memberStyles[0]!;
+	const primaryDetail = await buildPublishedStyleDetail(db, primary);
+	const context = mergeProjectContext(
+		{
+			...primaryDetail.projectDefaults,
+			entryOrigin: "suite",
+			sourceStyleId: primary.id,
+			sourceStyleName: primary.name,
+			sourceStyleSlug: primary.slug,
+			sourceSuiteId: suite.id,
+			sourceSuiteName: suite.name,
+		},
+		body.projectContext,
+	);
+
+	const projectId = crypto.randomUUID();
+	const now = Date.now();
+	const sharedQuantity =
+		body.itemParams?.quantity ??
+		primaryDetail.itemDefaults.quantity ??
+		suite.moq;
+
+	await db.insert(schema.projects).values({
+		id: projectId,
+		name: `${suite.name} · 设计项目`,
+		contextJson: JSON.stringify(context),
+		status: "draft",
+		createdAt: new Date(now),
+		updatedAt: new Date(now),
+	});
+
+	let firstItem: CreateProjectResponse["firstItem"] | null = null;
+
+	for (let sortOrder = 0; sortOrder < memberStyles.length; sortOrder++) {
+		const style = memberStyles[sortOrder]!;
+		const detail = await buildPublishedStyleDetail(db, style);
+		const params = mergeItemParams(detail.itemDefaults, {
+			...body.itemParams,
+			quantity: sharedQuantity,
+		});
+		const content = defaultContentForMaterial(
+			style.materialType,
+			context.brandName,
+			context.targetLanguages,
+		);
+		const itemId = crypto.randomUUID();
+		await db.insert(schema.designItems).values({
+			id: itemId,
+			projectId,
+			templateId: style.id,
+			source: "template",
+			materialType: style.materialType,
+			name: style.name,
+			paramsJson: JSON.stringify(params),
+			contentJson: JSON.stringify(content),
+			status: "draft",
+			sortOrder,
+			createdAt: new Date(now),
+			updatedAt: new Date(now),
+		});
+
+		if (sortOrder === 0) {
+			firstItem = {
+				id: itemId,
+				projectId,
+				templateId: style.id,
+				source: "template",
+				materialType: style.materialType,
+				name: style.name,
+				params,
+				content,
+				status: "draft",
+				sortOrder: 0,
+			};
+		}
+	}
+
+	if (!firstItem) {
+		return c.json({ error: "suite_create_failed" }, 500);
+	}
+
+	const response: CreateProjectResponse = {
+		project: {
+			id: projectId,
+			name: `${suite.name} · 设计项目`,
+			status: "draft",
+			context,
+			createdAt: new Date(now).toISOString(),
+		},
+		firstItem,
 	};
 
 	return c.json(response, 201);
@@ -435,7 +548,8 @@ projectRoutes.post("/:projectId/items", async (c) => {
 	const sortOrder =
 		bundle.items.reduce((max, i) => Math.max(max, i.sortOrder), -1) + 1;
 
-	const itemContent = contentFromProjectBrand(
+	const itemContent = defaultContentForMaterial(
+		body.materialType,
 		bundle.project.context.brandName,
 		bundle.project.context.targetLanguages,
 	);
