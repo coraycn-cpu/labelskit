@@ -98,6 +98,11 @@ function contentSummary(content: ItemContent): string[] {
 	}
 	if (content.composition) lines.push(`成分：${content.composition}`);
 	if (content.sizeLabel) lines.push(`尺码：${content.sizeLabel}`);
+	if (content.uploadSource) {
+		lines.push(
+			`上传参考：${content.uploadSource.fileName}（导出工单为设计文件，非原上传件）`,
+		);
+	}
 	return lines;
 }
 

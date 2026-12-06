@@ -1,5 +1,7 @@
 import type { GarmentType, MaterialType } from "./catalog";
+import type { ProjectEntryOrigin } from "./custom-defaults";
 import type { ItemContent } from "./item-content";
+import type { UploadFileKind } from "./upload-source";
 import type {
 	ParameterPresetRecord,
 	ParameterSchemaRecord,
@@ -18,6 +20,8 @@ export interface DesignProjectContext {
 	sourceStyleId: string;
 	sourceStyleName: string;
 	sourceStyleSlug: string;
+	/** Phase 8：项目创建来源，影响多物料 companion 解析 */
+	entryOrigin?: ProjectEntryOrigin;
 }
 
 /** Per-item production parameters (PDR §7.4, §8.3). */
@@ -93,6 +97,58 @@ export interface CreateProjectFromDetailBody {
 	sourceStyleId: string;
 	projectContext?: Partial<DesignProjectContext>;
 	itemParams?: Partial<DesignItemParams>;
+}
+
+export interface CreateProjectFromCustomBody {
+	materialType: MaterialType;
+	projectContext?: Partial<DesignProjectContext>;
+	itemParams?: Partial<DesignItemParams>;
+}
+
+export interface CreateProjectFromUploadBody {
+	materialType: MaterialType;
+	fileName: string;
+	mimeType: string;
+	kind: UploadFileKind;
+	projectContext?: Partial<DesignProjectContext>;
+}
+
+export interface CopyProjectBody {
+	name?: string;
+	projectContext?: Partial<DesignProjectContext>;
+	/** 应用到全部物料行 */
+	contentPatch?: Partial<ItemContent>;
+	paramsPatch?: Partial<DesignItemParams>;
+	itemOverrides?: Array<{
+		materialType: MaterialType;
+		params?: Partial<DesignItemParams>;
+		content?: Partial<ItemContent>;
+	}>;
+}
+
+export interface ProjectListEntry {
+	id: string;
+	name: string;
+	status: string;
+	entryOrigin?: ProjectEntryOrigin;
+	itemCount: number;
+	createdAt: string;
+	updatedAt: string;
+}
+
+export interface ProjectListResponse {
+	projects: ProjectListEntry[];
+}
+
+export interface RegisterUploadBody {
+	fileName: string;
+	mimeType: string;
+	kind: UploadFileKind;
+}
+
+export interface ConfirmUploadBody {
+	confirmRecognition: boolean;
+	confirmForDesign: boolean;
 }
 
 export interface DesignProjectRecord {

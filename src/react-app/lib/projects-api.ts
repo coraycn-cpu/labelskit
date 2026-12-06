@@ -1,10 +1,16 @@
 import type { MaterialType } from "../../shared/catalog";
 import type { ItemContent } from "../../shared/item-content";
 import type {
+	CopyProjectBody,
+	CreateProjectFromCustomBody,
 	CreateProjectFromDetailBody,
+	CreateProjectFromUploadBody,
 	CreateProjectResponse,
+	ConfirmUploadBody,
 	DesignItemParams,
 	ProjectBundleResponse,
+	ProjectListResponse,
+	RegisterUploadBody,
 	SubmitProjectBody,
 	SubmitProjectResponse,
 } from "../../shared/design";
@@ -20,6 +26,12 @@ async function getJson<T>(url: string, init?: RequestInit): Promise<T> {
 	return res.json() as Promise<T>;
 }
 
+export function listProjects(
+	limit = 20,
+): Promise<ProjectListResponse> {
+	return getJson(`/api/projects?limit=${encodeURIComponent(String(limit))}`);
+}
+
 export function createProjectFromDetail(
 	body: CreateProjectFromDetailBody,
 ): Promise<CreateProjectResponse> {
@@ -28,6 +40,40 @@ export function createProjectFromDetail(
 		headers: { "Content-Type": "application/json" },
 		body: JSON.stringify(body),
 	});
+}
+
+export function createProjectFromCustom(
+	body: CreateProjectFromCustomBody,
+): Promise<CreateProjectResponse> {
+	return getJson("/api/projects/from-custom", {
+		method: "POST",
+		headers: { "Content-Type": "application/json" },
+		body: JSON.stringify(body),
+	});
+}
+
+export function createProjectFromUpload(
+	body: CreateProjectFromUploadBody,
+): Promise<CreateProjectResponse> {
+	return getJson("/api/projects/from-upload", {
+		method: "POST",
+		headers: { "Content-Type": "application/json" },
+		body: JSON.stringify(body),
+	});
+}
+
+export function copyProject(
+	projectId: string,
+	body?: CopyProjectBody,
+): Promise<ProjectBundleResponse> {
+	return getJson(
+		`/api/projects/${encodeURIComponent(projectId)}/copy`,
+		{
+			method: "POST",
+			headers: { "Content-Type": "application/json" },
+			body: JSON.stringify(body ?? {}),
+		},
+	);
 }
 
 export function fetchProjectBundle(
@@ -62,6 +108,36 @@ export function patchDesignItemParams(
 			method: "PATCH",
 			headers: { "Content-Type": "application/json" },
 			body: JSON.stringify({ params }),
+		},
+	);
+}
+
+export function registerItemUpload(
+	projectId: string,
+	itemId: string,
+	body: RegisterUploadBody,
+): Promise<ProjectBundleResponse> {
+	return getJson(
+		`/api/projects/${encodeURIComponent(projectId)}/items/${encodeURIComponent(itemId)}/upload`,
+		{
+			method: "POST",
+			headers: { "Content-Type": "application/json" },
+			body: JSON.stringify(body),
+		},
+	);
+}
+
+export function confirmItemUpload(
+	projectId: string,
+	itemId: string,
+	body: ConfirmUploadBody,
+): Promise<ProjectBundleResponse> {
+	return getJson(
+		`/api/projects/${encodeURIComponent(projectId)}/items/${encodeURIComponent(itemId)}/upload/confirm`,
+		{
+			method: "POST",
+			headers: { "Content-Type": "application/json" },
+			body: JSON.stringify(body),
 		},
 	);
 }

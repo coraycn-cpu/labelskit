@@ -4,6 +4,7 @@ import { CanvasShell } from "./layouts/CanvasShell";
 import { AdminPage } from "./pages/AdminPage";
 import { CanvasPage } from "./pages/CanvasPage";
 import { CustomStartPage } from "./pages/CustomStartPage";
+import { ProjectsHistoryPage } from "./pages/ProjectsHistoryPage";
 import { HomePage } from "./pages/HomePage";
 import { ProductDetailPage } from "./pages/ProductDetailPage";
 
@@ -15,6 +16,7 @@ export default function App() {
 					<Route index element={<HomePage />} />
 					<Route path="products/:productId" element={<ProductDetailPage />} />
 					<Route path="custom" element={<CustomStartPage />} />
+					<Route path="projects" element={<ProjectsHistoryPage />} />
 					<Route path="admin" element={<AdminPage />} />
 				</Route>
 				<Route element={<CanvasShell />}>

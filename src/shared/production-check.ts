@@ -1,4 +1,6 @@
 import type { DesignItemParams } from "./design";
+import type { ItemContent } from "./item-content";
+import { uploadBlocksLockedProduction } from "./upload-source";
 import {
 	CONFIRMATION_LABELS,
 	missingConfirmations,
@@ -75,6 +77,7 @@ export function checkSeamPlacement(
 
 export function computeItemProductionCheck(
 	params: DesignItemParams,
+	content?: ItemContent,
 ): ItemProductionCheck {
 	const p = withParamDefaults(params);
 	const issues: ProductionCheckIssue[] = [];
@@ -128,6 +131,16 @@ export function computeItemProductionCheck(
 	}
 	if (missing.length > 0 && status === "ok") status = "warn";
 
+	const uploadBlock = content ? uploadBlocksLockedProduction(content) : null;
+	if (uploadBlock) {
+		status = "risk";
+		issues.push({
+			code: "upload_not_confirmed",
+			severity: "risk",
+			message: uploadBlock,
+		});
+	}
+
 	if (issues.length === 0) {
 		issues.push({
 			code: "ok",
@@ -155,7 +168,7 @@ function elevate(current: CheckSeverity, next: CheckSeverity): CheckSeverity {
 }
 
 export function computeProjectProductionCheck(
-	items: { id: string; params: DesignItemParams }[],
+	items: { id: string; params: DesignItemParams; content?: ItemContent }[],
 ): {
 	status: CheckSeverity;
 	itemChecks: Record<string, ItemProductionCheck>;
@@ -166,7 +179,7 @@ export function computeProjectProductionCheck(
 	let allCanLock = items.length > 0;
 
 	for (const item of items) {
-		const check = computeItemProductionCheck(item.params);
+		const check = computeItemProductionCheck(item.params, item.content);
 		itemChecks[item.id] = check;
 		if (check.status === "risk") status = "risk";
 		else if (check.status === "warn" && status === "ok") status = "warn";

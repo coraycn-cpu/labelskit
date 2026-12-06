@@ -1,0 +1,163 @@
+import { useEffect, useState } from "react";
+import { Link, useNavigate } from "react-router-dom";
+import type { ProjectListEntry } from "../../shared/design";
+import { copyProject, listProjects } from "../lib/projects-api";
+
+const ORIGIN_LABEL: Record<string, string> = {
+	template: "模板",
+	custom: "自定义",
+	upload: "上传",
+	duplicated: "复购副本",
+};
+
+export function ProjectsHistoryPage() {
+	const navigate = useNavigate();
+	const [projects, setProjects] = useState<ProjectListEntry[]>([]);
+	const [loading, setLoading] = useState(true);
+	const [error, setError] = useState<string | null>(null);
+	const [copyingId, setCopyingId] = useState<string | null>(null);
+	const [styleCode, setStyleCode] = useState("");
+	const [composition, setComposition] = useState("80% COTTON · 20% POLY");
+	const [sizeLabel, setSizeLabel] = useState("M / L / XL");
+	const [quantity, setQuantity] = useState(1000);
+
+	useEffect(() => {
+		let cancelled = false;
+		listProjects(30)
+			.then((data) => {
+				if (!cancelled) setProjects(data.projects);
+			})
+			.catch((e) => {
+				if (!cancelled) {
+					setError(e instanceof Error ? e.message : "load_failed");
+				}
+			})
+			.finally(() => {
+				if (!cancelled) setLoading(false);
+			});
+		return () => {
+			cancelled = true;
+		};
+	}, []);
+
+	async function duplicate(project: ProjectListEntry) {
+		setCopyingId(project.id);
+		setError(null);
+		try {
+			const bundle = await copyProject(project.id, {
+				projectContext: styleCode ? { styleCode } : undefined,
+				paramsPatch: { quantity },
+				contentPatch: { composition, sizeLabel },
+			});
+			void navigate(
+				`/canvas?projectId=${encodeURIComponent(bundle.project.id)}`,
+			);
+		} catch (e) {
+			setError(e instanceof Error ? e.message : "copy_failed");
+		} finally {
+			setCopyingId(null);
+		}
+	}
+
+	return (
+		<section className="mx-auto max-w-3xl space-y-6">
+			<div>
+				<p className="text-[length:var(--text-meta)] text-ochre">历史项目</p>
+				<h1 className="font-display text-[length:var(--text-hero)]">复购与复制</h1>
+				<p className="mt-2 text-[length:var(--text-body)] text-brown">
+					复制后生成新的 DesignProject，原项目保持不变；报价与工单将重新计算。
+				</p>
+			</div>
+
+			<div className="rounded-[var(--radius-sm)] border border-line bg-linen/20 p-4 space-y-3">
+				<p className="text-[length:var(--text-mark)] text-ink">复制时批量修改（可选）</p>
+				<div className="grid gap-3 sm:grid-cols-2">
+					<label className="block">
+						<span className="text-brown">新款号</span>
+						<input
+							className="mt-0.5 w-full border border-line bg-paper px-2 py-1"
+							value={styleCode}
+							onChange={(e) => setStyleCode(e.target.value)}
+							placeholder="SS26-TEE-01"
+						/>
+					</label>
+					<label className="block">
+						<span className="text-brown">数量（全部物料）</span>
+						<input
+							type="number"
+							className="mt-0.5 w-full border border-line bg-paper px-2 py-1"
+							value={quantity}
+							onChange={(e) => setQuantity(Number(e.target.value) || 0)}
+						/>
+					</label>
+					<label className="block sm:col-span-2">
+						<span className="text-brown">成分</span>
+						<input
+							className="mt-0.5 w-full border border-line bg-paper px-2 py-1"
+							value={composition}
+							onChange={(e) => setComposition(e.target.value)}
+						/>
+					</label>
+					<label className="block sm:col-span-2">
+						<span className="text-brown">尺码</span>
+						<input
+							className="mt-0.5 w-full border border-line bg-paper px-2 py-1"
+							value={sizeLabel}
+							onChange={(e) => setSizeLabel(e.target.value)}
+						/>
+					</label>
+				</div>
+			</div>
+
+			{loading ? <p className="text-brown">加载中…</p> : null}
+			{error ? <p className="text-ochre">{error}</p> : null}
+
+			<ul className="divide-y divide-line border border-line">
+				{projects.length === 0 && !loading ? (
+					<li className="p-4 text-brown">
+						暂无项目。从
+						<Link to="/" className="mx-1 underline">
+							样式库
+						</Link>
+						或
+						<Link to="/custom" className="mx-1 underline">
+							自定义开始
+						</Link>
+						创建第一个设计项目。
+					</li>
+				) : null}
+				{projects.map((p) => (
+					<li
+						key={p.id}
+						className="flex flex-wrap items-center gap-3 p-4 text-[length:var(--text-body)]"
+					>
+						<div className="min-w-0 flex-1">
+							<p className="font-medium text-ink">{p.name}</p>
+							<p className="text-[length:var(--text-meta)] text-brown">
+								{p.itemCount} 物料 · {p.status} ·{" "}
+								{ORIGIN_LABEL[p.entryOrigin ?? "template"] ?? "模板"} ·{" "}
+								{new Date(p.updatedAt).toLocaleString("zh-CN", {
+									timeZone: "Asia/Shanghai",
+								})}
+							</p>
+						</div>
+						<Link
+							to={`/canvas?projectId=${encodeURIComponent(p.id)}`}
+							className="rounded-[var(--radius-sm)] border border-line px-3 py-1 text-ink no-underline"
+						>
+							打开
+						</Link>
+						<button
+							type="button"
+							disabled={copyingId === p.id}
+							className="rounded-[var(--radius-sm)] border border-ink bg-paper px-3 py-1 text-ink disabled:opacity-50"
+							onClick={() => void duplicate(p)}
+						>
+							{copyingId === p.id ? "复制中…" : "复制复购"}
+						</button>
+					</li>
+				))}
+			</ul>
+		</section>
+	);
+}

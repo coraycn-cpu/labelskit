@@ -84,7 +84,9 @@ export function AppShell() {
 						<Link to="/custom" className="text-brown">
 							按参数开始设计
 						</Link>
-						<span className="text-brown/55">打开历史项目（后续阶段开放）</span>
+						<Link to="/projects" className="text-brown">
+							历史项目与复购
+						</Link>
 					</div>
 				</div>
 			</footer>

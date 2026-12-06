@@ -191,7 +191,7 @@ export function computeProjectQuote(
 		rushFeeCents;
 
 	const { allCanLock } = computeProjectProductionCheck(
-		items.map((i) => ({ id: i.id, params: i.params })),
+		items.map((i) => ({ id: i.id, params: i.params, content: i.content })),
 	);
 
 	let status: QuoteStatus = "auto";
@@ -252,7 +252,11 @@ export function buildProjectQuotePayload(
 	opts?: { projectConfirmed?: boolean },
 ): ProjectQuoteResponse {
 	const { status, itemChecks } = computeProjectProductionCheck(
-		items.map((i) => ({ id: i.id, params: i.params })),
+		items.map((i) => ({
+			id: i.id,
+			params: i.params,
+			content: i.content,
+		})),
 	);
 	return {
 		quote: computeProjectQuote(items, opts),

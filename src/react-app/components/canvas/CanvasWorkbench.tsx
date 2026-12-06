@@ -33,6 +33,7 @@ import { mergeItemContent } from "../../../shared/item-content";
 import { requestAiAssist } from "../../lib/ai-api";
 import {
 	addProjectItem,
+	fetchProjectBundle,
 	patchDesignItemContent,
 	patchDesignItemParams,
 } from "../../lib/projects-api";
@@ -198,6 +199,13 @@ export function CanvasWorkbench({
 		},
 		[],
 	);
+
+	const reloadBundle = useCallback(() => {
+		void fetchProjectBundle(projectId).then((next) => {
+			setBundle(next);
+			onBundleChange(next);
+		});
+	}, [projectId, onBundleChange]);
 
 	const updateItemContent = useCallback(
 		(itemId: string, patch: Partial<ItemContent>) => {
@@ -547,6 +555,9 @@ export function CanvasWorkbench({
 									saving={
 										savingContentItemId === selectedItem.id
 									}
+									projectId={projectId}
+									itemId={selectedItem.id}
+									onUploadFlowComplete={reloadBundle}
 									onChange={(patch) =>
 										updateItemContent(selectedItem.id, patch)
 									}
