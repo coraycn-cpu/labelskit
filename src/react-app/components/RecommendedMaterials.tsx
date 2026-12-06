@@ -16,7 +16,7 @@ export function RecommendedMaterials({ items }: RecommendedMaterialsProps) {
 			{items.map((item) => (
 				<Link
 					key={item.styleId}
-					to={`/product/${item.styleId}`}
+					to={`/products/${item.styleId}`}
 					className="rounded-[var(--radius-sm)] border border-line bg-linen px-3 py-1.5 text-[length:var(--text-meta)] text-ink no-underline hover:border-brown"
 					title={item.reason}
 				>

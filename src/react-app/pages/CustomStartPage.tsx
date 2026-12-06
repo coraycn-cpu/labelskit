@@ -13,6 +13,7 @@ import type { UploadFileKind } from "../../shared/upload-source";
 import {
 	createProjectFromCustom,
 	createProjectFromUpload,
+	explainProjectError,
 } from "../lib/projects-api";
 
 type StartTab = "params" | "upload";
@@ -58,7 +59,11 @@ export function CustomStartPage() {
 			});
 			void navigate(`/canvas?projectId=${encodeURIComponent(result.project.id)}`);
 		} catch (e) {
-			setError(e instanceof Error ? e.message : "create_failed");
+			setError(
+				explainProjectError(
+					e instanceof Error ? e.message : "create_failed",
+				),
+			);
 		} finally {
 			setSubmitting(false);
 		}
@@ -79,7 +84,11 @@ export function CustomStartPage() {
 			});
 			void navigate(`/canvas?projectId=${encodeURIComponent(result.project.id)}`);
 		} catch (e) {
-			setError(e instanceof Error ? e.message : "upload_start_failed");
+			setError(
+				explainProjectError(
+					e instanceof Error ? e.message : "upload_start_failed",
+				),
+			);
 		} finally {
 			setSubmitting(false);
 		}
@@ -89,7 +98,7 @@ export function CustomStartPage() {
 		<section className="mx-auto max-w-2xl space-y-6">
 			<div>
 				<p className="text-[length:var(--text-meta)] text-ochre">
-					自定义开始 · Phase 8
+					自定义开始
 				</p>
 				<h1 className="font-display text-[length:var(--text-hero)]">
 					从参数或上传开始

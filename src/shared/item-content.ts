@@ -1,5 +1,6 @@
 /** Editable label content (Phase 5) — separate from production params. */
 
+import type { MaterialType } from "./catalog";
 import type { ItemUploadSource } from "./upload-source";
 
 export interface ItemContent {
@@ -51,4 +52,57 @@ export function mergeItemContent(
 	patch: Partial<ItemContent>,
 ): ItemContent {
 	return { ...current, ...patch };
+}
+
+/** 按物料类型生成默认内容，避免主唛/码标/吊牌错用洗水标字段。 */
+export function defaultContentForMaterial(
+	materialType: MaterialType,
+	brandName: string,
+	languages: string[],
+): ItemContent {
+	const brand = brandName || DEFAULT_ITEM_CONTENT.brandName;
+	const langs = languages.length ? languages : DEFAULT_ITEM_CONTENT.languages;
+	const base = {
+		logoText: brand,
+		logoNote: "",
+		brandName: brand,
+		languages: langs,
+		uploadSource: undefined as ItemContent["uploadSource"],
+	};
+
+	switch (materialType) {
+		case "main_label":
+			return {
+				...base,
+				composition: "",
+				sizeLabel: "",
+				careSymbols: [],
+				layoutHint: "compact",
+			};
+		case "size_label":
+			return {
+				...base,
+				composition: "",
+				sizeLabel: "M / L / XL",
+				careSymbols: [],
+				layoutHint: "compact",
+			};
+		case "hangtag":
+			return {
+				...base,
+				composition: "",
+				sizeLabel: "",
+				careSymbols: [],
+				layoutHint: "stacked",
+				logoNote: "吊牌 MVP 占位文案",
+			};
+		case "care_label":
+		default:
+			return {
+				...DEFAULT_ITEM_CONTENT,
+				logoText: brand,
+				brandName: brand,
+				languages: langs,
+			};
+	}
 }

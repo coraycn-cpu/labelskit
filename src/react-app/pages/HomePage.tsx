@@ -8,6 +8,7 @@ import { ProcessSteps } from "../components/ProcessSteps";
 import { StyleCard } from "../components/StyleCard";
 import { SuiteCard } from "../components/SuiteCard";
 import {
+	explainCatalogError,
 	fetchCatalog,
 	type CatalogListResponse,
 	type CatalogMeta,
@@ -137,12 +138,12 @@ export function HomePage() {
 						>
 							按参数开始设计
 						</Link>
-						<span
-							className="rounded-[var(--radius-sm)] border border-line px-4 py-2 text-[length:var(--text-meta)] text-brown/55"
-							title="历史项目复制将在后续阶段开放"
+						<Link
+							to="/projects"
+							className="rounded-[var(--radius-sm)] border border-line px-4 py-2 text-[length:var(--text-meta)] text-brown no-underline hover:border-brown hover:text-ink"
 						>
 							打开历史项目
-						</span>
+						</Link>
 					</div>
 				</div>
 
@@ -190,7 +191,8 @@ export function HomePage() {
 
 				{error ? (
 					<p className="border border-brick/40 bg-paper p-6 text-[length:var(--text-body)] text-brick">
-						样式库加载失败（{error}）。请确认 API `/api/catalog` 可用。
+						样式库加载失败：{explainCatalogError(error)}。请确认 API{" "}
+						`/api/catalog` 可用。
 					</p>
 				) : null}
 
@@ -205,7 +207,9 @@ export function HomePage() {
 								) : null}
 								{data.styles.length === 0 ? (
 									<p className="border border-dashed border-line bg-paper p-6 text-[length:var(--text-body)] text-brown">
-										当前筛选下没有样式，试试重置或切换风格。
+										{filters.garment === "bag"
+											? "MVP 暂无适用于「包袋」的样式样卡；包袋辅料将在后续版本补充。可重置筛选浏览服装类样式。"
+											: "当前筛选下没有样式，试试重置或切换风格。"}
 									</p>
 								) : (
 									<div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">

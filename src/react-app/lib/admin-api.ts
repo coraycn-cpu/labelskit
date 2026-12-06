@@ -10,19 +10,47 @@ import type {
 	TemplateRelationRecord,
 } from "../../shared/template-admin";
 
+const ADMIN_TOKEN_STORAGE = "labelskit:admin-token";
+
+export function getAdminToken(): string {
+	if (typeof sessionStorage === "undefined") return "";
+	return sessionStorage.getItem(ADMIN_TOKEN_STORAGE) ?? "";
+}
+
+export function setAdminToken(token: string): void {
+	sessionStorage.setItem(ADMIN_TOKEN_STORAGE, token.trim());
+}
+
+export function clearAdminToken(): void {
+	sessionStorage.removeItem(ADMIN_TOKEN_STORAGE);
+}
+
+function adminHeaders(extra?: HeadersInit): HeadersInit {
+	const token = getAdminToken();
+	return {
+		"Content-Type": "application/json",
+		...(token ? { "X-Admin-Token": token } : {}),
+		...extra,
+	};
+}
+
 async function json<T>(
 	url: string,
 	init?: RequestInit,
 ): Promise<T> {
 	const res = await fetch(url, {
-		headers: { "Content-Type": "application/json" },
 		...init,
+		headers: adminHeaders(init?.headers),
 	});
 	if (!res.ok) {
 		const body = (await res.json().catch(() => ({}))) as { error?: string };
 		throw new Error(body.error ?? `admin_request_failed:${res.status}`);
 	}
 	return res.json() as Promise<T>;
+}
+
+export function fetchAdminAuthStatus(): Promise<{ required: boolean }> {
+	return json("/api/admin/auth-status");
 }
 
 export function listAdminTemplates(): Promise<{

@@ -1,3 +1,4 @@
+import type { MaterialType } from "../../../shared/catalog";
 import type { ItemContent } from "../../../shared/item-content";
 import { CARE_SYMBOL_LABELS } from "../../../shared/item-content";
 import { UploadSourcePanel } from "../UploadSourcePanel";
@@ -5,6 +6,7 @@ import { UploadSourcePanel } from "../UploadSourcePanel";
 const CARE_OPTIONS = Object.keys(CARE_SYMBOL_LABELS);
 
 interface ItemContentDrawerProps {
+	materialType: MaterialType;
 	content: ItemContent;
 	onChange: (patch: Partial<ItemContent>) => void;
 	saving?: boolean;
@@ -14,6 +16,7 @@ interface ItemContentDrawerProps {
 }
 
 export function ItemContentDrawer({
+	materialType,
 	content,
 	onChange,
 	saving,
@@ -21,6 +24,10 @@ export function ItemContentDrawer({
 	itemId,
 	onUploadFlowComplete,
 }: ItemContentDrawerProps) {
+	const showCare = materialType === "care_label";
+	const showComposition = materialType === "care_label";
+	const showSize = materialType === "care_label" || materialType === "size_label";
+
 	return (
 		<div className="flex flex-col gap-3 text-[length:var(--text-mark)]">
 			<p className="text-brown">
@@ -51,23 +58,27 @@ export function ItemContentDrawer({
 					onChange={(e) => onChange({ brandName: e.target.value })}
 				/>
 			</label>
-			<label className="block">
-				<span className="text-brown">成分</span>
-				<textarea
-					rows={3}
-					className="mt-0.5 w-full border border-line bg-paper px-2 py-1 text-ink"
-					value={content.composition}
-					onChange={(e) => onChange({ composition: e.target.value })}
-				/>
-			</label>
-			<label className="block">
-				<span className="text-brown">尺码 / 尺码标文字</span>
-				<input
-					className="mt-0.5 w-full border border-line bg-paper px-2 py-1 text-ink"
-					value={content.sizeLabel}
-					onChange={(e) => onChange({ sizeLabel: e.target.value })}
-				/>
-			</label>
+			{showComposition ? (
+				<label className="block">
+					<span className="text-brown">成分</span>
+					<textarea
+						rows={3}
+						className="mt-0.5 w-full border border-line bg-paper px-2 py-1 text-ink"
+						value={content.composition}
+						onChange={(e) => onChange({ composition: e.target.value })}
+					/>
+				</label>
+			) : null}
+			{showSize ? (
+				<label className="block">
+					<span className="text-brown">尺码 / 尺码标文字</span>
+					<input
+						className="mt-0.5 w-full border border-line bg-paper px-2 py-1 text-ink"
+						value={content.sizeLabel}
+						onChange={(e) => onChange({ sizeLabel: e.target.value })}
+					/>
+				</label>
+			) : null}
 			<label className="block">
 				<span className="text-brown">语言（逗号分隔）</span>
 				<input
@@ -83,32 +94,38 @@ export function ItemContentDrawer({
 					}
 				/>
 			</label>
-			<fieldset className="space-y-1 border-0 p-0">
-				<legend className="text-brown">护理符号</legend>
-				{CARE_OPTIONS.map((key) => {
-					const checked = content.careSymbols.includes(key);
-					return (
-						<label
-							key={key}
-							className="flex items-center gap-2 text-ink"
-						>
-							<input
-								type="checkbox"
-								checked={checked}
-								onChange={() => {
-									const next = checked
-										? content.careSymbols.filter(
-												(s) => s !== key,
-											)
-										: [...content.careSymbols, key];
-									onChange({ careSymbols: next });
-								}}
-							/>
-							{CARE_SYMBOL_LABELS[key]}
-						</label>
-					);
-				})}
-			</fieldset>
+			{showCare ? (
+				<fieldset className="space-y-1 border-0 p-0">
+					<legend className="text-brown">护理符号</legend>
+					{CARE_OPTIONS.map((key) => {
+						const checked = content.careSymbols.includes(key);
+						return (
+							<label
+								key={key}
+								className="flex items-center gap-2 text-ink"
+							>
+								<input
+									type="checkbox"
+									checked={checked}
+									onChange={() => {
+										const next = checked
+											? content.careSymbols.filter((s) => s !== key)
+											: [...content.careSymbols, key];
+										onChange({ careSymbols: next });
+									}}
+								/>
+								{CARE_SYMBOL_LABELS[key]}
+							</label>
+						);
+					})}
+				</fieldset>
+			) : null}
+
+			{materialType === "hangtag" ? (
+				<p className="rounded-[var(--radius-sm)] border border-ochre/40 bg-ai/30 px-2 py-1.5 text-brown">
+					吊牌为 MVP 占位：可填品牌与 Logo 文案；完整吊牌工艺在后续版本开放。
+				</p>
+			) : null}
 
 			{projectId && itemId && onUploadFlowComplete ? (
 				<UploadSourcePanel

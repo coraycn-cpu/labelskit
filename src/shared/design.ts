@@ -20,7 +20,9 @@ export interface DesignProjectContext {
 	sourceStyleId: string;
 	sourceStyleName: string;
 	sourceStyleSlug: string;
-	/** Phase 8：项目创建来源，影响多物料 companion 解析 */
+	sourceSuiteId?: string;
+	sourceSuiteName?: string;
+	/** 项目创建来源，影响多物料 companion 解析 */
 	entryOrigin?: ProjectEntryOrigin;
 }
 
@@ -96,6 +98,13 @@ export interface StyleDetailPayload {
 export interface CreateProjectFromDetailBody {
 	sourceStyleId: string;
 	projectContext?: Partial<DesignProjectContext>;
+	itemParams?: Partial<DesignItemParams>;
+}
+
+export interface CreateProjectFromSuiteBody {
+	suiteId: string;
+	projectContext?: Partial<DesignProjectContext>;
+	/** 应用到套装内全部物料行（如统一数量） */
 	itemParams?: Partial<DesignItemParams>;
 }
 

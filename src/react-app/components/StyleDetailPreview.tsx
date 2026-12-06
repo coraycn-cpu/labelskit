@@ -24,9 +24,19 @@ export function StyleDetailPreview({
 }: StyleDetailPreviewProps) {
 	const [mode, setMode] = useState<DetailPreviewMode>("flat");
 	const { itemDefaults, extras } = detail;
-	const scale = Math.min(1, 320 / Math.max(itemDefaults.finishedWidthMm, itemDefaults.finishedHeightMm));
-	const w = itemDefaults.finishedWidthMm * scale;
-	const h = itemDefaults.finishedHeightMm * scale;
+	const previewHeightMm =
+		mode === "fold"
+			? itemDefaults.expandedHeightMm
+			: itemDefaults.finishedHeightMm;
+	const previewWidthMm = itemDefaults.finishedWidthMm;
+	const scale = Math.min(
+		1,
+		280 / Math.max(previewWidthMm, previewHeightMm, 1),
+	);
+	const w = previewWidthMm * scale;
+	const h = previewHeightMm * scale;
+	const foldLineY =
+		mode === "fold" ? h / 2 : undefined;
 
 	return (
 		<div className="space-y-3">
@@ -60,42 +70,54 @@ export function StyleDetailPreview({
 						preview={preview}
 					/>
 				) : (
-					<div className="flex h-full min-h-[360px] items-center justify-center">
+					<div className="flex h-full min-h-[360px] flex-col items-center justify-center gap-10 pb-8 pt-4">
 						<div
-							className="relative border-2 border-brown/70 bg-paper shadow-sm"
+							className="relative shrink-0 border-2 border-brown/70 bg-paper shadow-sm"
 							style={{ width: w, height: h }}
 						>
-							{mode === "fold" ? (
-								<>
-									<div
-										className="absolute inset-x-0 top-1/2 border-t-2 border-dashed border-brick/80"
-										aria-hidden
-									/>
-									<p className="absolute -top-6 left-0 text-[length:var(--text-mark)] text-brown">
-										折线 · {itemDefaults.foldMethod}
-									</p>
-								</>
+							{mode === "fold" && foldLineY != null ? (
+								<div
+									className="absolute inset-x-0 border-t-2 border-dashed border-brick/80"
+									style={{ top: foldLineY }}
+									aria-hidden
+								/>
 							) : null}
 							<div
-								className="absolute inset-2 border border-dashed border-ochre/90"
+								className="absolute border border-dashed border-ochre/90"
+								style={{
+									left: Math.max(8, w * 0.08),
+									top: Math.max(8, h * 0.06),
+									right: Math.max(8, w * 0.08),
+									bottom: Math.max(8, h * 0.06),
+								}}
 								aria-label="安全区"
 							/>
-							<div className="flex h-full flex-col items-center justify-center px-2 text-center">
+							<div className="flex h-full flex-col items-center justify-center gap-1 px-3 text-center">
 								<span className="font-display text-sm tracking-wide">
 									{preview.brandMark}
 								</span>
 								{preview.subtitle ? (
-									<span className="mt-1 text-[length:var(--text-mark)] text-brown">
+									<span className="text-[10px] leading-snug text-brown">
 										{preview.subtitle}
 									</span>
 								) : null}
 							</div>
-							<p className="absolute -bottom-7 left-0 text-[length:var(--text-mark)] text-brown">
-								成品 {itemDefaults.finishedWidthMm}×
-								{itemDefaults.finishedHeightMm} mm · 展开{" "}
-								{extras.expandedSizeLabel}
-							</p>
 						</div>
+						<p className="text-center text-[length:var(--text-mark)] text-brown">
+							{mode === "fold" ? (
+								<>
+									展开 {itemDefaults.expandedWidthMm}×
+									{itemDefaults.expandedHeightMm} mm · 折法{" "}
+									{itemDefaults.foldMethod}（上下对折示意）
+								</>
+							) : (
+								<>
+									成品 {itemDefaults.finishedWidthMm}×
+									{itemDefaults.finishedHeightMm} mm · 展开{" "}
+									{extras.expandedSizeLabel}
+								</>
+							)}
+						</p>
 					</div>
 				)}
 			</div>

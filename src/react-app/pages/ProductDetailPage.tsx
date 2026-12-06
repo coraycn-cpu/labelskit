@@ -10,8 +10,9 @@ import { RecommendedMaterials } from "../components/RecommendedMaterials";
 import { StyleDetailPreview } from "../components/StyleDetailPreview";
 import { SwatchPreview } from "../components/SwatchPreview";
 import {
+	explainCatalogError,
 	fetchStyle,
-	fetchSuite,
+	fetchSuiteDetail,
 	formatMoq,
 	formatReferencePrice,
 	type CatalogMeta,
@@ -19,11 +20,21 @@ import {
 	type SuiteCard,
 } from "../lib/catalog-api";
 import { fetchStyleDetail, type StyleDetailResponse } from "../lib/detail-api";
-import { createProjectFromDetail } from "../lib/projects-api";
+import {
+	createProjectFromDetail,
+	createProjectFromSuite,
+	explainProjectError,
+} from "../lib/projects-api";
 
 type DetailPayload =
 	| { kind: "style"; item: StyleCard; meta: CatalogMeta; styleDetail: StyleDetailResponse | null }
-	| { kind: "suite"; item: SuiteCard; meta: CatalogMeta; styleDetail: null };
+	| {
+			kind: "suite";
+			item: SuiteCard;
+			meta: CatalogMeta;
+			members: StyleCard[];
+			styleDetail: null;
+	  };
 
 interface DetailFetchState {
 	key: string | null;
@@ -58,8 +69,14 @@ export function ProductDetailPage() {
 
 			if (preferSuite) {
 				try {
-					const { suite, meta } = await fetchSuite(productId);
-					return { kind: "suite", item: suite, meta, styleDetail: null };
+					const { suite, meta, members } = await fetchSuiteDetail(productId);
+					return {
+						kind: "suite",
+						item: suite,
+						meta,
+						members,
+						styleDetail: null,
+					};
 				} catch {
 					/* fall through */
 				}
@@ -77,8 +94,14 @@ export function ProductDetailPage() {
 					styleDetail,
 				};
 			} catch {
-				const { suite, meta } = await fetchSuite(productId);
-				return { kind: "suite", item: suite, meta, styleDetail: null };
+				const { suite, meta, members } = await fetchSuiteDetail(productId);
+				return {
+					kind: "suite",
+					item: suite,
+					meta,
+					members,
+					styleDetail: null,
+				};
 			}
 		}
 
@@ -143,6 +166,26 @@ export function ProductDetailPage() {
 		return map;
 	}, [detail]);
 
+	async function enterSuiteCanvas() {
+		if (detail?.kind !== "suite") return;
+		setSubmitting(true);
+		setSubmitError(null);
+		try {
+			const result = await createProjectFromSuite({
+				suiteId: detail.item.id,
+			});
+			navigate(`/canvas?projectId=${result.project.id}`);
+		} catch (err: unknown) {
+			setSubmitError(
+				explainProjectError(
+					err instanceof Error ? err.message : "create_failed",
+				),
+			);
+		} finally {
+			setSubmitting(false);
+		}
+	}
+
 	async function enterCanvas() {
 		if (detail?.kind !== "style" || !detail.styleDetail || !paramDraft) return;
 		setSubmitting(true);
@@ -170,7 +213,11 @@ export function ProductDetailPage() {
 			});
 			navigate(`/canvas?projectId=${result.project.id}`);
 		} catch (err: unknown) {
-			setSubmitError(err instanceof Error ? err.message : "create_failed");
+			setSubmitError(
+				explainProjectError(
+					err instanceof Error ? err.message : "create_failed",
+				),
+			);
 		} finally {
 			setSubmitting(false);
 		}
@@ -213,7 +260,9 @@ export function ProductDetailPage() {
 
 			{error ? (
 				<div className="space-y-3 border border-brick/40 bg-paper p-6">
-					<p className="text-brick">未找到对应样式或套装（{error}）。</p>
+					<p className="text-brick">
+						{explainCatalogError(error)}
+					</p>
 					<Link to="/" className="text-brown">
 						返回首页样式库
 					</Link>
@@ -318,6 +367,9 @@ export function ProductDetailPage() {
 								<p className="text-[length:var(--text-mark)] text-brown">
 									{styleDetail.itemDefaults.referencePriceNote}
 								</p>
+								<p className="mt-1 text-[length:var(--text-mark)] text-brown/90">
+									卡片参考价为单物料阶梯起步单价；画板「项目报价」含多物料、版费、打样与套装费用，二者口径不同。
+								</p>
 							</div>
 
 							<div className="flex flex-wrap gap-3 pt-1">
@@ -377,7 +429,7 @@ export function ProductDetailPage() {
 							badge="品牌套装"
 						/>
 					</div>
-					<div className="space-y-3 border border-line bg-paper p-6">
+					<div className="space-y-4 border border-line bg-paper p-6">
 						<h1 className="font-display text-[length:var(--text-hero)]">
 							{detail.item.name}
 						</h1>
@@ -392,16 +444,54 @@ export function ProductDetailPage() {
 							{detail.item.referencePriceLabel}{" "}
 							{formatReferencePrice(detail.item.referencePriceCents)}
 						</p>
-						<p className="text-[length:var(--text-meta)] text-brown">
-							套装详情请先选择单品样式进入参数确认；Phase 2
-							套装一键建项将在画板阶段扩展。
+						<p className="text-[length:var(--text-mark)] text-brown">
+							套装参考价为多物料组合起步示意；进入画板后的项目总价含版费、打样与物流等，请以报价面板为准。
 						</p>
-						<Link
-							to="/"
-							className="inline-block rounded-[var(--radius-sm)] border border-line px-4 py-2 text-brown no-underline"
-						>
-							浏览套装内样式
-						</Link>
+						<div className="flex flex-wrap gap-3">
+							<button
+								type="button"
+								disabled={submitting}
+								onClick={() => void enterSuiteCanvas()}
+								className="rounded-[var(--radius-sm)] bg-brick px-4 py-2 text-paper disabled:opacity-60"
+							>
+								{submitting
+									? "创建设计项目…"
+									: "用此套装进入多物料画板"}
+							</button>
+							<Link
+								to={
+									detail.item.styleTags[0]
+										? `/?style=${detail.item.styleTags[0]}&category=suite`
+										: "/?category=suite"
+								}
+								className="rounded-[var(--radius-sm)] border border-line px-4 py-2 text-brown no-underline hover:border-brown"
+							>
+								浏览同风格套装
+							</Link>
+						</div>
+						{submitError ? (
+							<p className="text-brick text-[length:var(--text-meta)]">
+								创建项目失败：{submitError}
+							</p>
+						) : null}
+						<div className="border-t border-line pt-3">
+							<p className="text-[length:var(--text-mark)] text-brown">
+								套装内样式（可单独查看参数）
+							</p>
+							<ul className="mt-2 space-y-1">
+								{detail.members.map((member) => (
+									<li key={member.id}>
+										<Link
+											to={`/products/${member.slug}`}
+											className="text-ink underline"
+										>
+											{materialLabels[member.materialType] ?? member.materialType}{" "}
+											· {member.name}
+										</Link>
+									</li>
+								))}
+							</ul>
+						</div>
 					</div>
 				</div>
 			) : null}

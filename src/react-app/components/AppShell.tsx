@@ -5,6 +5,7 @@ const homeNav: { category: string; label: string }[] = [
 	{ category: "main_label", label: "主唛" },
 	{ category: "care_label", label: "洗水标" },
 	{ category: "size_label", label: "码标" },
+	{ category: "hangtag", label: "吊牌" },
 	{ category: "suite", label: "品牌套装" },
 ];
 
@@ -53,12 +54,19 @@ export function AppShell() {
 									</NavLink>
 								);
 							})}
-							<span
-								className="rounded-[var(--radius-sm)] px-3 py-1.5 text-[length:var(--text-meta)] text-brown/50"
-								title="成衣缝制位置示意图将在画板阶段开放"
+							<NavLink
+								to="/guide"
+								className={({ isActive }) =>
+									[
+										"rounded-[var(--radius-sm)] px-3 py-1.5 text-[length:var(--text-meta)] no-underline transition-colors",
+										isActive
+											? "bg-ink text-paper hover:text-paper"
+											: "text-brown hover:bg-linen hover:text-ink",
+									].join(" ")
+								}
 							>
 								缝制指南
-							</span>
+							</NavLink>
 						</nav>
 					</div>
 					<div className="flex flex-wrap items-center gap-2">

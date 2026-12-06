@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import type { ProjectBundleResponse } from "../../../shared/design";
+import { projectStatusLabel } from "../../../shared/project-status";
 import {
 	buildProjectQuotePayload,
 	formatUsd,
@@ -48,7 +49,7 @@ export function ProjectQuotePanel({
 		try {
 			const res = await submitProject(projectId, { confirmQuote: true });
 			setSubmitNote(
-				`已提交人工确认（${res.project.status}），可导出设计文件`,
+				`已提交人工确认（${projectStatusLabel(res.project.status)}），可导出设计文件`,
 			);
 			onSubmitted({
 				project: res.project,
@@ -187,6 +188,9 @@ function QuoteBreakdown({
 						<dd>{formatUsd(quote.projectTotalCents)}</dd>
 					</div>
 				</dl>
+				<p className="text-brown/80">
+					样式卡「$/pc 起」为单物料参考单价；上方项目总价含全部物料、版费、打样、包装与物流，并可能享受套装折扣。
+				</p>
 				<p className="text-brown/80">
 					参数或数量变更后报价自动刷新；未确认关键参数时仅为参考/部分待确认价。
 				</p>

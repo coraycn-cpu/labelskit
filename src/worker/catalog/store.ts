@@ -300,6 +300,39 @@ export async function getStyleByIdOrSlug(
 	return rowToStyleCard(row);
 }
 
+export async function getSuiteMemberStyles(
+	db: Db,
+	suiteIdOrSlug: string,
+): Promise<StyleCard[]> {
+	await ensureCatalogReady(db);
+	const row = await db
+		.select()
+		.from(schema.styleSuites)
+		.where(
+			or(
+				eq(schema.styleSuites.id, suiteIdOrSlug),
+				eq(schema.styleSuites.slug, suiteIdOrSlug),
+			),
+		)
+		.get();
+	if (!row || row.status !== "published") return [];
+
+	const suite = rowToSuiteCard(row);
+	const memberIds = parseJson<string[]>(row.memberTemplateIdsJson, []);
+	const byId = new Map<string, StyleCard>();
+	for (const id of memberIds) {
+		const style = await getStyleByIdOrSlug(db, id);
+		if (style) byId.set(style.id, style);
+	}
+	const byType = new Map<MaterialType, StyleCard>();
+	for (const style of byId.values()) {
+		byType.set(style.materialType, style);
+	}
+	return suite.materials
+		.map((mt) => byType.get(mt))
+		.filter((x): x is StyleCard => Boolean(x));
+}
+
 export async function getSuiteByIdOrSlug(
 	db: Db,
 	idOrSlug: string,

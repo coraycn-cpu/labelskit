@@ -41,6 +41,12 @@ export function recalcExpandedDimensions(
 			expandedHeightMm: finished.height * 2,
 		};
 	}
+	if (foldMethod.includes("端折")) {
+		return {
+			expandedWidthMm: finished.width * 2,
+			expandedHeightMm: finished.height,
+		};
+	}
 	if (foldMethod.includes("中折") || foldMethod.includes("对折")) {
 		return {
 			expandedWidthMm: finished.width,

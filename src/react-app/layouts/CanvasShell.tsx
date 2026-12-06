@@ -10,7 +10,7 @@ export function CanvasShell() {
 					返回样式库
 				</Link>
 				<span className="mx-2 text-line">·</span>
-				<span>LabelsKit 画板 · Phase 3</span>
+				<span>LabelsKit 画板</span>
 			</footer>
 		</div>
 	);

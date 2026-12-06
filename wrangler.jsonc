@@ -21,7 +21,8 @@
 	},
 	"vars": {
 		"APP_ENV": "development",
-		"APP_VERSION": "0.1.0-phase1"
+		"APP_VERSION": "0.1.0-phase1",
+		"ADMIN_TOKEN": ""
 	},
 	"assets": {
 		"binding": "ASSETS",
