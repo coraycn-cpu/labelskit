@@ -1,4 +1,5 @@
 import type { DesignItemParams } from "./design";
+import { computeItemProductionCheck } from "./production-check";
 
 export const DEFAULT_FOLD_LINE_RATIO = 0.5;
 export const DEFAULT_SAFETY_INSET_MM = 3;
@@ -75,57 +76,11 @@ export interface ItemCheckSnapshot {
 	messages: string[];
 }
 
-export interface ItemQuoteSnapshot {
-	unitLabel: string;
-	lineLabel: string;
-	note: string;
-}
-
-export function computeCheckPlaceholder(
-	params: DesignItemParams,
-): ItemCheckSnapshot {
-	const p = withParamDefaults(params);
-	const messages: string[] = [];
-	let status: ItemCheckSnapshot["status"] = "ok";
-
-	if (p.quantity < p.moq) {
-		status = "risk";
-		messages.push(`数量低于 MOQ（${p.moq} pcs）`);
-	}
-	if (p.safetyInsetMm < 2) {
-		status = status === "risk" ? "risk" : "warn";
-		messages.push("安全区过小，内容可能被裁切");
-	}
-	if (p.finishedHeightMm < 12 || p.finishedWidthMm < 10) {
-		status = "risk";
-		messages.push("成品尺寸低于常见可生产下限");
-	}
-	if (p.sewGuideOffsetMm > p.finishedHeightMm * 0.35) {
-		status = status === "risk" ? "risk" : "warn";
-		messages.push("车缝边位置偏下，请确认与车缝位一致");
-	}
-
-	if (messages.length === 0) {
-		messages.push("参数可进入报价预览（占位检查）");
-	}
-
-	return { status, messages };
-}
-
-export function computeQuotePlaceholder(
-	params: DesignItemParams,
-): ItemQuoteSnapshot {
-	const unitCents = params.referencePriceCents;
-	const qty = params.quantity;
-	const areaFactor =
-		(params.finishedWidthMm * params.finishedHeightMm) / (40 * 60);
-	const adjusted = Math.round(unitCents * (0.85 + areaFactor * 0.25));
-	const line = adjusted * qty;
-
+export function computeCheckPlaceholder(params: DesignItemParams): ItemCheckSnapshot {
+	const { status, issues } = computeItemProductionCheck(params);
 	return {
-		unitLabel: `$${(adjusted / 100).toFixed(2)}/pc`,
-		lineLabel: `单项约 $${(line / 100).toFixed(2)}（${qty} pcs）`,
-		note: "占位报价 · 真实引擎见 Phase 6",
+		status,
+		messages: issues.map((i) => i.message),
 	};
 }
 

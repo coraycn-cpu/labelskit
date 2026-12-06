@@ -1,11 +1,20 @@
 import { useMemo } from "react";
 import type { DesignItemParams, DesignItemRecord } from "../../../shared/design";
 import {
+	CONFIRMATION_LABELS,
+	DEFAULT_PARAM_CONFIRMATIONS,
+	type ItemParamConfirmations,
+	withParamConfirmations,
+} from "../../../shared/param-confirm";
+import {
 	computeCheckPlaceholder,
-	computeQuotePlaceholder,
 	recalcExpandedDimensions,
 	withParamDefaults,
 } from "../../../shared/item-params";
+import {
+	computeQuoteForItem,
+	type ItemQuoteSnapshot,
+} from "../../../shared/quote";
 
 const FOLD_OPTIONS = ["中折", "对折", "平标", "无折"] as const;
 
@@ -17,8 +26,27 @@ interface ItemParamDrawerProps {
 
 export function ItemParamDrawer({ item, onChange, saving }: ItemParamDrawerProps) {
 	const p = withParamDefaults(item.params);
+	const confirmed = withParamConfirmations(item.params).paramConfirmations;
 	const check = useMemo(() => computeCheckPlaceholder(item.params), [item.params]);
-	const quote = useMemo(() => computeQuotePlaceholder(item.params), [item.params]);
+	const quote = useMemo(
+		() =>
+			computeQuoteForItem(item.params, {
+				id: item.id,
+				materialType: item.materialType,
+				name: item.name,
+			}),
+		[item],
+	);
+
+	function setConfirmation(key: keyof ItemParamConfirmations, value: boolean) {
+		onChange({
+			paramConfirmations: {
+				...DEFAULT_PARAM_CONFIRMATIONS,
+				...confirmed,
+				[key]: value,
+			},
+		});
+	}
 
 	function setNumeric(
 		key: keyof DesignItemParams,
@@ -200,6 +228,24 @@ export function ItemParamDrawer({ item, onChange, saving }: ItemParamDrawerProps
 				</label>
 			</fieldset>
 
+			<fieldset className="space-y-2 border-0 p-0">
+				<legend className="text-brown">参数确认（锁定价门禁）</legend>
+				{(Object.keys(CONFIRMATION_LABELS) as (keyof ItemParamConfirmations)[]).map(
+					(key) => (
+						<label key={key} className="flex items-center gap-2">
+							<input
+								type="checkbox"
+								checked={confirmed[key]}
+								onChange={(e) =>
+									setConfirmation(key, e.target.checked)
+								}
+							/>
+							<span>{CONFIRMATION_LABELS[key]}已确认</span>
+						</label>
+					),
+				)}
+			</fieldset>
+
 			<CheckQuotePanel check={check} quote={quote} saving={saving} />
 		</div>
 	);
@@ -211,7 +257,7 @@ function CheckQuotePanel({
 	saving,
 }: {
 	check: ReturnType<typeof computeCheckPlaceholder>;
-	quote: ReturnType<typeof computeQuotePlaceholder>;
+	quote: ItemQuoteSnapshot;
 	saving?: boolean;
 }) {
 	const statusClass =
@@ -233,7 +279,7 @@ function CheckQuotePanel({
 					<li key={m}>{m}</li>
 				))}
 			</ul>
-			<p className="text-brown">参考报价（占位）</p>
+			<p className="text-brown">物料报价（随参数刷新）</p>
 			<div className="rounded-[var(--radius-sm)] border border-line bg-linen px-2 py-2 text-ink">
 				<p className="font-display text-base">{quote.unitLabel}</p>
 				<p>{quote.lineLabel}</p>
