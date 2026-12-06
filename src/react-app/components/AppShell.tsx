@@ -1,20 +1,6 @@
-import { Link, NavLink, Outlet, useLocation } from "react-router-dom";
-
-const homeNav: { category: string; label: string }[] = [
-	{ category: "all", label: "全部样式" },
-	{ category: "main_label", label: "主唛" },
-	{ category: "care_label", label: "洗水标" },
-	{ category: "size_label", label: "码标" },
-	{ category: "hangtag", label: "吊牌" },
-	{ category: "suite", label: "品牌套装" },
-];
+import { Link, NavLink, Outlet } from "react-router-dom";
 
 export function AppShell() {
-	const location = useLocation();
-	const isHome = location.pathname === "/";
-	const activeCategory =
-		new URLSearchParams(location.search).get("category") || "all";
-
 	return (
 		<div className="min-h-screen bg-linen text-ink">
 			<header className="border-b border-line bg-paper">
@@ -29,31 +15,6 @@ export function AppShell() {
 							</p>
 						</Link>
 						<nav aria-label="主导航" className="flex flex-wrap gap-1">
-							{homeNav.map((item) => {
-								const to =
-									item.category === "all"
-										? "/"
-										: `/?category=${item.category}`;
-								const active =
-									isHome && activeCategory === item.category;
-								return (
-									<NavLink
-										key={item.category}
-										to={to}
-										end={item.category === "all"}
-										className={() =>
-											[
-												"rounded-[var(--radius-sm)] px-3 py-1.5 text-[length:var(--text-meta)] no-underline transition-colors",
-												active
-													? "bg-ink text-paper hover:text-paper"
-													: "text-brown hover:bg-linen hover:text-ink",
-											].join(" ")
-										}
-									>
-										{item.label}
-									</NavLink>
-								);
-							})}
 							<NavLink
 								to="/guide"
 								className={({ isActive }) =>

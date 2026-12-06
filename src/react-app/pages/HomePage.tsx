@@ -161,15 +161,15 @@ export function HomePage() {
 				</div>
 			</section>
 
-			{meta ? (
-				<CatalogFilters
-					meta={meta}
-					filters={filters}
-					onChange={handleFilterChange}
-				/>
-			) : null}
-
 			<section id="style-library" className="scroll-mt-6 space-y-5">
+				{meta ? (
+					<CatalogFilters
+						meta={meta}
+						filters={filters}
+						onChange={handleFilterChange}
+					/>
+				) : null}
+
 				<div className="flex flex-wrap items-end justify-between gap-2">
 					<h2 className="font-display text-[length:var(--text-module)]">
 						{filters.category === "suite" ? "品牌套装" : "样式样卡"}
