@@ -32,7 +32,7 @@
 		{
 			"binding": "DB",
 			"database_name": "labelskit-db",
-			"database_id": "00000000-0000-0000-0000-000000000001",
+			"database_id": "547bd0c0-685d-41b6-85a8-810e4ebaa10f",
 			"migrations_dir": "src/worker/db/migrations"
 		}
 	],
@@ -45,7 +45,7 @@
 	"kv_namespaces": [
 		{
 			"binding": "KV",
-			"id": "00000000000000000000000000000001"
+			"id": "4f7abd3ffdc2471cb5278a72d0ddb50d"
 		}
 	],
 	"env": {
@@ -98,7 +98,7 @@
 				{
 					"binding": "DB",
 					"database_name": "labelskit-db",
-					"database_id": "00000000-0000-0000-0000-000000000003",
+					"database_id": "547bd0c0-685d-41b6-85a8-810e4ebaa10f",
 					"migrations_dir": "src/worker/db/migrations"
 				}
 			],
@@ -111,7 +111,7 @@
 			"kv_namespaces": [
 				{
 					"binding": "KV",
-					"id": "00000000000000000000000000000003"
+					"id": "4f7abd3ffdc2471cb5278a72d0ddb50d"
 				}
 			]
 		}
