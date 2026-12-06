@@ -7,9 +7,13 @@ import type {
 	DesignItemParams,
 	DesignProjectContext,
 	ProjectBundleResponse,
+	SubmitProjectBody,
+	SubmitProjectResponse,
 	UpdateDesignItemContentBody,
 	UpdateDesignItemParamsBody,
 } from "../../shared/design";
+import { buildProjectQuotePayload } from "../../shared/quote";
+import { buildDesignExportPackage, buildWorkOrderBundle } from "../../shared/work-order";
 import {
 	contentFromProjectBrand,
 	mergeItemContent,
@@ -312,6 +316,135 @@ projectRoutes.patch("/:projectId/items/:itemId", async (c) => {
 
 	const updated = await loadProjectBundle(db, projectId);
 	return c.json(updated);
+});
+
+projectRoutes.get("/:projectId/quote", async (c) => {
+	const projectId = c.req.param("projectId");
+	const db = createDb(c.env.DB);
+	const bundle = await loadProjectBundle(db, projectId);
+	if (!bundle) {
+		return c.json({ error: "project_not_found" }, 404);
+	}
+	const locked = bundle.project.status === "pending_confirm";
+	return c.json(
+		buildProjectQuotePayload(bundle.items, {
+			projectConfirmed: locked,
+		}),
+	);
+});
+
+projectRoutes.get("/:projectId/work-orders", async (c) => {
+	const projectId = c.req.param("projectId");
+	const db = createDb(c.env.DB);
+	const bundle = await loadProjectBundle(db, projectId);
+	if (!bundle) {
+		return c.json({ error: "project_not_found" }, 404);
+	}
+	const payload = buildProjectQuotePayload(bundle.items, {
+		projectConfirmed: bundle.project.status === "pending_confirm",
+	});
+	return c.json(
+		buildWorkOrderBundle(
+			bundle.project,
+			bundle.items,
+			payload.quote,
+			payload.checks,
+		),
+	);
+});
+
+projectRoutes.get("/:projectId/export", async (c) => {
+	const projectId = c.req.param("projectId");
+	const db = createDb(c.env.DB);
+	const bundle = await loadProjectBundle(db, projectId);
+	if (!bundle) {
+		return c.json({ error: "project_not_found" }, 404);
+	}
+	const payload = buildProjectQuotePayload(bundle.items, {
+		projectConfirmed: bundle.project.status === "pending_confirm",
+	});
+	const pack = buildDesignExportPackage(
+		bundle.project,
+		bundle.items,
+		payload.quote,
+		payload.checks,
+	);
+	const filename = `labelskit-${projectId.slice(0, 8)}-design-export.json`;
+	return new Response(JSON.stringify(pack, null, 2), {
+		headers: {
+			"Content-Type": "application/json; charset=utf-8",
+			"Content-Disposition": `attachment; filename="${filename}"`,
+		},
+	});
+});
+
+projectRoutes.post("/:projectId/submit", async (c) => {
+	const projectId = c.req.param("projectId");
+	const body = (await c.req.json().catch(() => ({}))) as SubmitProjectBody;
+	const db = createDb(c.env.DB);
+	const bundle = await loadProjectBundle(db, projectId);
+	if (!bundle) {
+		return c.json({ error: "project_not_found" }, 404);
+	}
+
+	const payload = buildProjectQuotePayload(bundle.items, {
+		projectConfirmed: Boolean(body.confirmQuote),
+	});
+
+	if (body.confirmQuote) {
+		if (payload.quote.status === "partial_pending") {
+			return c.json(
+				{
+					error: "quote_not_lockable",
+					reason: payload.quote.lockBlockedReason,
+					quote: payload,
+				},
+				422,
+			);
+		}
+		if (payload.projectCheckStatus === "risk") {
+			return c.json(
+				{
+					error: "production_check_failed",
+					quote: payload,
+				},
+				422,
+			);
+		}
+	}
+
+	const now = Date.now();
+	const nextStatus = body.confirmQuote ? "pending_confirm" : "designing";
+	await db
+		.update(schema.projects)
+		.set({
+			status: nextStatus,
+			updatedAt: new Date(now),
+		})
+		.where(eq(schema.projects.id, projectId));
+
+	const updated = await loadProjectBundle(db, projectId);
+	if (!updated) {
+		return c.json({ error: "project_not_found" }, 500);
+	}
+
+	const finalQuote = buildProjectQuotePayload(updated.items, {
+		projectConfirmed: nextStatus === "pending_confirm",
+	});
+	const workOrders = buildWorkOrderBundle(
+		updated.project,
+		updated.items,
+		finalQuote.quote,
+		finalQuote.checks,
+	);
+
+	const response: SubmitProjectResponse = {
+		project: updated.project,
+		quote: finalQuote,
+		workOrders,
+		exportHint: `/api/projects/${projectId}/export`,
+	};
+	return c.json(response);
 });
 
 projectRoutes.get("/:projectId", async (c) => {

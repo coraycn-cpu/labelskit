@@ -14,11 +14,11 @@ import type {
 	ProjectBundleResponse,
 } from "../../../shared/design";
 import type { CanvasUiState, CanvasViewMode } from "../../../shared/canvas-ui";
+import { applyItemParamPatch, sewPlacementFromGuide } from "../../../shared/item-params";
 import {
-	applyItemParamPatch,
-	computeQuotePlaceholder,
-	sewPlacementFromGuide,
-} from "../../../shared/item-params";
+	buildProjectQuotePayload,
+	quoteSummaryForHeader,
+} from "../../../shared/quote";
 import {
 	loadCanvasUi,
 	saveCanvasUi,
@@ -36,6 +36,8 @@ import {
 	patchDesignItemContent,
 	patchDesignItemParams,
 } from "../../lib/projects-api";
+import { ProjectQuotePanel } from "./ProjectQuotePanel";
+import { WorkOrderPreview } from "./WorkOrderPreview";
 import { AiAssistPanel } from "./AiAssistPanel";
 import { ItemContentDrawer } from "./ItemContentDrawer";
 import { ItemParamDrawer } from "./ItemParamDrawer";
@@ -115,14 +117,11 @@ export function CanvasWorkbench({
 	);
 
 	const projectQuoteLabel = useMemo(() => {
-		let totalCents = 0;
-		for (const item of bundle.items) {
-			const q = computeQuotePlaceholder(item.params);
-			const match = q.lineLabel.match(/\$([0-9.]+)/);
-			if (match) totalCents += Math.round(parseFloat(match[1]) * 100);
-		}
-		return `整套预估 $${(totalCents / 100).toFixed(2)}（占位）`;
-	}, [bundle.items]);
+		const payload = buildProjectQuotePayload(bundle.items, {
+			projectConfirmed: bundle.project.status === "pending_confirm",
+		});
+		return quoteSummaryForHeader(payload.quote);
+	}, [bundle]);
 
 	const flushItemSave = useCallback(async () => {
 		const itemId = pendingSaveItemIdRef.current;
@@ -570,6 +569,14 @@ export function CanvasWorkbench({
 				</SideRail>
 			</div>
 
+			<ProjectQuotePanel
+				projectId={projectId}
+				bundle={bundle}
+				onSubmitted={(partial) =>
+					setBundle((prev) => ({ ...prev, project: partial.project }))
+				}
+			/>
+
 			<AiAssistPanel
 				loading={aiLoading}
 				pending={aiPending}
@@ -579,6 +586,9 @@ export function CanvasWorkbench({
 				onDismiss={() => setAiPending(null)}
 				onUndo={undoAiConfirm}
 			/>
+			<div className="px-3 pb-2">
+				<WorkOrderPreview bundle={bundle} />
+			</div>
 		</div>
 	);
 }

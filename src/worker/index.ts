@@ -17,7 +17,7 @@ app.get("/api/health", (c) =>
 
 app.get("/api/meta", (c) =>
 	c.json({
-		phase: 5,
+		phase: 6,
 		bindings: {
 			db: Boolean(c.env.DB),
 			files: Boolean(c.env.FILES),
@@ -45,6 +45,10 @@ app.get("/api/meta", (c) =>
 			"/api/projects/:projectId/items",
 			"/api/projects/:projectId/items/:itemId/content",
 			"/api/projects/:projectId/items/:itemId",
+			"/api/projects/:projectId/quote",
+			"/api/projects/:projectId/work-orders",
+			"/api/projects/:projectId/export",
+			"/api/projects/:projectId/submit",
 			"/api/projects/:projectId",
 		],
 		aiRoutes: ["/api/ai/assist"],

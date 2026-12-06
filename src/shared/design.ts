@@ -1,5 +1,8 @@
 import type { GarmentType, MaterialType } from "./catalog";
 import type { ItemContent } from "./item-content";
+import type { ItemParamConfirmations } from "./param-confirm";
+import type { ProjectQuoteResponse } from "./quote";
+import type { DesignExportPackage, WorkOrderBundle } from "./work-order";
 
 /** Project-level shared context (PDR §8.2) — placeholders in Phase 2. */
 export interface DesignProjectContext {
@@ -41,6 +44,8 @@ export interface DesignItemParams {
 	moq: number;
 	referencePriceCents: number;
 	referencePriceNote: string;
+	/** Phase 6：关键生产参数确认（未齐不可锁定最终价） */
+	paramConfirmations?: ItemParamConfirmations;
 }
 
 export type DetailPreviewMode = "flat" | "fold" | "garment";
@@ -124,3 +129,23 @@ export interface AddProjectItemBody {
 export interface UpdateDesignItemParamsBody {
 	params: Partial<DesignItemParams>;
 }
+
+export type ProjectOrderStatus =
+	| "draft"
+	| "designing"
+	| "pending_confirm"
+	| "pending_quote";
+
+export interface SubmitProjectBody {
+	/** 用户已在界面确认全部报价（仍受生产检查门禁） */
+	confirmQuote?: boolean;
+}
+
+export interface SubmitProjectResponse {
+	project: DesignProjectRecord;
+	quote: ProjectQuoteResponse;
+	workOrders: WorkOrderBundle;
+	exportHint: string;
+}
+
+export type { ProjectQuoteResponse, WorkOrderBundle, DesignExportPackage };

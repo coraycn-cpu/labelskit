@@ -5,7 +5,11 @@ import type {
 	CreateProjectResponse,
 	DesignItemParams,
 	ProjectBundleResponse,
+	SubmitProjectBody,
+	SubmitProjectResponse,
 } from "../../shared/design";
+import type { ProjectQuoteResponse } from "../../shared/quote";
+import type { WorkOrderBundle } from "../../shared/work-order";
 
 async function getJson<T>(url: string, init?: RequestInit): Promise<T> {
 	const res = await fetch(url, init);
@@ -74,4 +78,47 @@ export function addProjectItem(
 			body: JSON.stringify(body),
 		},
 	);
+}
+
+export function fetchProjectQuote(
+	projectId: string,
+): Promise<ProjectQuoteResponse> {
+	return getJson(`/api/projects/${encodeURIComponent(projectId)}/quote`);
+}
+
+export function fetchWorkOrders(projectId: string): Promise<WorkOrderBundle> {
+	return getJson(
+		`/api/projects/${encodeURIComponent(projectId)}/work-orders`,
+	);
+}
+
+export function submitProject(
+	projectId: string,
+	body: SubmitProjectBody,
+): Promise<SubmitProjectResponse> {
+	return getJson(
+		`/api/projects/${encodeURIComponent(projectId)}/submit`,
+		{
+			method: "POST",
+			headers: { "Content-Type": "application/json" },
+			body: JSON.stringify(body),
+		},
+	);
+}
+
+export async function downloadDesignExport(projectId: string): Promise<void> {
+	const res = await fetch(
+		`/api/projects/${encodeURIComponent(projectId)}/export`,
+	);
+	if (!res.ok) {
+		const message = await res.text();
+		throw new Error(`export_failed:${res.status}:${message}`);
+	}
+	const blob = await res.blob();
+	const url = URL.createObjectURL(blob);
+	const a = document.createElement("a");
+	a.href = url;
+	a.download = `labelskit-${projectId.slice(0, 8)}-design-export.json`;
+	a.click();
+	URL.revokeObjectURL(url);
 }

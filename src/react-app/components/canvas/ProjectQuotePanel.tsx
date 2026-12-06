@@ -1,0 +1,196 @@
+import { useMemo, useState } from "react";
+import type { ProjectBundleResponse } from "../../../shared/design";
+import {
+	buildProjectQuotePayload,
+	formatUsd,
+	type ProjectQuote,
+} from "../../../shared/quote";
+import {
+	downloadDesignExport,
+	submitProject,
+} from "../../lib/projects-api";
+
+const MATERIAL_LABEL: Record<string, string> = {
+	care_label: "洗水标",
+	main_label: "主唛",
+	size_label: "码标",
+	hangtag: "吊牌",
+};
+
+interface ProjectQuotePanelProps {
+	projectId: string;
+	bundle: ProjectBundleResponse;
+	onSubmitted: (bundle: ProjectBundleResponse) => void;
+}
+
+export function ProjectQuotePanel({
+	projectId,
+	bundle,
+	onSubmitted,
+}: ProjectQuotePanelProps) {
+	const [open, setOpen] = useState(false);
+	const [submitting, setSubmitting] = useState(false);
+	const [error, setError] = useState<string | null>(null);
+	const [submitNote, setSubmitNote] = useState<string | null>(null);
+
+	const payload = useMemo(
+		() =>
+			buildProjectQuotePayload(bundle.items, {
+				projectConfirmed: bundle.project.status === "pending_confirm",
+			}),
+		[bundle],
+	);
+	const { quote } = payload;
+
+	async function handleSubmit() {
+		setSubmitting(true);
+		setError(null);
+		try {
+			const res = await submitProject(projectId, { confirmQuote: true });
+			setSubmitNote(
+				`已提交人工确认（${res.project.status}），可导出设计文件`,
+			);
+			onSubmitted({
+				project: res.project,
+				items: bundle.items,
+			});
+		} catch (err: unknown) {
+			setError(err instanceof Error ? err.message : "submit_failed");
+		} finally {
+			setSubmitting(false);
+		}
+	}
+
+	async function handleExport() {
+		try {
+			await downloadDesignExport(projectId);
+		} catch (err: unknown) {
+			setError(err instanceof Error ? err.message : "export_failed");
+		}
+	}
+
+	return (
+		<div className="border-t border-line bg-linen/40 px-3 py-2">
+			<div className="flex flex-wrap items-center gap-2">
+				<button
+					type="button"
+					onClick={() => setOpen((v) => !v)}
+					className="rounded-[var(--radius-sm)] border border-line bg-paper px-2 py-1 text-[length:var(--text-mark)] text-ink"
+				>
+					{open ? "收起" : "展开"}项目报价
+				</button>
+				<span className="text-[length:var(--text-mark)] text-ochre">
+					{quote.statusLabel} · {formatUsd(quote.projectTotalCents)}
+				</span>
+				{bundle.project.status === "pending_confirm" ? (
+					<span className="text-[length:var(--text-mark)] text-moss">
+						待人工确认
+					</span>
+				) : null}
+				<div className="ml-auto flex flex-wrap gap-2">
+					<button
+						type="button"
+						disabled={submitting || quote.status === "partial_pending"}
+						onClick={() => void handleSubmit()}
+						className="rounded-[var(--radius-sm)] bg-ink px-3 py-1 text-[length:var(--text-mark)] text-paper disabled:opacity-40"
+					>
+						{submitting ? "提交中…" : "提交人工确认"}
+					</button>
+					<button
+						type="button"
+						onClick={() => void handleExport()}
+						className="rounded-[var(--radius-sm)] border border-line px-3 py-1 text-[length:var(--text-mark)] text-brown"
+					>
+						导出设计文件
+					</button>
+				</div>
+			</div>
+			{quote.lockBlockedReason && quote.status === "partial_pending" ? (
+				<p className="mt-1 text-[length:var(--text-mark)] text-brick">
+					{quote.lockBlockedReason}
+				</p>
+			) : null}
+			{submitNote ? (
+				<p className="mt-1 text-[length:var(--text-mark)] text-moss">
+					{submitNote}
+				</p>
+			) : null}
+			{error ? (
+				<p className="mt-1 text-[length:var(--text-mark)] text-brick">
+					{error}
+				</p>
+			) : null}
+			{open ? (
+				<QuoteBreakdown quote={quote} itemNames={bundle.items} />
+			) : null}
+		</div>
+	);
+}
+
+function QuoteBreakdown({
+	quote,
+	itemNames,
+}: {
+	quote: ProjectQuote;
+	itemNames: { id: string; materialType: string; name: string }[];
+}) {
+	const nameById = Object.fromEntries(itemNames.map((i) => [i.id, i]));
+
+	return (
+		<div className="mt-3 grid gap-3 text-[length:var(--text-mark)] md:grid-cols-2">
+			<div className="space-y-2">
+				<p className="text-brown">物料明细</p>
+				<ul className="space-y-2">
+					{quote.itemLines.map((line) => (
+						<li
+							key={line.itemId}
+							className="rounded-[var(--radius-sm)] border border-line bg-paper px-2 py-2"
+						>
+							<p className="font-display text-ink">
+								{MATERIAL_LABEL[line.materialType] ?? line.name} ·{" "}
+								{nameById[line.itemId]?.name ?? line.name}
+							</p>
+							<p>
+								{line.quantity} pcs · 阶梯 {line.tierLabel} ·{" "}
+								{formatUsd(line.unitCents)}/pc
+							</p>
+							<p className="text-brown">
+								版费 {formatUsd(line.plateFeeCents)} · 打样{" "}
+								{formatUsd(line.sampleFeeCents)}
+							</p>
+							<p>小计 {formatUsd(line.lineTotalCents)}</p>
+						</li>
+					))}
+				</ul>
+			</div>
+			<div className="space-y-2">
+				<p className="text-brown">项目费用</p>
+				<dl className="rounded-[var(--radius-sm)] border border-line bg-paper px-2 py-2">
+					<div className="flex justify-between">
+						<dt>物料合计</dt>
+						<dd>{formatUsd(quote.itemsSubtotalCents)}</dd>
+					</div>
+					<div className="flex justify-between text-moss">
+						<dt>套装折扣（{quote.fees.bundleDiscountPercent}%）</dt>
+						<dd>-{formatUsd(quote.fees.bundleDiscountCents)}</dd>
+					</div>
+					<div className="flex justify-between">
+						<dt>包装费</dt>
+						<dd>{formatUsd(quote.fees.packagingCents)}</dd>
+					</div>
+					<div className="flex justify-between">
+						<dt>合并物流</dt>
+						<dd>{formatUsd(quote.fees.combinedShippingCents)}</dd>
+					</div>
+					<div className="flex justify-between border-t border-line pt-2 font-display text-ink">
+						<dt>项目总价</dt>
+						<dd>{formatUsd(quote.projectTotalCents)}</dd>
+					</div>
+				</dl>
+				<p className="text-brown/80">
+					参数或数量变更后报价自动刷新；未确认关键参数时仅为参考/部分待确认价。
+				</p>
+			</div>
+		</div>
+	);
+}
