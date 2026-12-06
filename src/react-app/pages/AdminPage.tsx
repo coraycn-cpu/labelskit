@@ -1,12 +1,397 @@
+import { useCallback, useEffect, useMemo, useState } from "react";
+import type { MaterialType } from "../../shared/catalog";
+import type { ProductTemplateRecord } from "../../shared/template-admin";
+import {
+	addTemplatePreset,
+	bootstrapAdminSeed,
+	createAdminTemplate,
+	fetchAdminTemplate,
+	listAdminTemplates,
+	publishCheckTemplate,
+	publishTemplate,
+	unpublishTemplate,
+	updateAdminTemplate,
+} from "../lib/admin-api";
+
+const MATERIAL_OPTIONS: { id: MaterialType; label: string }[] = [
+	{ id: "care_label", label: "洗水标" },
+	{ id: "main_label", label: "主唛" },
+	{ id: "size_label", label: "码标" },
+	{ id: "hangtag", label: "吊牌（占位）" },
+];
+
 export function AdminPage() {
+	const [templates, setTemplates] = useState<ProductTemplateRecord[]>([]);
+	const [selectedId, setSelectedId] = useState<string | null>(null);
+	const [bundle, setBundle] = useState<Awaited<
+		ReturnType<typeof fetchAdminTemplate>
+	> | null>(null);
+	const [loading, setLoading] = useState(true);
+	const [message, setMessage] = useState<string | null>(null);
+	const [checkErrors, setCheckErrors] = useState<string[]>([]);
+
+	const refreshList = useCallback(async () => {
+		const { templates: list } = await listAdminTemplates();
+		setTemplates(list);
+		return list;
+	}, []);
+
+	const loadBundle = useCallback(async (id: string) => {
+		const data = await fetchAdminTemplate(id);
+		setBundle(data);
+		setSelectedId(id);
+	}, []);
+
+	useEffect(() => {
+		let cancelled = false;
+		(async () => {
+			setLoading(true);
+			try {
+				await bootstrapAdminSeed();
+				const list = await refreshList();
+				if (!cancelled && list[0]) {
+					await loadBundle(list[0].id);
+				}
+			} catch (err: unknown) {
+				if (!cancelled) {
+					setMessage(
+						err instanceof Error ? err.message : "admin_load_failed",
+					);
+				}
+			} finally {
+				if (!cancelled) setLoading(false);
+			}
+		})();
+		return () => {
+			cancelled = true;
+		};
+	}, [loadBundle, refreshList]);
+
+	const selected = useMemo(
+		() => templates.find((t) => t.id === selectedId) ?? bundle?.template,
+		[templates, selectedId, bundle],
+	);
+
+	async function handleSaveBasic() {
+		if (!selected) return;
+		setMessage(null);
+		await updateAdminTemplate(selected.id, {
+			name: selected.name,
+			slug: selected.slug,
+			defaultMaterial: selected.defaultMaterial,
+			defaultSize: selected.defaultSize,
+			defaultFold: selected.defaultFold,
+			defaultSewPlacement: selected.defaultSewPlacement,
+			moq: selected.moq,
+			referencePriceCents: selected.referencePriceCents,
+			supportsSuite: selected.supportsSuite,
+			suiteMaterials: selected.suiteMaterials,
+		});
+		await refreshList();
+		await loadBundle(selected.id);
+		setMessage("已保存模板基础信息");
+	}
+
+	async function handlePublish() {
+		if (!selected) return;
+		const check = await publishCheckTemplate(selected.id);
+		setCheckErrors(check.errors);
+		if (!check.ok) {
+			setMessage("发布检查未通过");
+			return;
+		}
+		const res = await publishTemplate(selected.id);
+		await refreshList();
+		await loadBundle(selected.id);
+		setMessage(
+			res.warnings.length
+				? `已发布（警告：${res.warnings.join("；")}）`
+				: "已发布，前端样式库可见",
+		);
+	}
+
+	async function handleUnpublish() {
+		if (!selected) return;
+		await unpublishTemplate(selected.id);
+		await refreshList();
+		await loadBundle(selected.id);
+		setMessage("已下架为草稿");
+	}
+
+	async function handleCreate() {
+		const name = window.prompt("新模板名称");
+		if (!name?.trim()) return;
+		const materialType =
+			(window.prompt(
+				"物料类型：care_label / main_label / size_label / hangtag",
+				"care_label",
+			) as MaterialType) || "care_label";
+		const { template } = await createAdminTemplate({
+			name: name.trim(),
+			materialType,
+		});
+		await refreshList();
+		await loadBundle(template.id);
+		setMessage("已创建草稿模板");
+	}
+
+	async function handleAddPreset() {
+		if (!selected) return;
+		const name = window.prompt("参数方案名称");
+		if (!name?.trim()) return;
+		await addTemplatePreset(selected.id, {
+			name: name.trim(),
+			kind: "recommended",
+			itemParams: {
+				foldMethod: selected.defaultFold,
+				sewPlacement: selected.defaultSewPlacement,
+				material: selected.defaultMaterial,
+			},
+			displaySize: selected.defaultSize,
+			displayMaterial: selected.defaultMaterial,
+		});
+		await loadBundle(selected.id);
+		setMessage("已添加参数方案");
+	}
+
+	function patchSelected(partial: Partial<ProductTemplateRecord>) {
+		if (!selected || !bundle) return;
+		const next = { ...selected, ...partial };
+		setBundle({ ...bundle, template: next });
+		setTemplates((prev) =>
+			prev.map((t) => (t.id === next.id ? next : t)),
+		);
+	}
+
 	return (
 		<section className="space-y-4">
-			<p className="text-[length:var(--text-meta)] text-ochre">后台 · 占位</p>
-			<h1 className="font-display text-[length:var(--text-hero)]">模板管理</h1>
-			<div className="border border-line bg-paper p-6">
-				<p className="text-[length:var(--text-body)] text-brown">
-					后台商品模板管理页占位。Phase 0 不实现上传、参数方案或发布流程。
+			<p className="text-[length:var(--text-meta)] text-ochre">
+				后台 · 商品模板与套装
+			</p>
+			<div className="flex flex-wrap items-end justify-between gap-3">
+				<h1 className="font-display text-[length:var(--text-hero)]">
+					模板管理
+				</h1>
+				<button
+					type="button"
+					className="rounded-[var(--radius-sm)] border border-line px-3 py-1.5 text-brown"
+					onClick={() => void handleCreate()}
+				>
+					新建模板
+				</button>
+			</div>
+
+			{loading ? (
+				<p className="border border-dashed border-line bg-paper p-4 text-brown">
+					加载后台数据…
 				</p>
+			) : null}
+
+			{message ? (
+				<p className="border border-line bg-ai px-3 py-2 text-[length:var(--text-body)] text-brown">
+					{message}
+				</p>
+			) : null}
+
+			{checkErrors.length ? (
+				<ul className="border border-brick/40 bg-paper px-3 py-2 text-brick text-[length:var(--text-meta)]">
+					{checkErrors.map((e) => (
+						<li key={e}>{e}</li>
+					))}
+				</ul>
+			) : null}
+
+			<div className="grid gap-4 lg:grid-cols-[240px_1fr]">
+				<aside className="border border-line bg-paper p-3">
+					<p className="mb-2 text-[length:var(--text-mark)] text-brown">
+						模板列表
+					</p>
+					<ul className="max-h-[28rem] space-y-1 overflow-auto">
+						{templates.map((t) => (
+							<li key={t.id}>
+								<button
+									type="button"
+									className={
+										selectedId === t.id
+											? "w-full text-left rounded-[var(--radius-sm)] bg-moss/20 px-2 py-1.5 text-ink"
+											: "w-full text-left rounded-[var(--radius-sm)] px-2 py-1.5 text-brown hover:bg-ai"
+									}
+									onClick={() => void loadBundle(t.id)}
+								>
+									<span className="block text-[length:var(--text-body)]">
+										{t.name}
+									</span>
+									<span className="text-[length:var(--text-mark)]">
+										{t.status === "published" ? "已发布" : "草稿"} · v
+										{t.activeVersion}
+									</span>
+								</button>
+							</li>
+						))}
+					</ul>
+				</aside>
+
+				{selected && bundle ? (
+					<div className="space-y-4 border border-line bg-paper p-5">
+						<div className="flex flex-wrap gap-2">
+							<button
+								type="button"
+								className="rounded-[var(--radius-sm)] bg-brick px-3 py-1.5 text-paper"
+								onClick={() => void handleSaveBasic()}
+							>
+								保存
+							</button>
+							{selected.status !== "published" ? (
+								<button
+									type="button"
+									className="rounded-[var(--radius-sm)] border border-line px-3 py-1.5 text-ink"
+									onClick={() => void handlePublish()}
+								>
+									发布到样式库
+								</button>
+							) : (
+								<button
+									type="button"
+									className="rounded-[var(--radius-sm)] border border-line px-3 py-1.5 text-brown"
+									onClick={() => void handleUnpublish()}
+								>
+									下架
+								</button>
+							)}
+							<button
+								type="button"
+								className="rounded-[var(--radius-sm)] border border-line px-3 py-1.5 text-brown"
+								onClick={() => void handleAddPreset()}
+							>
+								添加参数方案
+							</button>
+						</div>
+
+						<div className="grid gap-3 sm:grid-cols-2">
+							<label className="block text-[length:var(--text-mark)] text-brown">
+								名称
+								<input
+									className="mt-0.5 w-full border border-line bg-paper px-2 py-1 text-ink"
+									value={selected.name}
+									onChange={(e) =>
+										patchSelected({ name: e.target.value })
+									}
+								/>
+							</label>
+							<label className="block text-[length:var(--text-mark)] text-brown">
+								Slug
+								<input
+									className="mt-0.5 w-full border border-line bg-paper px-2 py-1 text-ink"
+									value={selected.slug}
+									onChange={(e) =>
+										patchSelected({ slug: e.target.value })
+									}
+								/>
+							</label>
+							<label className="block text-[length:var(--text-mark)] text-brown">
+								物料类型
+								<select
+									className="mt-0.5 w-full border border-line bg-paper px-2 py-1 text-ink"
+									value={selected.materialType}
+									onChange={(e) =>
+										patchSelected({
+											materialType: e.target.value as MaterialType,
+										})
+									}
+								>
+									{MATERIAL_OPTIONS.map((m) => (
+										<option key={m.id} value={m.id}>
+											{m.label}
+										</option>
+									))}
+								</select>
+							</label>
+							<label className="block text-[length:var(--text-mark)] text-brown">
+								参考单价（美分）
+								<input
+									type="number"
+									className="mt-0.5 w-full border border-line bg-paper px-2 py-1 text-ink"
+									value={selected.referencePriceCents}
+									onChange={(e) =>
+										patchSelected({
+											referencePriceCents: Number(e.target.value) || 0,
+										})
+									}
+								/>
+							</label>
+							<label className="block text-[length:var(--text-mark)] text-brown">
+								默认材质
+								<input
+									className="mt-0.5 w-full border border-line bg-paper px-2 py-1 text-ink"
+									value={selected.defaultMaterial}
+									onChange={(e) =>
+										patchSelected({
+											defaultMaterial: e.target.value,
+										})
+									}
+								/>
+							</label>
+							<label className="block text-[length:var(--text-mark)] text-brown">
+								默认尺寸
+								<input
+									className="mt-0.5 w-full border border-line bg-paper px-2 py-1 text-ink"
+									value={selected.defaultSize}
+									onChange={(e) =>
+										patchSelected({ defaultSize: e.target.value })
+									}
+								/>
+							</label>
+						</div>
+
+						<div>
+							<h2 className="font-display text-lg text-ink">
+								参数方案（{bundle.presets.length}）
+							</h2>
+							<ul className="mt-2 space-y-1 text-[length:var(--text-body)] text-brown">
+								{bundle.presets.map((p) => (
+									<li key={p.id} className="border border-line px-2 py-1">
+										{p.name}
+										{p.isDefault ? " · 默认" : ""}
+										{p.displaySize ? ` · ${p.displaySize}` : ""}
+									</li>
+								))}
+							</ul>
+						</div>
+
+						<div>
+							<h2 className="font-display text-lg text-ink">
+								关联物料（{bundle.relations.length}）
+							</h2>
+							<ul className="mt-2 space-y-1 text-[length:var(--text-body)] text-brown">
+								{bundle.relations.map((r) => (
+									<li key={r.id} className="border border-line px-2 py-1">
+										{r.materialType} → {r.relatedTemplateId}
+										{r.reason ? ` · ${r.reason}` : ""}
+									</li>
+								))}
+							</ul>
+							<p className="mt-1 text-[length:var(--text-mark)] text-brown">
+								发布后详情页「推荐物料」从此配置渲染；洗水标 / 主唛 / 码标为
+								MVP 正式物料，吊牌为占位。
+							</p>
+						</div>
+
+						{bundle.schema ? (
+							<div>
+								<h2 className="font-display text-lg text-ink">
+									参数 Schema · {bundle.schema.label}
+								</h2>
+								<p className="text-[length:var(--text-meta)] text-brown">
+									{bundle.schema.fields.length} 个字段驱动详情页折法 / 车缝位选项
+								</p>
+							</div>
+						) : null}
+					</div>
+				) : (
+					<div className="border border-line bg-paper p-6 text-brown">
+						选择左侧模板进行编辑。
+					</div>
+				)}
 			</div>
 		</section>
 	);

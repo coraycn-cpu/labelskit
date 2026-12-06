@@ -1,0 +1,120 @@
+import type { GarmentType, MaterialType, StylePreview, StyleTag } from "./catalog";
+import type { DesignItemParams } from "./design";
+
+export type TemplateVersionStatus = "draft" | "published" | "archived";
+
+export type PresetKind = "default" | "recommended" | "custom";
+
+export interface ParamFieldOption {
+	value: string;
+	label: string;
+}
+
+export type ParamFieldType = "text" | "number" | "select";
+
+export interface ParamFieldDef {
+	key: keyof DesignItemParams | string;
+	label: string;
+	type: ParamFieldType;
+	/** For select fields */
+	options?: ParamFieldOption[];
+	min?: number;
+	max?: number;
+	required?: boolean;
+}
+
+export interface ParameterSchemaRecord {
+	id: string;
+	materialType: MaterialType;
+	label: string;
+	fields: ParamFieldDef[];
+	updatedAt: string;
+}
+
+export interface ParameterPresetRecord {
+	id: string;
+	templateId: string;
+	versionId: string;
+	name: string;
+	kind: PresetKind;
+	isDefault: boolean;
+	/** Partial overrides on top of template default item params */
+	itemParams: Partial<DesignItemParams>;
+	displaySize?: string;
+	displayMaterial?: string;
+	sortOrder: number;
+}
+
+export interface TemplateRelationRecord {
+	id: string;
+	templateId: string;
+	relatedTemplateId: string;
+	materialType: MaterialType;
+	sortOrder: number;
+	reason: string;
+}
+
+export interface ProductTemplateRecord {
+	id: string;
+	slug: string;
+	name: string;
+	materialType: MaterialType;
+	styleTags: StyleTag[];
+	garmentTypes: GarmentType[];
+	preview: StylePreview;
+	defaultMaterial: string;
+	defaultSize: string;
+	defaultFold: string;
+	defaultSewPlacement: string;
+	moq: number;
+	referencePriceCents: number;
+	supportsSuite: boolean;
+	suiteMaterials: MaterialType[];
+	isPlaceholder?: boolean;
+	status: TemplateVersionStatus;
+	activeVersionId: string | null;
+	activeVersion: number;
+	createdAt: string;
+	updatedAt: string;
+}
+
+export interface TemplateVersionRecord {
+	id: string;
+	templateId: string;
+	version: number;
+	status: TemplateVersionStatus;
+	changelog: string;
+	publishedAt: string | null;
+	createdAt: string;
+}
+
+export interface StyleSuiteRecord {
+	id: string;
+	slug: string;
+	name: string;
+	styleTags: StyleTag[];
+	garmentTypes: GarmentType[];
+	preview: StylePreview;
+	materials: MaterialType[];
+	memberTemplateIds: string[];
+	moq: number;
+	referencePriceLabel: string;
+	referencePriceCents: number;
+	status: TemplateVersionStatus;
+	createdAt: string;
+	updatedAt: string;
+}
+
+export interface PublishCheckResult {
+	ok: boolean;
+	errors: string[];
+	warnings: string[];
+}
+
+export interface AdminTemplateBundle {
+	template: ProductTemplateRecord;
+	version: TemplateVersionRecord;
+	presets: ParameterPresetRecord[];
+	relations: TemplateRelationRecord[];
+	schema: ParameterSchemaRecord | null;
+}

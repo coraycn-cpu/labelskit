@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import {
 	draftFromDetail,
+	draftFromPreset,
 	ProductParamFields,
 	type ProductParamDraft,
 } from "../components/ProductParamFields";
@@ -43,6 +44,7 @@ export function ProductDetailPage() {
 		error: null,
 	});
 	const [paramDraft, setParamDraft] = useState<ProductParamDraft | null>(null);
+	const [activePresetId, setActivePresetId] = useState<string | null>(null);
 	const [submitting, setSubmitting] = useState(false);
 	const [submitError, setSubmitError] = useState<string | null>(null);
 
@@ -112,6 +114,7 @@ export function ProductDetailPage() {
 				? fetchState.detail.styleDetail
 				: null;
 		if (sd) {
+			setActivePresetId(sd.detail.activePresetId ?? null);
 			setParamDraft(
 				draftFromDetail(
 					sd.detail.itemDefaults,
@@ -119,6 +122,7 @@ export function ProductDetailPage() {
 				),
 			);
 		} else {
+			setActivePresetId(null);
 			setParamDraft(null);
 		}
 	}, [fetchState, requestKey]);
@@ -251,11 +255,47 @@ export function ProductDetailPage() {
 								适合：{styleDetail.extras.applicableGarmentLabel}
 							</p>
 
+							{styleDetail.parameterPresets &&
+							styleDetail.parameterPresets.length > 1 ? (
+								<div className="space-y-2">
+									<p className="text-[length:var(--text-mark)] text-brown">
+										参数方案
+									</p>
+									<div className="flex flex-wrap gap-2">
+										{styleDetail.parameterPresets.map((preset) => (
+											<button
+												key={preset.id}
+												type="button"
+												className={
+													activePresetId === preset.id
+														? "rounded-[var(--radius-sm)] border border-brick bg-brick px-2 py-1 text-paper text-[length:var(--text-mark)]"
+														: "rounded-[var(--radius-sm)] border border-line px-2 py-1 text-brown text-[length:var(--text-mark)] hover:border-brown"
+												}
+												onClick={() => {
+													setActivePresetId(preset.id);
+													setParamDraft(
+														draftFromPreset(
+															preset,
+															styleDetail.itemDefaults,
+															styleDetail.extras.defaultLanguages,
+														),
+													);
+												}}
+											>
+												{preset.name}
+												{preset.isDefault ? " · 默认" : ""}
+											</button>
+										))}
+									</div>
+								</div>
+							) : null}
+
 							<ProductParamFields
 								itemDefaults={styleDetail.itemDefaults}
 								extras={styleDetail.extras}
 								draft={paramDraft}
 								onChange={setParamDraft}
+								parameterSchema={styleDetail.parameterSchema}
 							/>
 
 							<p className="text-[length:var(--text-mark)] text-brown">

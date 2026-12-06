@@ -1,4 +1,4 @@
-import { catalogMeta, styleSeed, suiteSeed } from "./seed";
+import { catalogMeta } from "./seed";
 import type {
 	CatalogListResponse,
 	GarmentType,
@@ -13,14 +13,6 @@ export interface CatalogQuery {
 	style?: string | null;
 	materialType?: string | null;
 	garment?: string | null;
-}
-
-function publishedStyles(): StyleCard[] {
-	return styleSeed.filter((s) => s.status === "published");
-}
-
-function publishedSuites(): SuiteCard[] {
-	return suiteSeed.filter((s) => s.status === "published");
 }
 
 function matchStyle(
@@ -79,7 +71,11 @@ function matchSuite(
 	return true;
 }
 
-export function listCatalog(query: CatalogQuery = {}): CatalogListResponse {
+export function filterCatalog(
+	styles: StyleCard[],
+	suites: SuiteCard[],
+	query: CatalogQuery = {},
+): CatalogListResponse {
 	const category = query.category ?? "all";
 	const style = query.style || null;
 	const materialType = query.materialType || null;
@@ -87,31 +83,15 @@ export function listCatalog(query: CatalogQuery = {}): CatalogListResponse {
 
 	const filters = { category, style, materialType, garment };
 
-	const styles = publishedStyles().filter((item) =>
-		matchStyle(item, filters),
-	);
-	const suites = publishedSuites().filter((item) =>
-		matchSuite(item, filters),
-	);
+	const filteredStyles = styles.filter((item) => matchStyle(item, filters));
+	const filteredSuites = suites.filter((item) => matchSuite(item, filters));
 
 	return {
-		styles,
-		suites,
+		styles: filteredStyles,
+		suites: filteredSuites,
 		meta: catalogMeta,
 		filters,
 	};
-}
-
-export function getStyleByIdOrSlug(idOrSlug: string): StyleCard | undefined {
-	return publishedStyles().find(
-		(s) => s.id === idOrSlug || s.slug === idOrSlug,
-	);
-}
-
-export function getSuiteByIdOrSlug(idOrSlug: string): SuiteCard | undefined {
-	return publishedSuites().find(
-		(s) => s.id === idOrSlug || s.slug === idOrSlug,
-	);
 }
 
 export { catalogMeta };

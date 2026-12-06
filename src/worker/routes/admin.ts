@@ -1,0 +1,559 @@
+import { and, eq } from "drizzle-orm";
+import { Hono } from "hono";
+import type {
+	MaterialType,
+	StylePreview,
+	StyleTag,
+	GarmentType,
+} from "../../shared/catalog";
+import type { DesignItemParams } from "../../shared/design";
+import type {
+	ParameterPresetRecord,
+	PublishCheckResult,
+} from "../../shared/template-admin";
+import { runPublishCheck } from "../catalog/publish-check";
+import {
+	ensureCatalogReady,
+	getAdminTemplate,
+	getActiveVersion,
+	getParameterSchema,
+	listAdminSuites,
+	listAdminTemplates,
+	listAllParameterSchemas,
+	listPresetsForTemplate,
+	listRelationsForTemplate,
+	newId,
+	rowToProductTemplate,
+} from "../catalog/store";
+import { createDb, schema } from "../db";
+
+export const adminRoutes = new Hono<{ Bindings: Env }>();
+
+adminRoutes.get("/templates", async (c) => {
+	const db = createDb(c.env.DB);
+	await ensureCatalogReady(db);
+	const templates = await listAdminTemplates(db);
+	return c.json({ templates });
+});
+
+adminRoutes.get("/templates/:id", async (c) => {
+	const db = createDb(c.env.DB);
+	const templateId = c.req.param("id");
+	const template = await getAdminTemplate(db, templateId);
+	if (!template) return c.json({ error: "template_not_found" }, 404);
+	const version = await getActiveVersion(db, templateId);
+	const presets = await listPresetsForTemplate(db, templateId);
+	const relations = await listRelationsForTemplate(db, templateId);
+	const paramSchema = await getParameterSchema(db, template.materialType);
+	return c.json({
+		template,
+		version,
+		presets,
+		relations,
+		schema: paramSchema,
+	});
+});
+
+interface TemplateBody {
+	slug?: string;
+	name?: string;
+	materialType?: MaterialType;
+	styleTags?: StyleTag[];
+	garmentTypes?: GarmentType[];
+	preview?: StylePreview;
+	defaultMaterial?: string;
+	defaultSize?: string;
+	defaultFold?: string;
+	defaultSewPlacement?: string;
+	moq?: number;
+	referencePriceCents?: number;
+	supportsSuite?: boolean;
+	suiteMaterials?: MaterialType[];
+	isPlaceholder?: boolean;
+}
+
+adminRoutes.post("/templates", async (c) => {
+	const db = createDb(c.env.DB);
+	const body = await c.req.json<TemplateBody>();
+	if (!body.name || !body.materialType) {
+		return c.json({ error: "name_and_material_required" }, 400);
+	}
+	const id = newId("tpl");
+	const slug =
+		body.slug?.trim() ||
+		body.name
+			.toLowerCase()
+			.replace(/\s+/g, "-")
+			.replace(/[^a-z0-9-]/g, "")
+			.slice(0, 48) ||
+		id;
+	const versionId = newId("tv");
+	const now = new Date();
+
+	await db.insert(schema.productTemplates).values({
+		id,
+		slug,
+		name: body.name,
+		materialType: body.materialType,
+		styleTagsJson: JSON.stringify(body.styleTags ?? ["minimal"]),
+		garmentTypesJson: JSON.stringify(body.garmentTypes ?? ["tee"]),
+		previewJson: JSON.stringify(
+			body.preview ?? { brandMark: body.name, tone: "paper" },
+		),
+		defaultMaterial: body.defaultMaterial ?? "",
+		defaultSize: body.defaultSize ?? "40×60mm",
+		defaultFold: body.defaultFold ?? "中折",
+		defaultSewPlacement: body.defaultSewPlacement ?? "",
+		moq: body.moq ?? 50,
+		referencePriceCents: body.referencePriceCents ?? 0,
+		supportsSuite: body.supportsSuite ?? false,
+		suiteMaterialsJson: JSON.stringify(body.suiteMaterials ?? []),
+		isPlaceholder: body.isPlaceholder ?? false,
+		status: "draft",
+		activeVersionId: versionId,
+		activeVersion: 1,
+		createdAt: now,
+		updatedAt: now,
+	});
+
+	await db.insert(schema.templateVersions).values({
+		id: versionId,
+		templateId: id,
+		version: 1,
+		status: "draft",
+		changelog: "初始版本",
+	});
+
+	await db.insert(schema.parameterPresets).values({
+		id: newId("pp"),
+		templateId: id,
+		versionId,
+		name: "默认方案",
+		kind: "default",
+		isDefault: true,
+		itemParamsJson: JSON.stringify({
+			material: body.defaultMaterial ?? "",
+			foldMethod: body.defaultFold ?? "中折",
+			sewPlacement: body.defaultSewPlacement ?? "",
+		}),
+		displaySize: body.defaultSize,
+		displayMaterial: body.defaultMaterial,
+		sortOrder: 0,
+	});
+
+	await db.insert(schema.templates).values({
+		id,
+		slug,
+		name: body.name,
+		materialType: body.materialType,
+		status: "draft",
+		defaultParamsJson: "{}",
+	});
+
+	const template = await getAdminTemplate(db, id);
+	return c.json({ template }, 201);
+});
+
+adminRoutes.patch("/templates/:id", async (c) => {
+	const db = createDb(c.env.DB);
+	const templateId = c.req.param("id");
+	const body = await c.req.json<TemplateBody>();
+	const existing = await db
+		.select()
+		.from(schema.productTemplates)
+		.where(eq(schema.productTemplates.id, templateId))
+		.get();
+	if (!existing) return c.json({ error: "template_not_found" }, 404);
+
+	const patch: Partial<typeof schema.productTemplates.$inferInsert> = {
+		updatedAt: new Date(),
+	};
+	if (body.slug != null) patch.slug = body.slug;
+	if (body.name != null) patch.name = body.name;
+	if (body.materialType != null) patch.materialType = body.materialType;
+	if (body.styleTags != null) patch.styleTagsJson = JSON.stringify(body.styleTags);
+	if (body.garmentTypes != null) {
+		patch.garmentTypesJson = JSON.stringify(body.garmentTypes);
+	}
+	if (body.preview != null) patch.previewJson = JSON.stringify(body.preview);
+	if (body.defaultMaterial != null) patch.defaultMaterial = body.defaultMaterial;
+	if (body.defaultSize != null) patch.defaultSize = body.defaultSize;
+	if (body.defaultFold != null) patch.defaultFold = body.defaultFold;
+	if (body.defaultSewPlacement != null) {
+		patch.defaultSewPlacement = body.defaultSewPlacement;
+	}
+	if (body.moq != null) patch.moq = body.moq;
+	if (body.referencePriceCents != null) {
+		patch.referencePriceCents = body.referencePriceCents;
+	}
+	if (body.supportsSuite != null) patch.supportsSuite = body.supportsSuite;
+	if (body.suiteMaterials != null) {
+		patch.suiteMaterialsJson = JSON.stringify(body.suiteMaterials);
+	}
+	if (body.isPlaceholder != null) patch.isPlaceholder = body.isPlaceholder;
+
+	await db
+		.update(schema.productTemplates)
+		.set(patch)
+		.where(eq(schema.productTemplates.id, templateId));
+
+	const template = await getAdminTemplate(db, templateId);
+	return c.json({ template });
+});
+
+adminRoutes.delete("/templates/:id", async (c) => {
+	const db = createDb(c.env.DB);
+	const templateId = c.req.param("id");
+	const row = await db
+		.select()
+		.from(schema.productTemplates)
+		.where(eq(schema.productTemplates.id, templateId))
+		.get();
+	if (!row) return c.json({ error: "template_not_found" }, 404);
+	if (row.status === "published") {
+		return c.json({ error: "cannot_delete_published" }, 400);
+	}
+	await db
+		.delete(schema.parameterPresets)
+		.where(eq(schema.parameterPresets.templateId, templateId));
+	await db
+		.delete(schema.templateRelations)
+		.where(eq(schema.templateRelations.templateId, templateId));
+	await db
+		.delete(schema.templateVersions)
+		.where(eq(schema.templateVersions.templateId, templateId));
+	await db
+		.delete(schema.productTemplates)
+		.where(eq(schema.productTemplates.id, templateId));
+	await db.delete(schema.templates).where(eq(schema.templates.id, templateId));
+	return c.json({ ok: true });
+});
+
+adminRoutes.post("/templates/:id/presets", async (c) => {
+	const db = createDb(c.env.DB);
+	const templateId = c.req.param("id");
+	const body = await c.req.json<{
+		name: string;
+		kind?: ParameterPresetRecord["kind"];
+		isDefault?: boolean;
+		itemParams?: Partial<DesignItemParams>;
+		displaySize?: string;
+		displayMaterial?: string;
+	}>();
+	const tpl = await db
+		.select()
+		.from(schema.productTemplates)
+		.where(eq(schema.productTemplates.id, templateId))
+		.get();
+	if (!tpl?.activeVersionId) return c.json({ error: "template_not_found" }, 404);
+	if (body.isDefault) {
+		await db
+			.update(schema.parameterPresets)
+			.set({ isDefault: false })
+			.where(
+				and(
+					eq(schema.parameterPresets.templateId, templateId),
+					eq(schema.parameterPresets.versionId, tpl.activeVersionId),
+				),
+			);
+	}
+	const id = newId("pp");
+	await db.insert(schema.parameterPresets).values({
+		id,
+		templateId,
+		versionId: tpl.activeVersionId,
+		name: body.name,
+		kind: body.kind ?? "custom",
+		isDefault: body.isDefault ?? false,
+		itemParamsJson: JSON.stringify(body.itemParams ?? {}),
+		displaySize: body.displaySize,
+		displayMaterial: body.displayMaterial,
+		sortOrder: body.isDefault ? 0 : 10,
+	});
+	const presets = await listPresetsForTemplate(db, templateId);
+	return c.json({ presets }, 201);
+});
+
+adminRoutes.patch("/templates/:id/presets/:presetId", async (c) => {
+	const db = createDb(c.env.DB);
+	const templateId = c.req.param("id");
+	const presetId = c.req.param("presetId");
+	const body = await c.req.json<{
+		name?: string;
+		kind?: ParameterPresetRecord["kind"];
+		isDefault?: boolean;
+		itemParams?: Partial<DesignItemParams>;
+		displaySize?: string;
+		displayMaterial?: string;
+	}>();
+	const tpl = await db
+		.select()
+		.from(schema.productTemplates)
+		.where(eq(schema.productTemplates.id, templateId))
+		.get();
+	if (!tpl?.activeVersionId) return c.json({ error: "template_not_found" }, 404);
+	if (body.isDefault) {
+		await db
+			.update(schema.parameterPresets)
+			.set({ isDefault: false })
+			.where(
+				and(
+					eq(schema.parameterPresets.templateId, templateId),
+					eq(schema.parameterPresets.versionId, tpl.activeVersionId),
+				),
+			);
+	}
+	const patch: Partial<typeof schema.parameterPresets.$inferInsert> = {};
+	if (body.name != null) patch.name = body.name;
+	if (body.kind != null) patch.kind = body.kind;
+	if (body.isDefault != null) patch.isDefault = body.isDefault;
+	if (body.itemParams != null) {
+		patch.itemParamsJson = JSON.stringify(body.itemParams);
+	}
+	if (body.displaySize != null) patch.displaySize = body.displaySize;
+	if (body.displayMaterial != null) patch.displayMaterial = body.displayMaterial;
+
+	await db
+		.update(schema.parameterPresets)
+		.set(patch)
+		.where(eq(schema.parameterPresets.id, presetId));
+
+	const presets = await listPresetsForTemplate(db, templateId);
+	return c.json({ presets });
+});
+
+adminRoutes.delete("/templates/:id/presets/:presetId", async (c) => {
+	const db = createDb(c.env.DB);
+	const templateId = c.req.param("id");
+	const presetId = c.req.param("presetId");
+	await db
+		.delete(schema.parameterPresets)
+		.where(eq(schema.parameterPresets.id, presetId));
+	const presets = await listPresetsForTemplate(db, templateId);
+	return c.json({ presets });
+});
+
+adminRoutes.put("/templates/:id/relations", async (c) => {
+	const db = createDb(c.env.DB);
+	const templateId = c.req.param("id");
+	const body = await c.req.json<{
+		relations: {
+			relatedTemplateId: string;
+			materialType: MaterialType;
+			sortOrder?: number;
+			reason?: string;
+		}[];
+	}>();
+	await db
+		.delete(schema.templateRelations)
+		.where(eq(schema.templateRelations.templateId, templateId));
+	for (const [i, rel] of body.relations.entries()) {
+		await db.insert(schema.templateRelations).values({
+			id: newId("tr"),
+			templateId,
+			relatedTemplateId: rel.relatedTemplateId,
+			materialType: rel.materialType,
+			sortOrder: rel.sortOrder ?? i,
+			reason: rel.reason ?? "",
+		});
+	}
+	const relations = await listRelationsForTemplate(db, templateId);
+	return c.json({ relations });
+});
+
+adminRoutes.post("/templates/:id/publish-check", async (c) => {
+	const db = createDb(c.env.DB);
+	const templateId = c.req.param("id");
+	const template = await getAdminTemplate(db, templateId);
+	if (!template) return c.json({ error: "template_not_found" }, 404);
+	const presets = await listPresetsForTemplate(db, templateId);
+	const relations = await listRelationsForTemplate(db, templateId);
+	const result = runPublishCheck({ template, presets, relations });
+	return c.json(result satisfies PublishCheckResult);
+});
+
+adminRoutes.post("/templates/:id/publish", async (c) => {
+	const db = createDb(c.env.DB);
+	const templateId = c.req.param("id");
+	const body: { changelog?: string } = await c.req
+		.json<{ changelog?: string }>()
+		.catch(() => ({}));
+	const template = await getAdminTemplate(db, templateId);
+	if (!template) return c.json({ error: "template_not_found" }, 404);
+	const presets = await listPresetsForTemplate(db, templateId);
+	const relations = await listRelationsForTemplate(db, templateId);
+	const check = runPublishCheck({ template, presets, relations });
+	if (!check.ok) {
+		return c.json({ error: "publish_check_failed", ...check }, 400);
+	}
+
+	const row = await db
+		.select()
+		.from(schema.productTemplates)
+		.where(eq(schema.productTemplates.id, templateId))
+		.get();
+	if (!row?.activeVersionId) return c.json({ error: "no_active_version" }, 400);
+
+	const now = new Date();
+	await db
+		.update(schema.productTemplates)
+		.set({ status: "published", updatedAt: now })
+		.where(eq(schema.productTemplates.id, templateId));
+	await db
+		.update(schema.templateVersions)
+		.set({
+			status: "published",
+			publishedAt: now,
+			changelog: body.changelog ?? "发布",
+		})
+		.where(eq(schema.templateVersions.id, row.activeVersionId));
+	await db
+		.update(schema.templates)
+		.set({ status: "published", updatedAt: now })
+		.where(eq(schema.templates.id, templateId));
+
+	return c.json({
+		ok: true,
+		warnings: check.warnings,
+		template: await getAdminTemplate(db, templateId),
+	});
+});
+
+adminRoutes.post("/templates/:id/unpublish", async (c) => {
+	const db = createDb(c.env.DB);
+	const templateId = c.req.param("id");
+	const now = new Date();
+	await db
+		.update(schema.productTemplates)
+		.set({ status: "draft", updatedAt: now })
+		.where(eq(schema.productTemplates.id, templateId));
+	await db
+		.update(schema.templates)
+		.set({ status: "draft", updatedAt: now })
+		.where(eq(schema.templates.id, templateId));
+	return c.json({ ok: true });
+});
+
+adminRoutes.post("/templates/:id/new-version", async (c) => {
+	const db = createDb(c.env.DB);
+	const templateId = c.req.param("id");
+	const body = await c.req.json<{ changelog?: string }>();
+	const row = await db
+		.select()
+		.from(schema.productTemplates)
+		.where(eq(schema.productTemplates.id, templateId))
+		.get();
+	if (!row) return c.json({ error: "template_not_found" }, 404);
+
+	const nextVersion = row.activeVersion + 1;
+	const versionId = newId("tv");
+	const presets = await listPresetsForTemplate(db, templateId, row.activeVersionId ?? undefined);
+
+	await db.insert(schema.templateVersions).values({
+		id: versionId,
+		templateId,
+		version: nextVersion,
+		status: "draft",
+		changelog: body.changelog ?? `v${nextVersion} 草稿`,
+	});
+
+	for (const p of presets) {
+		await db.insert(schema.parameterPresets).values({
+			id: newId("pp"),
+			templateId,
+			versionId,
+			name: p.name,
+			kind: p.kind,
+			isDefault: p.isDefault,
+			itemParamsJson: JSON.stringify(p.itemParams),
+			displaySize: p.displaySize,
+			displayMaterial: p.displayMaterial,
+			sortOrder: p.sortOrder,
+		});
+	}
+
+	await db
+		.update(schema.productTemplates)
+		.set({
+			activeVersionId: versionId,
+			activeVersion: nextVersion,
+			status: "draft",
+			updatedAt: new Date(),
+		})
+		.where(eq(schema.productTemplates.id, templateId));
+
+	const template = rowToProductTemplate(
+		(await db
+			.select()
+			.from(schema.productTemplates)
+			.where(eq(schema.productTemplates.id, templateId))
+			.get())!,
+	);
+	const version = await getActiveVersion(db, templateId);
+	return c.json({ template, version });
+});
+
+adminRoutes.get("/schemas", async (c) => {
+	const db = createDb(c.env.DB);
+	const schemas = await listAllParameterSchemas(db);
+	return c.json({ schemas });
+});
+
+adminRoutes.put("/schemas/:materialType", async (c) => {
+	const db = createDb(c.env.DB);
+	const materialType = c.req.param("materialType") as MaterialType;
+	const body = await c.req.json<{ label?: string; fields: unknown[] }>();
+	const existing = await db
+		.select()
+		.from(schema.parameterSchemas)
+		.where(eq(schema.parameterSchemas.materialType, materialType))
+		.get();
+	if (!existing) return c.json({ error: "schema_not_found" }, 404);
+	await db
+		.update(schema.parameterSchemas)
+		.set({
+			label: body.label ?? existing.label,
+			fieldsJson: JSON.stringify(body.fields),
+			updatedAt: new Date(),
+		})
+		.where(eq(schema.parameterSchemas.materialType, materialType));
+	const schemaRecord = await getParameterSchema(db, materialType);
+	return c.json({ schema: schemaRecord });
+});
+
+adminRoutes.get("/suites", async (c) => {
+	const db = createDb(c.env.DB);
+	const suites = await listAdminSuites(db);
+	return c.json({ suites });
+});
+
+adminRoutes.patch("/suites/:id", async (c) => {
+	const db = createDb(c.env.DB);
+	const id = c.req.param("id");
+	const body = await c.req.json<{
+		status?: "draft" | "published";
+		name?: string;
+		moq?: number;
+		referencePriceCents?: number;
+	}>();
+	const patch: Partial<typeof schema.styleSuites.$inferInsert> = {
+		updatedAt: new Date(),
+	};
+	if (body.status != null) patch.status = body.status;
+	if (body.name != null) patch.name = body.name;
+	if (body.moq != null) patch.moq = body.moq;
+	if (body.referencePriceCents != null) {
+		patch.referencePriceCents = body.referencePriceCents;
+	}
+	await db.update(schema.styleSuites).set(patch).where(eq(schema.styleSuites.id, id));
+	const suites = await listAdminSuites(db);
+	const suite = suites.find((s) => s.id === id);
+	return c.json({ suite });
+});
+
+/** Dev bootstrap: re-import mock seed if catalog empty (idempotent). */
+adminRoutes.post("/seed-bootstrap", async (c) => {
+	const db = createDb(c.env.DB);
+	await ensureCatalogReady(db);
+	return c.json({ ok: true });
+});

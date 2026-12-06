@@ -20,8 +20,11 @@ import {
 	type ItemContent,
 } from "../../shared/item-content";
 import { applyItemParamPatch } from "../../shared/item-params";
-import { buildStyleDetail, findCompanionStyleForProject } from "../catalog/detail";
-import { getStyleByIdOrSlug } from "../catalog/query";
+import {
+	buildPublishedStyleDetail,
+	findCompanionStyleForProject,
+	getStyleByIdOrSlug,
+} from "../catalog/store";
 import { createDb, schema } from "../db";
 
 export const projectRoutes = new Hono<{ Bindings: Env }>();
@@ -119,12 +122,13 @@ async function loadProjectBundle(
 
 projectRoutes.post("/from-detail", async (c) => {
 	const body = (await c.req.json()) as CreateProjectFromDetailBody;
-	const style = getStyleByIdOrSlug(body.sourceStyleId);
+	const db = createDb(c.env.DB);
+	const style = await getStyleByIdOrSlug(db, body.sourceStyleId);
 	if (!style) {
 		return c.json({ error: "style_not_found" }, 404);
 	}
 
-	const detail = buildStyleDetail(style);
+	const detail = await buildPublishedStyleDetail(db, style);
 	const context = mergeProjectContext(
 		detail.projectDefaults,
 		body.projectContext,
@@ -134,8 +138,6 @@ projectRoutes.post("/from-detail", async (c) => {
 	const projectId = crypto.randomUUID();
 	const itemId = crypto.randomUUID();
 	const now = Date.now();
-
-	const db = createDb(c.env.DB);
 
 	await db.insert(schema.projects).values({
 		id: projectId,
@@ -208,7 +210,8 @@ projectRoutes.post("/:projectId/items", async (c) => {
 	}
 
 	const sourceStyleId = bundle.project.context.sourceStyleId;
-	const style = findCompanionStyleForProject(
+	const style = await findCompanionStyleForProject(
+		db,
 		sourceStyleId,
 		body.materialType,
 	);
@@ -216,7 +219,7 @@ projectRoutes.post("/:projectId/items", async (c) => {
 		return c.json({ error: "companion_style_not_found" }, 404);
 	}
 
-	const detail = buildStyleDetail(style);
+	const detail = await buildPublishedStyleDetail(db, style);
 	const params = mergeItemParams(detail.itemDefaults, {
 		quantity: bundle.items[0]?.params.quantity,
 	});
