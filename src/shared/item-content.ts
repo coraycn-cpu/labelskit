@@ -1,5 +1,7 @@
 /** Editable label content (Phase 5) — separate from production params. */
 
+import type { ItemUploadSource } from "./upload-source";
+
 export interface ItemContent {
 	logoText: string;
 	logoNote: string;
@@ -9,6 +11,8 @@ export interface ItemContent {
 	languages: string[];
 	careSymbols: string[];
 	layoutHint: "stacked" | "compact" | "bilingual";
+	/** Phase 8：上传识别与确认状态（非可生产源文件） */
+	uploadSource?: ItemUploadSource;
 }
 
 export const DEFAULT_ITEM_CONTENT: ItemContent = {

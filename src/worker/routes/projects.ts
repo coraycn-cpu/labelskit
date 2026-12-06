@@ -1,17 +1,30 @@
-import { eq } from "drizzle-orm";
+import { desc, eq } from "drizzle-orm";
 import { Hono } from "hono";
 import type {
 	AddProjectItemBody,
+	ConfirmUploadBody,
+	CopyProjectBody,
+	CreateProjectFromCustomBody,
 	CreateProjectFromDetailBody,
+	CreateProjectFromUploadBody,
 	CreateProjectResponse,
 	DesignItemParams,
 	DesignProjectContext,
 	ProjectBundleResponse,
+	ProjectListResponse,
+	RegisterUploadBody,
 	SubmitProjectBody,
 	SubmitProjectResponse,
 	UpdateDesignItemContentBody,
 	UpdateDesignItemParamsBody,
 } from "../../shared/design";
+import {
+	buildCustomItemParams,
+	buildCustomProjectContext,
+	customItemDisplayName,
+	usesCustomItemDefaults,
+} from "../../shared/custom-defaults";
+import { DEFAULT_PARAM_CONFIRMATIONS } from "../../shared/param-confirm";
 import { buildProjectQuotePayload } from "../../shared/quote";
 import { buildDesignExportPackage, buildWorkOrderBundle } from "../../shared/work-order";
 import {
@@ -20,6 +33,10 @@ import {
 	type ItemContent,
 } from "../../shared/item-content";
 import { applyItemParamPatch } from "../../shared/item-params";
+import {
+	applyRecognitionToContent,
+	createUploadSource,
+} from "../../shared/upload-source";
 import {
 	buildPublishedStyleDetail,
 	findCompanionStyleForProject,
@@ -120,6 +137,182 @@ async function loadProjectBundle(
 	};
 }
 
+async function insertProjectRow(
+	db: ReturnType<typeof createDb>,
+	input: {
+		name: string;
+		context: DesignProjectContext;
+		item: {
+			source: string;
+			materialType: DesignItemParams["materialType"];
+			name: string;
+			params: DesignItemParams;
+			content: ItemContent;
+		};
+	},
+): Promise<CreateProjectResponse> {
+	const projectId = crypto.randomUUID();
+	const itemId = crypto.randomUUID();
+	const now = Date.now();
+
+	await db.insert(schema.projects).values({
+		id: projectId,
+		name: input.name,
+		contextJson: JSON.stringify(input.context),
+		status: "draft",
+		createdAt: new Date(now),
+		updatedAt: new Date(now),
+	});
+
+	await db.insert(schema.designItems).values({
+		id: itemId,
+		projectId,
+		templateId: null,
+		source: input.item.source,
+		materialType: input.item.materialType,
+		name: input.item.name,
+		paramsJson: JSON.stringify(input.item.params),
+		contentJson: JSON.stringify(input.item.content),
+		status: "draft",
+		sortOrder: 0,
+		createdAt: new Date(now),
+		updatedAt: new Date(now),
+	});
+
+	const createdAt = new Date(now).toISOString();
+	return {
+		project: {
+			id: projectId,
+			name: input.name,
+			status: "draft",
+			context: input.context,
+			createdAt,
+		},
+		firstItem: {
+			id: itemId,
+			projectId,
+			templateId: null,
+			source: input.item.source,
+			materialType: input.item.materialType,
+			name: input.item.name,
+			params: input.item.params,
+			content: input.item.content,
+			status: "draft",
+			sortOrder: 0,
+		},
+	};
+}
+
+projectRoutes.get("/", async (c) => {
+	const db = createDb(c.env.DB);
+	const limit = Math.min(
+		50,
+		Math.max(1, Number(c.req.query("limit") ?? "20") || 20),
+	);
+	const rows = await db
+		.select()
+		.from(schema.projects)
+		.orderBy(desc(schema.projects.updatedAt))
+		.limit(limit);
+
+	const projects = await Promise.all(
+		rows.map(async (row) => {
+			const items = await db
+				.select({ id: schema.designItems.id })
+				.from(schema.designItems)
+				.where(eq(schema.designItems.projectId, row.id));
+			let entryOrigin: DesignProjectContext["entryOrigin"];
+			try {
+				entryOrigin = (
+					JSON.parse(row.contextJson) as DesignProjectContext
+				).entryOrigin;
+			} catch {
+				entryOrigin = undefined;
+			}
+			return {
+				id: row.id,
+				name: row.name,
+				status: row.status,
+				entryOrigin,
+				itemCount: items.length,
+				createdAt: new Date(row.createdAt).toISOString(),
+				updatedAt: new Date(row.updatedAt).toISOString(),
+			};
+		}),
+	);
+
+	const response: ProjectListResponse = { projects };
+	return c.json(response);
+});
+
+projectRoutes.post("/from-custom", async (c) => {
+	const body = (await c.req.json()) as CreateProjectFromCustomBody;
+	const context = buildCustomProjectContext({
+		...body.projectContext,
+		entryOrigin: "custom",
+	});
+	const params = buildCustomItemParams(body.materialType, body.itemParams);
+	const label = customItemDisplayName(body.materialType);
+	const content = contentFromProjectBrand(
+		context.brandName,
+		context.targetLanguages,
+	);
+
+	const response = await insertProjectRow(createDb(c.env.DB), {
+		name: `${label} · 设计项目`,
+		context,
+		item: {
+			source: "custom",
+			materialType: body.materialType,
+			name: label,
+			params,
+			content,
+		},
+	});
+
+	return c.json(response, 201);
+});
+
+projectRoutes.post("/from-upload", async (c) => {
+	const body = (await c.req.json()) as CreateProjectFromUploadBody;
+	const context = buildCustomProjectContext({
+		...body.projectContext,
+		entryOrigin: "upload",
+		sourceStyleName: "上传识别",
+		sourceStyleSlug: "upload",
+	});
+	const upload = createUploadSource({
+		fileName: body.fileName,
+		mimeType: body.mimeType,
+		kind: body.kind,
+		materialType: body.materialType,
+	});
+	const params = buildCustomItemParams(body.materialType, {
+		finishedWidthMm: upload.recognition.suggestedWidthMm,
+		finishedHeightMm: upload.recognition.suggestedHeightMm,
+	});
+	const label = customItemDisplayName(body.materialType);
+	let content = contentFromProjectBrand(
+		context.brandName,
+		context.targetLanguages,
+	);
+	content = applyRecognitionToContent(content, upload);
+
+	const response = await insertProjectRow(createDb(c.env.DB), {
+		name: `上传 · ${body.fileName}`,
+		context,
+		item: {
+			source: "upload",
+			materialType: body.materialType,
+			name: label,
+			params,
+			content,
+		},
+	});
+
+	return c.json(response, 201);
+});
+
 projectRoutes.post("/from-detail", async (c) => {
 	const body = (await c.req.json()) as CreateProjectFromDetailBody;
 	const db = createDb(c.env.DB);
@@ -130,7 +323,7 @@ projectRoutes.post("/from-detail", async (c) => {
 
 	const detail = await buildPublishedStyleDetail(db, style);
 	const context = mergeProjectContext(
-		detail.projectDefaults,
+		{ ...detail.projectDefaults, entryOrigin: "template" },
 		body.projectContext,
 	);
 	const params = mergeItemParams(detail.itemDefaults, body.itemParams);
@@ -209,20 +402,33 @@ projectRoutes.post("/:projectId/items", async (c) => {
 		return c.json({ error: "material_type_already_in_project" }, 409);
 	}
 
-	const sourceStyleId = bundle.project.context.sourceStyleId;
-	const style = await findCompanionStyleForProject(
-		db,
-		sourceStyleId,
-		body.materialType,
-	);
-	if (!style) {
-		return c.json({ error: "companion_style_not_found" }, 404);
-	}
+	let params: DesignItemParams;
+	let itemName: string;
+	let itemSource = "template";
 
-	const detail = await buildPublishedStyleDetail(db, style);
-	const params = mergeItemParams(detail.itemDefaults, {
-		quantity: bundle.items[0]?.params.quantity,
-	});
+	if (usesCustomItemDefaults(bundle.project.context)) {
+		params = buildCustomItemParams(body.materialType, {
+			quantity: bundle.items[0]?.params.quantity,
+		});
+		itemName = customItemDisplayName(body.materialType);
+		itemSource = bundle.project.context.entryOrigin === "upload" ? "upload" : "custom";
+	} else {
+		const sourceStyleId = bundle.project.context.sourceStyleId;
+		const style = await findCompanionStyleForProject(
+			db,
+			sourceStyleId,
+			body.materialType,
+		);
+		if (!style) {
+			return c.json({ error: "companion_style_not_found" }, 404);
+		}
+
+		const detail = await buildPublishedStyleDetail(db, style);
+		params = mergeItemParams(detail.itemDefaults, {
+			quantity: bundle.items[0]?.params.quantity,
+		});
+		itemName = style.name;
+	}
 
 	const itemId = crypto.randomUUID();
 	const now = Date.now();
@@ -238,9 +444,9 @@ projectRoutes.post("/:projectId/items", async (c) => {
 		id: itemId,
 		projectId,
 		templateId: null,
-		source: "template",
-		materialType: style.materialType,
-		name: style.name,
+		source: itemSource,
+		materialType: body.materialType,
+		name: itemName,
 		paramsJson: JSON.stringify(params),
 		contentJson: JSON.stringify(itemContent),
 		status: "draft",
@@ -251,6 +457,148 @@ projectRoutes.post("/:projectId/items", async (c) => {
 
 	const updated = await loadProjectBundle(db, projectId);
 	return c.json(updated, 201);
+});
+
+projectRoutes.post("/:projectId/copy", async (c) => {
+	const sourceId = c.req.param("projectId");
+	const body = (await c.req.json().catch(() => ({}))) as CopyProjectBody;
+	const db = createDb(c.env.DB);
+	const source = await loadProjectBundle(db, sourceId);
+	if (!source) {
+		return c.json({ error: "project_not_found" }, 404);
+	}
+
+	const newProjectId = crypto.randomUUID();
+	const now = Date.now();
+	const nextContext = mergeProjectContext(source.project.context, {
+		...body.projectContext,
+		entryOrigin: "duplicated",
+	});
+
+	await db.insert(schema.projects).values({
+		id: newProjectId,
+		name:
+			body.name ??
+			`${source.project.name.replace(/ · 设计项目$/, "")} · 复购副本`,
+		contextJson: JSON.stringify(nextContext),
+		status: "draft",
+		createdAt: new Date(now),
+		updatedAt: new Date(now),
+	});
+
+	for (const item of source.items) {
+		const override = body.itemOverrides?.find(
+			(o) => o.materialType === item.materialType,
+		);
+		const params = applyItemParamPatch(
+			{
+				...item.params,
+				paramConfirmations: { ...DEFAULT_PARAM_CONFIRMATIONS },
+			},
+			{ ...body.paramsPatch, ...override?.params },
+		);
+		const content = mergeItemContent(
+			mergeItemContent(item.content, body.contentPatch ?? {}),
+			override?.content ?? {},
+		);
+		if (content.uploadSource) {
+			content.uploadSource = {
+				...content.uploadSource,
+				userConfirmedRecognition: false,
+				userConfirmedForDesign: false,
+			};
+		}
+
+		await db.insert(schema.designItems).values({
+			id: crypto.randomUUID(),
+			projectId: newProjectId,
+			templateId: item.templateId,
+			source: "duplicated",
+			materialType: item.materialType,
+			name: item.name,
+			paramsJson: JSON.stringify(params),
+			contentJson: JSON.stringify(content),
+			status: "draft",
+			sortOrder: item.sortOrder,
+			createdAt: new Date(now),
+			updatedAt: new Date(now),
+		});
+	}
+
+	const copied = await loadProjectBundle(db, newProjectId);
+	return c.json(copied, 201);
+});
+
+projectRoutes.post("/:projectId/items/:itemId/upload", async (c) => {
+	const projectId = c.req.param("projectId");
+	const itemId = c.req.param("itemId");
+	const body = (await c.req.json()) as RegisterUploadBody;
+	const db = createDb(c.env.DB);
+
+	const bundle = await loadProjectBundle(db, projectId);
+	if (!bundle) return c.json({ error: "project_not_found" }, 404);
+	const item = bundle.items.find((i) => i.id === itemId);
+	if (!item) return c.json({ error: "item_not_found" }, 404);
+
+	const upload = createUploadSource({
+		fileName: body.fileName,
+		mimeType: body.mimeType,
+		kind: body.kind,
+		materialType: item.materialType,
+	});
+	const nextContent = applyRecognitionToContent(item.content, upload);
+	const nextParams = applyItemParamPatch(item.params, {
+		finishedWidthMm: upload.recognition.suggestedWidthMm,
+		finishedHeightMm: upload.recognition.suggestedHeightMm,
+	});
+
+	const now = Date.now();
+	await db
+		.update(schema.designItems)
+		.set({
+			contentJson: JSON.stringify(nextContent),
+			paramsJson: JSON.stringify(nextParams),
+			source: "upload",
+			updatedAt: new Date(now),
+		})
+		.where(eq(schema.designItems.id, itemId));
+
+	const updated = await loadProjectBundle(db, projectId);
+	return c.json(updated);
+});
+
+projectRoutes.post("/:projectId/items/:itemId/upload/confirm", async (c) => {
+	const projectId = c.req.param("projectId");
+	const itemId = c.req.param("itemId");
+	const body = (await c.req.json()) as ConfirmUploadBody;
+	const db = createDb(c.env.DB);
+
+	const bundle = await loadProjectBundle(db, projectId);
+	if (!bundle) return c.json({ error: "project_not_found" }, 404);
+	const item = bundle.items.find((i) => i.id === itemId);
+	if (!item) return c.json({ error: "item_not_found" }, 404);
+	if (!item.content.uploadSource) {
+		return c.json({ error: "no_upload_pending" }, 400);
+	}
+
+	const upload = {
+		...item.content.uploadSource,
+		userConfirmedRecognition: body.confirmRecognition,
+		userConfirmedForDesign: body.confirmForDesign,
+	};
+	const nextContent = { ...item.content, uploadSource: upload };
+	const now = Date.now();
+
+	await db
+		.update(schema.designItems)
+		.set({
+			contentJson: JSON.stringify(nextContent),
+			updatedAt: new Date(now),
+		})
+		.where(eq(schema.designItems.id, itemId));
+
+	const updated = await loadProjectBundle(db, projectId);
+	return c.json(updated);
 });
 
 projectRoutes.patch("/:projectId/items/:itemId/content", async (c) => {

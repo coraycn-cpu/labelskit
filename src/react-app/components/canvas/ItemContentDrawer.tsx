@@ -1,5 +1,6 @@
 import type { ItemContent } from "../../../shared/item-content";
 import { CARE_SYMBOL_LABELS } from "../../../shared/item-content";
+import { UploadSourcePanel } from "../UploadSourcePanel";
 
 const CARE_OPTIONS = Object.keys(CARE_SYMBOL_LABELS);
 
@@ -7,12 +8,18 @@ interface ItemContentDrawerProps {
 	content: ItemContent;
 	onChange: (patch: Partial<ItemContent>) => void;
 	saving?: boolean;
+	projectId?: string;
+	itemId?: string;
+	onUploadFlowComplete?: () => void;
 }
 
 export function ItemContentDrawer({
 	content,
 	onChange,
 	saving,
+	projectId,
+	itemId,
+	onUploadFlowComplete,
 }: ItemContentDrawerProps) {
 	return (
 		<div className="flex flex-col gap-3 text-[length:var(--text-mark)]">
@@ -102,6 +109,15 @@ export function ItemContentDrawer({
 					);
 				})}
 			</fieldset>
+
+			{projectId && itemId && onUploadFlowComplete ? (
+				<UploadSourcePanel
+					projectId={projectId}
+					itemId={itemId}
+					content={content}
+					onUpdated={onUploadFlowComplete}
+				/>
+			) : null}
 		</div>
 	);
 }
