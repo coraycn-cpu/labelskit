@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useState } from "react";
-import { Link, useSearchParams } from "react-router-dom";
+import { useSearchParams } from "react-router-dom";
 import {
 	CatalogFilters,
 	type ActiveFilters,
 } from "../components/CatalogFilters";
+import { HomeHeroPoster } from "../components/HomeHeroPoster";
 import { ProcessSteps } from "../components/ProcessSteps";
 import { StyleCard } from "../components/StyleCard";
 import { SuiteCard } from "../components/SuiteCard";
@@ -107,59 +108,7 @@ export function HomePage() {
 
 	return (
 		<div className="space-y-8">
-			<section className="grid gap-6 rounded-[var(--radius-sm)] border border-line bg-paper p-6 lg:grid-cols-[1.2fr_0.8fr]">
-				<div className="space-y-4">
-					<p className="text-[length:var(--text-meta)] uppercase tracking-[0.14em] text-ochre">
-						样式先行 · 面料样卡库
-					</p>
-					<h1 className="font-display text-[length:var(--text-hero)] leading-tight">
-						先选一个你喜欢的样式，再开始定制
-					</h1>
-					<p className="max-w-xl text-[length:var(--text-body)] text-brown">
-						样式会自动带入材质、尺寸、折法、车缝位和默认排版。当前 MVP
-						覆盖洗水标、主唛与码标闭环；吊牌保留占位入口。
-					</p>
-					<div className="flex flex-wrap items-center gap-3 pt-1">
-						<a
-							href="#style-library"
-							className="rounded-[var(--radius-sm)] bg-brick px-4 py-2 text-paper no-underline hover:text-paper hover:opacity-90"
-						>
-							浏览样式
-						</a>
-						<a
-							href="#process"
-							className="rounded-[var(--radius-sm)] border border-line bg-paper px-4 py-2 text-ink no-underline hover:border-brown"
-						>
-							查看流程
-						</a>
-						<Link
-							to="/custom"
-							className="rounded-[var(--radius-sm)] border border-dashed border-line px-4 py-2 text-brown no-underline hover:border-brown hover:text-ink"
-						>
-							按参数开始设计
-						</Link>
-						<Link
-							to="/projects"
-							className="rounded-[var(--radius-sm)] border border-line px-4 py-2 text-[length:var(--text-meta)] text-brown no-underline hover:border-brown hover:text-ink"
-						>
-							打开历史项目
-						</Link>
-					</div>
-				</div>
-
-				<div className="flex items-center justify-center border border-dashed border-line bg-linen p-6">
-					<div className="relative w-full max-w-xs border border-brown/50 bg-paper px-5 py-7 text-center">
-						<span className="absolute inset-x-3 top-2.5 border-t border-dashed border-brick/80" />
-						<p className="font-display text-xl tracking-wide">YOUR BRAND</p>
-						<p className="mt-1.5 text-[length:var(--text-mark)] text-brown">
-							WASH / CARE LABEL · 40×60mm
-						</p>
-						<p className="mt-5 border-t border-dashed border-line pt-3 text-[length:var(--text-mark)] text-brown/75">
-							样式预览 · 平面 + 折叠 + 实装
-						</p>
-					</div>
-				</div>
-			</section>
+			<HomeHeroPoster />
 
 			<section id="style-library" className="scroll-mt-6 space-y-5">
 				{meta ? (
