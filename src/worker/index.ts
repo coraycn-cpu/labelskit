@@ -3,6 +3,7 @@ import { createDb, schema } from "./db";
 import { catalogRoutes } from "./routes/catalog";
 import { aiRoutes } from "./routes/ai";
 import { projectRoutes } from "./routes/projects";
+import { adminRoutes } from "./routes/admin";
 
 const app = new Hono<{ Bindings: Env }>();
 
@@ -17,7 +18,7 @@ app.get("/api/health", (c) =>
 
 app.get("/api/meta", (c) =>
 	c.json({
-		phase: 6,
+		phase: 7,
 		bindings: {
 			db: Boolean(c.env.DB),
 			files: Boolean(c.env.FILES),
@@ -26,12 +27,18 @@ app.get("/api/meta", (c) =>
 		tables: [
 			"users",
 			"templates",
+			"product_templates",
+			"template_versions",
+			"parameter_schemas",
+			"parameter_presets",
+			"template_relations",
+			"style_suites",
 			"projects",
 			"design_items",
 			"user_state",
 		] as const,
 		catalog: {
-			source: "mock",
+			source: "d1",
 			routes: [
 				"/api/catalog",
 				"/api/catalog/meta",
@@ -40,6 +47,13 @@ app.get("/api/meta", (c) =>
 				"/api/catalog/suites/:idOrSlug",
 			],
 		},
+		adminRoutes: [
+			"/api/admin/templates",
+			"/api/admin/templates/:id",
+			"/api/admin/templates/:id/publish",
+			"/api/admin/schemas",
+			"/api/admin/suites",
+		],
 		projectRoutes: [
 			"/api/projects/from-detail",
 			"/api/projects/:projectId/items",
@@ -81,5 +95,6 @@ app.get("/api/schema-smoke", async (c) => {
 app.route("/api/catalog", catalogRoutes);
 app.route("/api/projects", projectRoutes);
 app.route("/api/ai", aiRoutes);
+app.route("/api/admin", adminRoutes);
 
 export default app;

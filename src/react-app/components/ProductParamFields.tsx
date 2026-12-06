@@ -1,4 +1,8 @@
 import type { DesignItemParams } from "../../shared/design";
+import type {
+	ParameterPresetRecord,
+	ParameterSchemaRecord,
+} from "../../shared/template-admin";
 
 export interface ProductParamDraft {
 	quantity: number;
@@ -19,6 +23,17 @@ interface ProductParamFieldsProps {
 	};
 	draft: ProductParamDraft;
 	onChange: (next: ProductParamDraft) => void;
+	parameterSchema?: ParameterSchemaRecord | null;
+}
+
+function fieldOptions(
+	schema: ParameterSchemaRecord | null | undefined,
+	key: string,
+	fallback: { value: string; label: string }[],
+): { value: string; label: string }[] {
+	const hit = schema?.fields.find((f) => f.key === key);
+	if (hit?.type === "select" && hit.options?.length) return hit.options;
+	return fallback;
 }
 
 export function ProductParamFields({
@@ -26,10 +41,19 @@ export function ProductParamFields({
 	extras,
 	draft,
 	onChange,
+	parameterSchema,
 }: ProductParamFieldsProps) {
 	function patch(partial: Partial<ProductParamDraft>) {
 		onChange({ ...draft, ...partial });
 	}
+
+	const foldOptions = fieldOptions(parameterSchema, "foldMethod", [
+		{ value: "中折", label: "中折" },
+		{ value: "对折", label: "对折" },
+		{ value: "平标", label: "平标" },
+		{ value: "无折", label: "无折" },
+	]);
+	const sewOptions = fieldOptions(parameterSchema, "sewPlacement", []);
 
 	return (
 		<dl className="grid gap-2 text-[length:var(--text-body)] sm:grid-cols-2">
@@ -61,9 +85,9 @@ export function ProductParamFields({
 						value={draft.foldMethod}
 						onChange={(e) => patch({ foldMethod: e.target.value })}
 					>
-						{["中折", "对折", "平标", "无折"].map((opt) => (
-							<option key={opt} value={opt}>
-								{opt}
+						{foldOptions.map((opt) => (
+							<option key={opt.value} value={opt.value}>
+								{opt.label}
 							</option>
 						))}
 					</select>
@@ -94,13 +118,29 @@ export function ProductParamFields({
 			<div className="sm:col-span-2">
 				<dt className="text-[length:var(--text-mark)] text-brown">车缝位</dt>
 				<dd>
-					<input
-						className="mt-0.5 w-full border border-line bg-paper px-2 py-1 text-ink"
-						value={draft.sewPlacement}
-						onChange={(e) =>
-							patch({ sewPlacement: e.target.value })
-						}
-					/>
+					{sewOptions.length > 0 ? (
+						<select
+							className="mt-0.5 w-full border border-line bg-paper px-2 py-1 text-ink"
+							value={draft.sewPlacement}
+							onChange={(e) =>
+								patch({ sewPlacement: e.target.value })
+							}
+						>
+							{sewOptions.map((opt) => (
+								<option key={opt.value} value={opt.value}>
+									{opt.label}
+								</option>
+							))}
+						</select>
+					) : (
+						<input
+							className="mt-0.5 w-full border border-line bg-paper px-2 py-1 text-ink"
+							value={draft.sewPlacement}
+							onChange={(e) =>
+								patch({ sewPlacement: e.target.value })
+							}
+						/>
+					)}
 				</dd>
 			</div>
 			<div>
@@ -153,4 +193,23 @@ export function draftFromDetail(
 		sewPlacement: itemDefaults.sewPlacement,
 		targetLanguages: defaultLanguages,
 	};
+}
+
+export function draftFromPreset(
+	preset: ParameterPresetRecord,
+	base: DesignItemParams,
+	defaultLanguages: string,
+): ProductParamDraft {
+	const merged: DesignItemParams = {
+		...base,
+		...preset.itemParams,
+		material:
+			preset.displayMaterial ??
+			preset.itemParams.material ??
+			base.material,
+		foldMethod: preset.itemParams.foldMethod ?? base.foldMethod,
+		sewPlacement: preset.itemParams.sewPlacement ?? base.sewPlacement,
+		process: preset.itemParams.process ?? base.process,
+	};
+	return draftFromDetail(merged, defaultLanguages);
 }

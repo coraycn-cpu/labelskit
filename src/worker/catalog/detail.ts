@@ -5,8 +5,22 @@ import type {
 	StyleDetailExtras,
 	StyleDetailPayload,
 } from "../../shared/design";
+import { applyItemParamPatch } from "../../shared/item-params";
+import type {
+	ParameterPresetRecord,
+	ParameterSchemaRecord,
+	TemplateRelationRecord,
+} from "../../shared/template-admin";
 import type { MaterialType, StyleCard } from "./types";
-import { catalogMeta, styleSeed } from "./seed";
+import { catalogMeta } from "./seed";
+
+export interface BuildStyleDetailOptions {
+	templateVersion?: number;
+	presets?: ParameterPresetRecord[];
+	parameterSchema?: ParameterSchemaRecord | null;
+	relations?: TemplateRelationRecord[];
+	relatedStylesById?: Record<string, StyleCard>;
+}
 
 function parseFinishedSizeMm(
 	sizeLabel: string,
@@ -70,57 +84,46 @@ function leadTimeFor(style: StyleCard): { min: number; max: number; label: strin
 	return { min: 7, max: 10, label: "7–10 天" };
 }
 
-function pickCompanionStyle(
-	materialType: MaterialType,
-	styleTags: StyleCard["styleTags"],
-	excludeId: string,
-): StyleCard | undefined {
-	return styleSeed.find(
-		(s) =>
-			s.status === "published" &&
-			s.id !== excludeId &&
-			s.materialType === materialType &&
-			s.styleTags.some((t) => styleTags.includes(t)),
-	);
-}
-
-/** Resolve a catalog style to add as a companion material in a project. */
-export function findCompanionStyleForProject(
-	sourceStyleId: string,
-	materialType: MaterialType,
-): StyleCard | undefined {
-	const source = styleSeed.find((s) => s.id === sourceStyleId);
-	if (!source) return undefined;
-	const companion = pickCompanionStyle(
-		materialType,
-		source.styleTags,
-		source.id,
-	);
-	return companion ?? styleSeed.find(
-		(s) => s.status === "published" && s.materialType === materialType,
-	);
-}
-
-function buildRecommended(style: StyleCard): RecommendedMaterial[] {
-	const types = style.suiteMaterials ?? [];
+function buildRecommended(
+	style: StyleCard,
+	relations: TemplateRelationRecord[],
+	relatedStylesById: Record<string, StyleCard>,
+): RecommendedMaterial[] {
 	const materialLabels = Object.fromEntries(
 		catalogMeta.materialTypes.map((m) => [m.id, m.label]),
 	);
 	const out: RecommendedMaterial[] = [];
 
-	for (const mt of types) {
-		if (mt === style.materialType) continue;
-		const companion = pickCompanionStyle(mt, style.styleTags, style.id);
+	const ordered =
+		relations.length > 0
+			? [...relations].sort((a, b) => a.sortOrder - b.sortOrder)
+			: (style.suiteMaterials ?? [])
+					.filter((mt) => mt !== style.materialType)
+					.map((mt, i) => ({
+						id: String(i),
+						templateId: style.id,
+						relatedTemplateId: "",
+						materialType: mt,
+						sortOrder: i,
+						reason: "",
+					}));
+
+	for (const rel of ordered) {
+		if (rel.materialType === style.materialType) continue;
+		const companion = rel.relatedTemplateId
+			? relatedStylesById[rel.relatedTemplateId]
+			: undefined;
 		if (!companion) continue;
 		out.push({
-			materialType: mt,
-			label: materialLabels[mt] ?? mt,
+			materialType: rel.materialType,
+			label: materialLabels[rel.materialType] ?? rel.materialType,
 			styleId: companion.id,
 			styleName: companion.name,
 			reason:
-				mt === "hangtag"
+				rel.reason ||
+				(rel.materialType === "hangtag"
 					? "吊牌占位，可与当前系列同步品牌信息"
-					: "同系列默认搭配，品牌视觉一致",
+					: "同系列默认搭配，品牌视觉一致"),
 		});
 	}
 
@@ -136,11 +139,55 @@ const MODIFIABLE_BASE = [
 	{ id: "quantity", label: "数量" },
 ] as const;
 
-export function buildStyleDetail(style: StyleCard): StyleDetailPayload {
-	const finished = parseFinishedSizeMm(style.defaultSize);
+function applyPresetOverrides(
+	base: DesignItemParams,
+	preset: ParameterPresetRecord | undefined,
+	style: StyleCard,
+): DesignItemParams {
+	if (!preset) return base;
+	let next = applyItemParamPatch(base, preset.itemParams);
+	if (preset.displayMaterial) next = { ...next, material: preset.displayMaterial };
+	if (preset.displaySize) {
+		const finished = parseFinishedSizeMm(preset.displaySize);
+		next = applyItemParamPatch(next, {
+			finishedWidthMm: finished.width,
+			finishedHeightMm: finished.height,
+		});
+	}
+	if (preset.itemParams.foldMethod) {
+		const finished = {
+			width: next.finishedWidthMm,
+			height: next.finishedHeightMm,
+		};
+		const expanded = expandedForFold(
+			finished,
+			next.foldMethod,
+			style.materialType,
+		);
+		next = {
+			...next,
+			expandedWidthMm: expanded.width,
+			expandedHeightMm: expanded.height,
+		};
+	}
+	return next;
+}
+
+export function buildStyleDetail(
+	style: StyleCard,
+	options: BuildStyleDetailOptions = {},
+): StyleDetailPayload {
+	const presets = options.presets ?? [];
+	const defaultPreset =
+		presets.find((p) => p.isDefault) ?? presets[0] ?? undefined;
+
+	const foldForSize = defaultPreset?.itemParams.foldMethod ?? style.defaultFold;
+	const sizeLabel =
+		defaultPreset?.displaySize ?? style.defaultSize;
+	const finished = parseFinishedSizeMm(sizeLabel);
 	const expanded = expandedForFold(
 		finished,
-		style.defaultFold,
+		foldForSize,
 		style.materialType,
 	);
 	const lead = leadTimeFor(style);
@@ -148,19 +195,25 @@ export function buildStyleDetail(style: StyleCard): StyleDetailPayload {
 		.map((g) => catalogMeta.garmentTypes.find((x) => x.id === g)?.label ?? g)
 		.join("、");
 
-	const itemDefaults: DesignItemParams = {
+	const material =
+		defaultPreset?.displayMaterial ??
+		defaultPreset?.itemParams.material ??
+		style.defaultMaterial;
+
+	let itemDefaults: DesignItemParams = {
 		materialType: style.materialType,
 		templateId: style.id,
 		templateSlug: style.slug,
 		templateName: style.name,
-		material: style.defaultMaterial,
+		material,
 		finishedWidthMm: finished.width,
 		finishedHeightMm: finished.height,
 		expandedWidthMm: expanded.width,
 		expandedHeightMm: expanded.height,
-		foldMethod: style.defaultFold,
-		process: defaultProcess(style.materialType, style.defaultMaterial),
-		sewPlacement: style.defaultSewPlacement,
+		foldMethod: foldForSize,
+		process: defaultProcess(style.materialType, material),
+		sewPlacement:
+			defaultPreset?.itemParams.sewPlacement ?? style.defaultSewPlacement,
 		sewEdge: defaultSewEdge(style),
 		seamAllowanceMm: style.materialType === "hangtag" ? 0 : 3,
 		quantity: style.moq,
@@ -173,6 +226,8 @@ export function buildStyleDetail(style: StyleCard): StyleDetailPayload {
 		safetyInsetMm: 3,
 		sewGuideOffsetMm: 0,
 	};
+
+	itemDefaults = applyPresetOverrides(itemDefaults, defaultPreset, style);
 
 	const projectDefaults: DesignProjectContext = {
 		brandName: style.preview.brandMark,
@@ -187,19 +242,36 @@ export function buildStyleDetail(style: StyleCard): StyleDetailPayload {
 
 	const extras: StyleDetailExtras = {
 		applicableGarmentLabel: garmentLabels || "通用服装",
-		expandedSizeLabel: `${expanded.width} × ${expanded.height} mm`,
+		expandedSizeLabel: `${itemDefaults.expandedWidthMm} × ${itemDefaults.expandedHeightMm} mm`,
 		process: itemDefaults.process,
 		defaultLanguages: defaultLanguages(style),
 		leadTimeLabel: lead.label,
-		previewAspectRatio: finished.width / finished.height,
+		previewAspectRatio:
+			itemDefaults.finishedWidthMm / itemDefaults.finishedHeightMm,
 		modifiableFields: [...MODIFIABLE_BASE],
-		recommendedMaterials: buildRecommended(style),
+		recommendedMaterials: buildRecommended(
+			style,
+			options.relations ?? [],
+			options.relatedStylesById ?? {},
+		),
 	};
 
 	return {
 		styleId: style.id,
+		templateVersion: options.templateVersion,
 		projectDefaults,
 		itemDefaults,
 		extras,
+		parameterPresets: presets.length ? presets : undefined,
+		activePresetId: defaultPreset?.id,
+		parameterSchema: options.parameterSchema ?? undefined,
 	};
+}
+
+export async function buildStyleDetailFromDb(
+	style: StyleCard,
+	load: () => Promise<BuildStyleDetailOptions>,
+): Promise<StyleDetailPayload> {
+	const options = await load();
+	return buildStyleDetail(style, options);
 }

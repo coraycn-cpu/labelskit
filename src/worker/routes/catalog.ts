@@ -1,24 +1,32 @@
 import { Hono } from "hono";
-import { buildStyleDetail } from "../catalog/detail";
+import { catalogMeta, filterCatalog } from "../catalog/query";
 import {
-	catalogMeta,
+	buildPublishedStyleDetail,
 	getStyleByIdOrSlug,
 	getSuiteByIdOrSlug,
-	listCatalog,
-} from "../catalog/query";
+	listPublishedStyles,
+	listPublishedSuites,
+} from "../catalog/store";
+import { createDb } from "../db";
 
 export const catalogRoutes = new Hono<{ Bindings: Env }>();
 
 catalogRoutes.get("/meta", (c) => c.json(catalogMeta));
 
-catalogRoutes.get("/", (c) => {
+catalogRoutes.get("/", async (c) => {
+	const db = createDb(c.env.DB);
 	const category = c.req.query("category") ?? "all";
 	const style = c.req.query("style") ?? null;
 	const materialType = c.req.query("materialType") ?? null;
 	const garment = c.req.query("garment") ?? null;
 
+	const [styles, suites] = await Promise.all([
+		listPublishedStyles(db),
+		listPublishedSuites(db),
+	]);
+
 	return c.json(
-		listCatalog({
+		filterCatalog(styles, suites, {
 			category,
 			style,
 			materialType,
@@ -27,20 +35,25 @@ catalogRoutes.get("/", (c) => {
 	);
 });
 
-catalogRoutes.get("/styles/:idOrSlug", (c) => {
-	const item = getStyleByIdOrSlug(c.req.param("idOrSlug"));
+catalogRoutes.get("/styles/:idOrSlug", async (c) => {
+	const db = createDb(c.env.DB);
+	const item = await getStyleByIdOrSlug(db, c.req.param("idOrSlug"));
 	if (!item) {
 		return c.json({ error: "style_not_found" }, 404);
 	}
 	return c.json({ style: item, meta: catalogMeta });
 });
 
-catalogRoutes.get("/styles/:idOrSlug/detail", (c) => {
-	const item = getStyleByIdOrSlug(c.req.param("idOrSlug"));
+catalogRoutes.get("/styles/:idOrSlug/detail", async (c) => {
+	const db = createDb(c.env.DB);
+	const idOrSlug = c.req.param("idOrSlug");
+	const item = await getStyleByIdOrSlug(db, idOrSlug);
 	if (!item) {
 		return c.json({ error: "style_not_found" }, 404);
 	}
-	const detail = buildStyleDetail(item);
+
+	const detail = await buildPublishedStyleDetail(db, item);
+
 	return c.json({
 		style: item,
 		detail,
@@ -48,8 +61,9 @@ catalogRoutes.get("/styles/:idOrSlug/detail", (c) => {
 	});
 });
 
-catalogRoutes.get("/suites/:idOrSlug", (c) => {
-	const item = getSuiteByIdOrSlug(c.req.param("idOrSlug"));
+catalogRoutes.get("/suites/:idOrSlug", async (c) => {
+	const db = createDb(c.env.DB);
+	const item = await getSuiteByIdOrSlug(db, c.req.param("idOrSlug"));
 	if (!item) {
 		return c.json({ error: "suite_not_found" }, 404);
 	}

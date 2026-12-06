@@ -1,5 +1,9 @@
 import type { GarmentType, MaterialType } from "./catalog";
 import type { ItemContent } from "./item-content";
+import type {
+	ParameterPresetRecord,
+	ParameterSchemaRecord,
+} from "./template-admin";
 import type { ItemParamConfirmations } from "./param-confirm";
 import type { ProjectQuoteResponse } from "./quote";
 import type { DesignExportPackage, WorkOrderBundle } from "./work-order";
@@ -76,9 +80,13 @@ export interface StyleDetailExtras {
 
 export interface StyleDetailPayload {
 	styleId: string;
+	templateVersion?: number;
 	projectDefaults: DesignProjectContext;
 	itemDefaults: DesignItemParams;
 	extras: StyleDetailExtras;
+	parameterPresets?: ParameterPresetRecord[];
+	activePresetId?: string;
+	parameterSchema?: ParameterSchemaRecord | null;
 }
 
 export interface CreateProjectFromDetailBody {

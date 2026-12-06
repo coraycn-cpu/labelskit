@@ -38,6 +38,135 @@ export const templates = sqliteTable(
 	(table) => [uniqueIndex("templates_slug_uidx").on(table.slug)],
 );
 
+/** Per material type parameter structure (PDR §9.3). */
+export const parameterSchemas = sqliteTable(
+	"parameter_schemas",
+	{
+		id: text("id").primaryKey(),
+		materialType: text("material_type").notNull(),
+		label: text("label").notNull(),
+		fieldsJson: text("fields_json").notNull().default("[]"),
+		updatedAt: integer("updated_at", { mode: "timestamp_ms" })
+			.notNull()
+			.default(sql`(unixepoch() * 1000)`),
+	},
+	(table) => [
+		uniqueIndex("parameter_schemas_material_uidx").on(table.materialType),
+	],
+);
+
+/** Published catalog templates (display + defaults). */
+export const productTemplates = sqliteTable(
+	"product_templates",
+	{
+		id: text("id").primaryKey(),
+		slug: text("slug").notNull(),
+		name: text("name").notNull(),
+		materialType: text("material_type").notNull(),
+		styleTagsJson: text("style_tags_json").notNull().default("[]"),
+		garmentTypesJson: text("garment_types_json").notNull().default("[]"),
+		previewJson: text("preview_json").notNull().default("{}"),
+		defaultMaterial: text("default_material").notNull().default(""),
+		defaultSize: text("default_size").notNull().default(""),
+		defaultFold: text("default_fold").notNull().default(""),
+		defaultSewPlacement: text("default_sew_placement").notNull().default(""),
+		moq: integer("moq").notNull().default(50),
+		referencePriceCents: integer("reference_price_cents").notNull().default(0),
+		supportsSuite: integer("supports_suite", { mode: "boolean" })
+			.notNull()
+			.default(false),
+		suiteMaterialsJson: text("suite_materials_json").notNull().default("[]"),
+		isPlaceholder: integer("is_placeholder", { mode: "boolean" })
+			.notNull()
+			.default(false),
+		status: text("status").notNull().default("draft"),
+		activeVersionId: text("active_version_id"),
+		activeVersion: integer("active_version").notNull().default(1),
+		createdAt: integer("created_at", { mode: "timestamp_ms" })
+			.notNull()
+			.default(sql`(unixepoch() * 1000)`),
+		updatedAt: integer("updated_at", { mode: "timestamp_ms" })
+			.notNull()
+			.default(sql`(unixepoch() * 1000)`),
+	},
+	(table) => [
+		uniqueIndex("product_templates_slug_uidx").on(table.slug),
+	],
+);
+
+export const templateVersions = sqliteTable("template_versions", {
+	id: text("id").primaryKey(),
+	templateId: text("template_id")
+		.notNull()
+		.references(() => productTemplates.id),
+	version: integer("version").notNull(),
+	status: text("status").notNull().default("draft"),
+	changelog: text("changelog").notNull().default(""),
+	publishedAt: integer("published_at", { mode: "timestamp_ms" }),
+	createdAt: integer("created_at", { mode: "timestamp_ms" })
+		.notNull()
+		.default(sql`(unixepoch() * 1000)`),
+});
+
+export const parameterPresets = sqliteTable("parameter_presets", {
+	id: text("id").primaryKey(),
+	templateId: text("template_id")
+		.notNull()
+		.references(() => productTemplates.id),
+	versionId: text("version_id")
+		.notNull()
+		.references(() => templateVersions.id),
+	name: text("name").notNull(),
+	kind: text("kind").notNull().default("custom"),
+	isDefault: integer("is_default", { mode: "boolean" }).notNull().default(false),
+	itemParamsJson: text("item_params_json").notNull().default("{}"),
+	displaySize: text("display_size"),
+	displayMaterial: text("display_material"),
+	sortOrder: integer("sort_order").notNull().default(0),
+});
+
+export const templateRelations = sqliteTable("template_relations", {
+	id: text("id").primaryKey(),
+	templateId: text("template_id")
+		.notNull()
+		.references(() => productTemplates.id),
+	relatedTemplateId: text("related_template_id")
+		.notNull()
+		.references(() => productTemplates.id),
+	materialType: text("material_type").notNull(),
+	sortOrder: integer("sort_order").notNull().default(0),
+	reason: text("reason").notNull().default(""),
+});
+
+export const styleSuites = sqliteTable(
+	"style_suites",
+	{
+		id: text("id").primaryKey(),
+		slug: text("slug").notNull(),
+		name: text("name").notNull(),
+		styleTagsJson: text("style_tags_json").notNull().default("[]"),
+		garmentTypesJson: text("garment_types_json").notNull().default("[]"),
+		previewJson: text("preview_json").notNull().default("{}"),
+		materialsJson: text("materials_json").notNull().default("[]"),
+		memberTemplateIdsJson: text("member_template_ids_json")
+			.notNull()
+			.default("[]"),
+		moq: integer("moq").notNull().default(50),
+		referencePriceLabel: text("reference_price_label")
+			.notNull()
+			.default("套装参考价"),
+		referencePriceCents: integer("reference_price_cents").notNull().default(0),
+		status: text("status").notNull().default("draft"),
+		createdAt: integer("created_at", { mode: "timestamp_ms" })
+			.notNull()
+			.default(sql`(unixepoch() * 1000)`),
+		updatedAt: integer("updated_at", { mode: "timestamp_ms" })
+			.notNull()
+			.default(sql`(unixepoch() * 1000)`),
+	},
+	(table) => [uniqueIndex("style_suites_slug_uidx").on(table.slug)],
+);
+
 export const projects = sqliteTable("projects", {
 	id: text("id").primaryKey(),
 	userId: text("user_id").references(() => users.id),
