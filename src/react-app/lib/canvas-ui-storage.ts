@@ -29,6 +29,9 @@ export function loadCanvasUi(projectId: string): CanvasUiState {
 			rightPanelOpen: narrow
 				? false
 				: (parsed.rightPanelOpen ?? DEFAULT_CANVAS_UI.rightPanelOpen),
+			showGrid: parsed.showGrid ?? DEFAULT_CANVAS_UI.showGrid,
+			showDimensions:
+				parsed.showDimensions ?? DEFAULT_CANVAS_UI.showDimensions,
 			itemPositions: sanitizeItemPositions(parsed.itemPositions),
 			viewport: {
 				...DEFAULT_CANVAS_UI.viewport,
