@@ -84,7 +84,7 @@ export function CanvasWorkbench({
 	const [savingContentItemId, setSavingContentItemId] = useState<
 		string | null
 	>(null);
-	const [rightTab, setRightTab] = useState<RightPanelTab>("content");
+	const [rightTab, setRightTab] = useState<RightPanelTab>("params");
 	const [aiLoading, setAiLoading] = useState(false);
 	const [aiPending, setAiPending] = useState<AiAssistResponse | null>(null);
 	const [undoStack, setUndoStack] = useState<AiUndoSnapshot[]>([]);
@@ -576,10 +576,11 @@ export function CanvasWorkbench({
 							patchUi({ selectedItemId: id, viewMode: "item" })
 						}
 						onItemParamsChange={updateItemParams}
+						onItemContentChange={updateItemContent}
 					/>
 					<p className="border-t border-line bg-linen/50 px-3 py-1.5 text-[length:var(--text-mark)] text-brown">
-						拖边线改尺寸 · 顶栏选材质/折法/车缝 · 黄虚线安全区 · 灰折线 / 砖红车缝边 ·
-						「生产参数」仅含必须表单
+						拖边线改尺寸 · 顶栏材质/折法/车缝/底色 · 标签内直接改字与洗水符号 ·
+						「生产参数」仅必须表单
 					</p>
 				</div>
 

@@ -3,6 +3,14 @@
 import type { MaterialType } from "./catalog";
 import type { ItemUploadSource } from "./upload-source";
 
+/** 画布视觉选项（product-parameters 画布项；非全部进工单硬字段） */
+export interface ItemCanvasVisual {
+	baseColor?: string;
+	surfaceFinish?: string;
+	cornerRadiusMm?: number;
+	holeEdgeMm?: number;
+}
+
 export interface ItemContent {
 	logoText: string;
 	logoNote: string;
@@ -12,6 +20,7 @@ export interface ItemContent {
 	languages: string[];
 	careSymbols: string[];
 	layoutHint: "stacked" | "compact" | "bilingual";
+	canvasVisual?: ItemCanvasVisual;
 	/** Phase 8：上传识别与确认状态（非可生产源文件） */
 	uploadSource?: ItemUploadSource;
 }
@@ -78,6 +87,7 @@ export function defaultContentForMaterial(
 				sizeLabel: "",
 				careSymbols: [],
 				layoutHint: "compact",
+				canvasVisual: { baseColor: "#f5f2eb" },
 			};
 		case "size_label":
 			return {
@@ -95,6 +105,11 @@ export function defaultContentForMaterial(
 				careSymbols: [],
 				layoutHint: "stacked",
 				logoNote: "吊牌 MVP 占位文案",
+				canvasVisual: {
+					surfaceFinish: "哑膜",
+					cornerRadiusMm: 0,
+					holeEdgeMm: 4,
+				},
 			};
 		case "care_label":
 		default:

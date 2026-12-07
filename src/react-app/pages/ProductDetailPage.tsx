@@ -204,10 +204,6 @@ export function ProductDetailPage() {
 						: sd.projectDefaults.targetLanguages,
 				},
 				itemParams: {
-					material: paramDraft.material,
-					foldMethod: paramDraft.foldMethod,
-					process: paramDraft.process,
-					sewPlacement: paramDraft.sewPlacement,
 					quantity: paramDraft.quantity,
 				},
 			});
@@ -340,6 +336,7 @@ export function ProductDetailPage() {
 							) : null}
 
 							<ProductParamFields
+								materialType={styleItem.materialType}
 								itemDefaults={styleDetail.itemDefaults}
 								extras={styleDetail.extras}
 								draft={paramDraft}
@@ -381,7 +378,7 @@ export function ProductDetailPage() {
 								>
 									{submitting
 										? "创建设计项目…"
-										: "用此样式进入多物料画板"}
+										: "进画板改尺寸与内容"}
 								</button>
 								<Link
 									to="/"
@@ -396,7 +393,7 @@ export function ProductDetailPage() {
 								</p>
 							) : null}
 							<p className="text-[length:var(--text-meta)] text-brown">
-								当前样式将作为项目中的第一个物料；进入画板后仍可修改全部参数。
+								模板已带好材质、尺寸与折法预设；进画板后拖拽改参，仅数量等表单项在此确认。
 							</p>
 						</div>
 					</div>

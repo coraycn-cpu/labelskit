@@ -291,6 +291,27 @@ export function canvasParams(materialType: MaterialType): ProductParamSpec[] {
 }
 
 /** Detail / marketing: what customers primarily change on canvas. */
+/** 样式库卡片：按产品类型展示参数能力摘要 */
+export function templateCatalogHighlights(
+	materialType: MaterialType,
+	spec?: ProductTypeSpec,
+): { canvas: string; form: string } {
+	const s = spec ?? getProductTypeSpec(materialType);
+	const canvasLabels = s.params
+		.filter((p) => p.editSurface === "canvas")
+		.slice(0, 5)
+		.map((p) => p.label);
+	const formLabels = s.params
+		.filter((p) => p.editSurface === "form")
+		.slice(0, 4)
+		.map((p) => p.label);
+	const stats = productTypeSummaryStats(s);
+	return {
+		canvas: `画布改 ${stats.canvas} 项：${canvasLabels.join("、")}${stats.canvas > 5 ? "…" : ""}`,
+		form: `表单 ${stats.form} 项：${formLabels.join("、")}${stats.form > 4 ? "…" : ""}`,
+	};
+}
+
 export function modifiableFieldHints(
 	materialType: MaterialType,
 	spec?: ProductTypeSpec,
