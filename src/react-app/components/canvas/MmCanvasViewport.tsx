@@ -8,6 +8,7 @@ import {
 import { CARE_SYMBOL_LABELS } from "../../../shared/item-content";
 import { recalcExpandedDimensions, withParamDefaults } from "../../../shared/item-params";
 import { defaultSchemaFor } from "../../../shared/parameter-schemas";
+import type { ProductTypeSpec } from "../../../shared/product-types";
 import { getProductTypeSpec } from "../../../shared/product-types";
 import { suiteLayoutOffsetMm } from "../../lib/canvas-ui-storage";
 
@@ -30,6 +31,7 @@ interface ViewportProps {
 		itemId: string,
 		patch: Partial<DesignItemParams>,
 	) => void;
+	resolveProductTypeSpec?: (materialType: DesignItemRecord["materialType"]) => ProductTypeSpec;
 }
 
 function mmToPx(mm: number): number {
@@ -52,7 +54,11 @@ export function MmCanvasViewport({
 	onViewportChange,
 	onSelectItem,
 	onItemParamsChange,
+	resolveProductTypeSpec,
 }: ViewportProps) {
+	const specFor = (materialType: DesignItemRecord["materialType"]) =>
+		resolveProductTypeSpec?.(materialType) ??
+		getProductTypeSpec(materialType);
 	const dragRef = useRef<{ x: number; y: number; panX: number; panY: number } | null>(
 		null,
 	);
@@ -169,6 +175,7 @@ export function MmCanvasViewport({
 										{guidesEditable ? (
 											<CanvasItemToolbar
 												item={item}
+												productSpec={specFor(item.materialType)}
 												onParamsChange={(patch) =>
 													onItemParamsChange(item.id, patch)
 												}
@@ -179,6 +186,7 @@ export function MmCanvasViewport({
 											xMm={0}
 											yMm={guidesEditable ? 0 : 0}
 											offsetToolbar={guidesEditable}
+											productSpec={specFor(item.materialType)}
 											selected={selected}
 											showGuides={showGuides}
 											guidesEditable={guidesEditable}
@@ -298,13 +306,15 @@ function VerticalRuler({
 
 function CanvasItemToolbar({
 	item,
+	productSpec,
 	onParamsChange,
 }: {
 	item: DesignItemRecord;
+	productSpec: ProductTypeSpec;
 	onParamsChange: (patch: Partial<DesignItemParams>) => void;
 }) {
 	const p = withParamDefaults(item.params);
-	const spec = getProductTypeSpec(item.materialType);
+	const spec = productSpec;
 	const schema = defaultSchemaFor(item.materialType);
 	const foldOptions =
 		schema.fields.find((f) => f.key === "foldMethod")?.options ?? [];
@@ -427,6 +437,7 @@ function CanvasLabelItem({
 	xMm,
 	yMm,
 	offsetToolbar,
+	productSpec,
 	selected,
 	showGuides,
 	guidesEditable,
@@ -438,6 +449,7 @@ function CanvasLabelItem({
 	xMm: number;
 	yMm: number;
 	offsetToolbar?: boolean;
+	productSpec: ProductTypeSpec;
 	selected: boolean;
 	showGuides: boolean;
 	guidesEditable: boolean;
@@ -446,7 +458,7 @@ function CanvasLabelItem({
 	onParamsChange: (patch: Partial<DesignItemParams>) => void;
 }) {
 	const p = withParamDefaults(item.params);
-	const bounds = getProductTypeSpec(item.materialType).dimensionBounds;
+	const bounds = productSpec.dimensionBounds;
 	const w = p.finishedWidthMm;
 	const h = p.finishedHeightMm;
 	const inset = p.safetyInsetMm;

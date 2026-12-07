@@ -158,7 +158,8 @@ const HANGTAG_PARAMS: ProductParamSpec[] = [
 	param("leadTime", "货期", "合版 2–5 天", "form", undefined, "leadTimeDaysMin"),
 ];
 
-export const PRODUCT_TYPE_SPECS: Record<MaterialType, ProductTypeSpec> = {
+/** 代码侧默认定义（新建产品种类仍只改此处；后台可覆盖已存四类） */
+export const CODE_PRODUCT_TYPE_SPECS: Record<MaterialType, ProductTypeSpec> = {
 	main_label: {
 		id: "main_label",
 		label: "主唛",
@@ -218,12 +219,57 @@ export const ALL_PRODUCT_TYPES: MaterialType[] = [
 	"hangtag",
 ];
 
+/** @deprecated 浏览器回退用；Worker/已拉取 API 时请用解析后的定义 */
+export const PRODUCT_TYPE_SPECS = CODE_PRODUCT_TYPE_SPECS;
+
+export function getCodeProductTypeSpec(materialType: MaterialType): ProductTypeSpec {
+	return CODE_PRODUCT_TYPE_SPECS[materialType];
+}
+
+/** 本地回退（画板首屏、离线） */
 export function getProductTypeSpec(materialType: MaterialType): ProductTypeSpec {
-	return PRODUCT_TYPE_SPECS[materialType];
+	return CODE_PRODUCT_TYPE_SPECS[materialType];
+}
+
+export function listCodeProductTypeSpecs(): ProductTypeSpec[] {
+	return ALL_PRODUCT_TYPES.map((id) => CODE_PRODUCT_TYPE_SPECS[id]);
 }
 
 export function listProductTypeSpecs(): ProductTypeSpec[] {
-	return ALL_PRODUCT_TYPES.map((id) => PRODUCT_TYPE_SPECS[id]);
+	return listCodeProductTypeSpecs();
+}
+
+export interface ProductTypeEditableBody {
+	label: string;
+	summary: string;
+	params: ProductParamSpec[];
+	dimensionBounds: ProductDimensionBounds;
+	materialPresets: string[];
+}
+
+export type ProductTypeSource = "code" | "database";
+
+export function productTypeSpecFromEditable(
+	materialType: MaterialType,
+	body: ProductTypeEditableBody,
+): ProductTypeSpec {
+	return { id: materialType, ...body };
+}
+
+export function editableBodyFromSpec(spec: ProductTypeSpec): ProductTypeEditableBody {
+	return {
+		label: spec.label,
+		summary: spec.summary,
+		params: spec.params,
+		dimensionBounds: spec.dimensionBounds,
+		materialPresets: spec.materialPresets,
+	};
+}
+
+export function isAllowedProductTypeId(
+	materialType: string,
+): materialType is MaterialType {
+	return (ALL_PRODUCT_TYPES as string[]).includes(materialType);
 }
 
 export function productTypeSummaryStats(spec: ProductTypeSpec) {
@@ -245,8 +291,13 @@ export function canvasParams(materialType: MaterialType): ProductParamSpec[] {
 }
 
 /** Detail / marketing: what customers primarily change on canvas. */
-export function modifiableFieldHints(materialType: MaterialType): { id: string; label: string }[] {
-	const canvas = canvasParams(materialType);
+export function modifiableFieldHints(
+	materialType: MaterialType,
+	spec?: ProductTypeSpec,
+): { id: string; label: string }[] {
+	const canvas = spec
+		? spec.params.filter((p) => p.editSurface === "canvas")
+		: canvasParams(materialType);
 	const pick = (keys: string[], fallback: string) =>
 		canvas.find((p) => keys.includes(p.key))?.label ?? fallback;
 	const common = [
@@ -284,23 +335,35 @@ export function modifiableFieldHints(materialType: MaterialType): { id: string; 
 	}
 }
 
-export interface ProductTypesApiPayload {
-	productTypes: Array<
-		ProductTypeSpec & {
-			stats: ReturnType<typeof productTypeSummaryStats>;
-			readOnly: true;
-			source: "code";
-		}
-	>;
+export interface ProductTypeApiRecord extends ProductTypeSpec {
+	stats: ReturnType<typeof productTypeSummaryStats>;
+	/** 可改名称与定义；不可在后台新增产品种类 */
+	canCreateNew: false;
+	source: ProductTypeSource;
 }
 
-export function buildProductTypesApiPayload(): ProductTypesApiPayload {
+export interface ProductTypesApiPayload {
+	productTypes: ProductTypeApiRecord[];
+}
+
+export function buildProductTypesApiPayloadFromSpecs(
+	specs: ProductTypeSpec[],
+	source: ProductTypeSource = "database",
+): ProductTypesApiPayload {
 	return {
-		productTypes: listProductTypeSpecs().map((spec) => ({
+		productTypes: specs.map((spec) => ({
 			...spec,
 			stats: productTypeSummaryStats(spec),
-			readOnly: true,
-			source: "code",
+			canCreateNew: false,
+			source,
 		})),
 	};
+}
+
+/** 仅代码默认（无 DB 时回退） */
+export function buildCodeFallbackProductTypesPayload(): ProductTypesApiPayload {
+	return buildProductTypesApiPayloadFromSpecs(
+		listCodeProductTypeSpecs(),
+		"code",
+	);
 }

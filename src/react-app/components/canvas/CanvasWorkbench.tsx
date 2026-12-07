@@ -8,6 +8,12 @@ import {
 } from "react";
 import { Link } from "react-router-dom";
 import type { MaterialType } from "../../../shared/catalog";
+import type { ProductTypeSpec } from "../../../shared/product-types";
+import {
+	ALL_PRODUCT_TYPES,
+	getProductTypeSpec,
+} from "../../../shared/product-types";
+import { fetchProductTypes } from "../../lib/product-types-api";
 import type {
 	DesignItemParams,
 	DesignItemRecord,
@@ -82,6 +88,13 @@ export function CanvasWorkbench({
 	const [aiLoading, setAiLoading] = useState(false);
 	const [aiPending, setAiPending] = useState<AiAssistResponse | null>(null);
 	const [undoStack, setUndoStack] = useState<AiUndoSnapshot[]>([]);
+	const [productTypeSpecs, setProductTypeSpecs] = useState<
+		Record<MaterialType, ProductTypeSpec>
+	>(() =>
+		Object.fromEntries(
+			ALL_PRODUCT_TYPES.map((mt) => [mt, getProductTypeSpec(mt)]),
+		) as Record<MaterialType, ProductTypeSpec>,
+	);
 	const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 	const contentSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
 		null,
@@ -94,6 +107,25 @@ export function CanvasWorkbench({
 	useEffect(() => {
 		setBundle(initialBundle);
 	}, [initialBundle]);
+
+	useEffect(() => {
+		let cancelled = false;
+		void fetchProductTypes()
+			.then((payload) => {
+				if (cancelled) return;
+				const next = { ...productTypeSpecs };
+				for (const t of payload.productTypes) {
+					next[t.id] = t;
+				}
+				setProductTypeSpecs(next);
+			})
+			.catch(() => {
+				/* 回退代码默认 */
+			});
+		return () => {
+			cancelled = true;
+		};
+	}, []);
 
 	useEffect(() => {
 		const stored = loadCanvasUi(projectId);
@@ -534,6 +566,7 @@ export function CanvasWorkbench({
 						panX={ui.viewport.panX}
 						panY={ui.viewport.panY}
 						editableGuides={ui.viewMode === "item"}
+						resolveProductTypeSpec={(mt) => productTypeSpecs[mt]}
 						onViewportChange={(next) =>
 							patchUi({
 								viewport: { ...ui.viewport, ...next },

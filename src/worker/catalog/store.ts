@@ -21,9 +21,13 @@ import type { Db } from "../db";
 import { schema } from "../db";
 import { DEFAULT_PARAMETER_SCHEMAS } from "./parameter-schemas";
 import {
-	allSchemasFromCode,
-	schemaRecordFromCode,
+	schemaRecordForProductSpec,
 } from "../../shared/parameter-schemas";
+import { ALL_PRODUCT_TYPES } from "../../shared/product-types";
+import {
+	ensureProductTypeDefinitions,
+	getResolvedProductTypeSpec,
+} from "./product-types-store";
 import { styleSeed, suiteSeed } from "./seed";
 
 function newId(prefix: string): string {
@@ -264,6 +268,7 @@ async function seedCatalogFromMock(db: Db): Promise<void> {
 
 export async function ensureCatalogReady(db: Db): Promise<void> {
 	await ensureParameterSchemas(db);
+	await ensureProductTypeDefinitions(db);
 	await seedCatalogFromMock(db);
 }
 
@@ -403,14 +408,28 @@ export async function getParameterSchema(
 	materialType: MaterialType,
 ): Promise<ParameterSchemaRecord | null> {
 	await ensureParameterSchemas(db);
-	return schemaRecordFromCode(materialType);
+	await ensureProductTypeDefinitions(db);
+	const spec = await getResolvedProductTypeSpec(db, materialType);
+	const row = await db
+		.select()
+		.from(schema.productTypeDefinitions)
+		.where(eq(schema.productTypeDefinitions.materialType, materialType))
+		.get();
+	const updatedAt = row?.updatedAt
+		? new Date(row.updatedAt).toISOString()
+		: "database";
+	return schemaRecordForProductSpec(spec, updatedAt);
 }
 
 export async function listAllParameterSchemas(
 	db: Db,
 ): Promise<ParameterSchemaRecord[]> {
-	await ensureParameterSchemas(db);
-	return allSchemasFromCode();
+	const out: ParameterSchemaRecord[] = [];
+	for (const materialType of ALL_PRODUCT_TYPES) {
+		const s = await getParameterSchema(db, materialType);
+		if (s) out.push(s);
+	}
+	return out;
 }
 
 export async function listPresetsForTemplate(
@@ -508,11 +527,13 @@ export async function buildPublishedStyleDetail(
 		.where(eq(schema.productTemplates.id, style.id))
 		.get();
 
-	const [presets, relations, parameterSchema] = await Promise.all([
-		listPresetsForTemplate(db, style.id, tplRow?.activeVersionId ?? undefined),
-		listRelationsForTemplate(db, style.id),
-		getParameterSchema(db, style.materialType),
-	]);
+	const [presets, relations, parameterSchema, productTypeSpec] =
+		await Promise.all([
+			listPresetsForTemplate(db, style.id, tplRow?.activeVersionId ?? undefined),
+			listRelationsForTemplate(db, style.id),
+			getParameterSchema(db, style.materialType),
+			getResolvedProductTypeSpec(db, style.materialType),
+		]);
 
 	const relatedStylesById: Record<string, StyleCard> = {};
 	for (const rel of relations) {
@@ -530,6 +551,7 @@ export async function buildPublishedStyleDetail(
 		templateVersion: tplRow?.activeVersion,
 		presets,
 		parameterSchema,
+		productTypeSpec,
 		relations,
 		relatedStylesById,
 	});

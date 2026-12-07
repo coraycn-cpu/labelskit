@@ -19,6 +19,7 @@ export interface BuildStyleDetailOptions {
 	templateVersion?: number;
 	presets?: ParameterPresetRecord[];
 	parameterSchema?: ParameterSchemaRecord | null;
+	productTypeSpec?: import("../../shared/product-types").ProductTypeSpec;
 	relations?: TemplateRelationRecord[];
 	relatedStylesById?: Record<string, StyleCard>;
 }
@@ -240,7 +241,10 @@ export function buildStyleDetail(
 		leadTimeLabel: lead.label,
 		previewAspectRatio:
 			itemDefaults.finishedWidthMm / itemDefaults.finishedHeightMm,
-		modifiableFields: modifiableFieldHints(style.materialType),
+		modifiableFields: modifiableFieldHints(
+			style.materialType,
+			options.productTypeSpec,
+		),
 		recommendedMaterials: buildRecommended(
 			style,
 			options.relations ?? [],

@@ -12,6 +12,7 @@
 	"main": "./src/worker/index.ts",
 	"compatibility_date": "2026-08-18",
 	"compatibility_flags": ["nodejs_compat"],
+	"previews": {},
 	"upload_source_maps": true,
 	"observability": {
 		"enabled": true,

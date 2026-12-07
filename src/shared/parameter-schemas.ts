@@ -1,6 +1,6 @@
 import type { MaterialType } from "./catalog";
 import type { ParamFieldDef, ParameterSchemaRecord } from "./template-admin";
-import { getProductTypeSpec } from "./product-types";
+import { getProductTypeSpec, type ProductTypeSpec } from "./product-types";
 
 const FOLD_OPTIONS = [
 	{ value: "平标", label: "平标" },
@@ -174,9 +174,13 @@ export function defaultSchemaFor(materialType: MaterialType) {
 }
 
 /** 工单/详情：全部结构化字段（含画布同步项，供选项与校验） */
-export function fullSchemaFor(materialType: MaterialType) {
+export function fullSchemaFor(
+	materialType: MaterialType,
+	productSpec?: ProductTypeSpec,
+) {
 	const base = DEFAULT_PARAMETER_SCHEMAS[materialType];
-	const bounds = getProductTypeSpec(materialType).dimensionBounds;
+	const resolved = productSpec ?? getProductTypeSpec(materialType);
+	const bounds = resolved.dimensionBounds;
 	const fields = base.fields.map((f) => {
 		if (f.key === "finishedWidthMm") {
 			return {
@@ -196,8 +200,22 @@ export function fullSchemaFor(materialType: MaterialType) {
 	});
 	return {
 		...base,
-		label: getProductTypeSpec(materialType).label,
+		label: resolved.label,
 		fields: [...fields, ...FORM_EXTRA_FIELDS],
+	};
+}
+
+export function schemaRecordForProductSpec(
+	spec: ProductTypeSpec,
+	updatedAt = "database",
+): ParameterSchemaRecord {
+	const full = fullSchemaFor(spec.id, spec);
+	return {
+		id: full.id,
+		materialType: full.materialType,
+		label: full.label,
+		fields: full.fields,
+		updatedAt,
 	};
 }
 

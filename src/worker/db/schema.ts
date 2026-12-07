@@ -38,6 +38,21 @@ export const templates = sqliteTable(
 	(table) => [uniqueIndex("templates_slug_uidx").on(table.slug)],
 );
 
+/**
+ * Editable product-type definitions (四类固定 id，内容由后台维护).
+ * New product kinds remain code-only; rows are seeded from code defaults.
+ */
+export const productTypeDefinitions = sqliteTable(
+	"product_type_definitions",
+	{
+		materialType: text("material_type").primaryKey(),
+		definitionJson: text("definition_json").notNull().default("{}"),
+		updatedAt: integer("updated_at", { mode: "timestamp_ms" })
+			.notNull()
+			.default(sql`(unixepoch() * 1000)`),
+	},
+);
+
 /** Per material type parameter structure (PDR §9.3). */
 export const parameterSchemas = sqliteTable(
 	"parameter_schemas",

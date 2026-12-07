@@ -54,6 +54,7 @@ app.get("/api/meta", (c) =>
 			"/api/admin/templates/:id/publish",
 			"/api/admin/schemas",
 			"/api/admin/product-types",
+			"/api/admin/product-types/:materialType",
 			"/api/admin/suites",
 		],
 		productTypeRoutes: ["/api/product-types"],

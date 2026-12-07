@@ -1,6 +1,10 @@
 import { Hono } from "hono";
-import { buildProductTypesApiPayload } from "../../shared/product-types";
+import { buildProductTypesApiPayload } from "../catalog/product-types-store";
+import { createDb } from "../db";
 
 export const productTypeRoutes = new Hono<{ Bindings: Env }>();
 
-productTypeRoutes.get("/", (c) => c.json(buildProductTypesApiPayload()));
+productTypeRoutes.get("/", async (c) => {
+	const db = createDb(c.env.DB);
+	return c.json(await buildProductTypesApiPayload(db));
+});
