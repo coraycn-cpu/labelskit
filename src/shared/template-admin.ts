@@ -21,6 +21,8 @@ export interface ParamFieldDef {
 	min?: number;
 	max?: number;
 	required?: boolean;
+	/** 前台默认改法：画布 vs 必须表单（对齐 product-parameters.md） */
+	editSurface?: "canvas" | "form";
 }
 
 export interface ParameterSchemaRecord {

@@ -4,6 +4,7 @@ import { catalogRoutes } from "./routes/catalog";
 import { aiRoutes } from "./routes/ai";
 import { projectRoutes } from "./routes/projects";
 import { adminRoutes } from "./routes/admin";
+import { productTypeRoutes } from "./routes/product-types";
 
 const app = new Hono<{ Bindings: Env }>();
 
@@ -52,8 +53,11 @@ app.get("/api/meta", (c) =>
 			"/api/admin/templates/:id",
 			"/api/admin/templates/:id/publish",
 			"/api/admin/schemas",
+			"/api/admin/product-types",
+			"/api/admin/product-types/:materialType",
 			"/api/admin/suites",
 		],
+		productTypeRoutes: ["/api/product-types"],
 		projectRoutes: [
 			"/api/projects",
 			"/api/projects/from-detail",
@@ -102,5 +106,6 @@ app.route("/api/catalog", catalogRoutes);
 app.route("/api/projects", projectRoutes);
 app.route("/api/ai", aiRoutes);
 app.route("/api/admin", adminRoutes);
+app.route("/api/product-types", productTypeRoutes);
 
 export default app;

@@ -29,6 +29,13 @@
       "when": 1796535358882,
       "tag": "0003_bored_wasp",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "6",
+      "when": 1796613994472,
+      "tag": "0004_open_sentinels",
+      "breakpoints": true
     }
   ]
 }

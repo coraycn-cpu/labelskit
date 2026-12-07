@@ -1,0 +1,360 @@
+import { useCallback, useEffect, useState } from "react";
+import type { MaterialType } from "../../../shared/catalog";
+import type {
+	ProductParamSpec,
+	ProductTypeApiRecord,
+	ProductTypeEditableBody,
+} from "../../../shared/product-types";
+import { editableBodyFromSpec } from "../../../shared/product-types";
+import {
+	listAdminProductTypes,
+	patchAdminProductType,
+	resetAdminProductTypeFromCode,
+} from "../../lib/admin-api";
+
+export function ProductTypesPanel() {
+	const [types, setTypes] = useState<ProductTypeApiRecord[]>([]);
+	const [selected, setSelected] = useState<MaterialType>("main_label");
+	const [draft, setDraft] = useState<ProductTypeEditableBody | null>(null);
+	const [loading, setLoading] = useState(true);
+	const [saving, setSaving] = useState(false);
+	const [message, setMessage] = useState<string | null>(null);
+	const [error, setError] = useState<string | null>(null);
+
+	const refresh = useCallback(async () => {
+		const res = await listAdminProductTypes();
+		setTypes(res.productTypes);
+		return res.productTypes;
+	}, []);
+
+	useEffect(() => {
+		let cancelled = false;
+		void refresh()
+			.then(() => {
+				if (!cancelled) setLoading(false);
+			})
+			.catch((err: unknown) => {
+				if (!cancelled) {
+					setError(err instanceof Error ? err.message : "load_failed");
+					setLoading(false);
+				}
+			});
+		return () => {
+			cancelled = true;
+		};
+	}, [refresh]);
+
+	const active = types.find((t) => t.id === selected) ?? types[0];
+
+	useEffect(() => {
+		if (!active) return;
+		setDraft(editableBodyFromSpec(active));
+	}, [active?.id, active]);
+
+	if (loading) {
+		return (
+			<p className="border border-dashed border-line bg-paper p-4 text-brown">
+				加载产品类型…
+			</p>
+		);
+	}
+
+	if (error) {
+		return (
+			<p className="border border-brick/40 bg-paper p-4 text-brick">{error}</p>
+		);
+	}
+
+	async function handleSave() {
+		if (!draft || !active) return;
+		setSaving(true);
+		setMessage(null);
+		try {
+			await patchAdminProductType(active.id, draft);
+			await refresh();
+			setMessage("已保存产品类型定义");
+		} catch (err: unknown) {
+			setMessage(err instanceof Error ? err.message : "save_failed");
+		} finally {
+			setSaving(false);
+		}
+	}
+
+	async function handleReset() {
+		if (!active) return;
+		if (!window.confirm(`将「${active.label}」恢复为代码默认定义？`)) return;
+		setSaving(true);
+		setMessage(null);
+		try {
+			await resetAdminProductTypeFromCode(active.id);
+			const list = await refresh();
+			const next = list.find((t) => t.id === active.id);
+			if (next) setDraft(editableBodyFromSpec(next));
+			setMessage("已从代码默认恢复");
+		} catch (err: unknown) {
+			setMessage(err instanceof Error ? err.message : "reset_failed");
+		} finally {
+			setSaving(false);
+		}
+	}
+
+	function patchDraft(partial: Partial<ProductTypeEditableBody>) {
+		setDraft((prev) => (prev ? { ...prev, ...partial } : prev));
+	}
+
+	function patchParam(index: number, partial: Partial<ProductParamSpec>) {
+		setDraft((prev) => {
+			if (!prev) return prev;
+			const params = prev.params.map((p, i) =>
+				i === index ? { ...p, ...partial } : p,
+			);
+			return { ...prev, params };
+		});
+	}
+
+	return (
+		<div className="space-y-4">
+			<p className="text-[length:var(--text-body)] text-brown">
+				产品种类固定为四类（不可在后台新建）。可在此修改显示名称与参数定义；新增产品种类仍须在代码中完成。
+			</p>
+			{message ? (
+				<p className="border border-line bg-ai px-3 py-2 text-brown">{message}</p>
+			) : null}
+			<div className="grid gap-4 lg:grid-cols-[220px_1fr]">
+				<aside className="border border-line bg-paper p-3">
+					<p className="mb-2 text-[length:var(--text-mark)] text-brown">
+						四类产品
+					</p>
+					<ul className="space-y-1">
+						{types.map((t) => (
+							<li key={t.id}>
+								<button
+									type="button"
+									className={
+										active?.id === t.id
+											? "w-full rounded-[var(--radius-sm)] bg-moss/20 px-2 py-1.5 text-left text-ink"
+											: "w-full rounded-[var(--radius-sm)] px-2 py-1.5 text-left text-brown hover:bg-ai"
+									}
+									onClick={() => setSelected(t.id)}
+								>
+									{t.label}
+									<span className="mt-0.5 block text-[length:var(--text-mark)]">
+										{t.stats.total} 项 · 画布 {t.stats.canvas} · 表单{" "}
+										{t.stats.form}
+									</span>
+								</button>
+							</li>
+						))}
+					</ul>
+				</aside>
+
+				{active && draft ? (
+					<div className="space-y-4 border border-line bg-paper p-5">
+						<div className="flex flex-wrap gap-2">
+							<button
+								type="button"
+								disabled={saving}
+								className="rounded-[var(--radius-sm)] bg-brick px-3 py-1.5 text-paper disabled:opacity-50"
+								onClick={() => void handleSave()}
+							>
+								保存定义
+							</button>
+							<button
+								type="button"
+								disabled={saving}
+								className="rounded-[var(--radius-sm)] border border-line px-3 py-1.5 text-brown disabled:opacity-50"
+								onClick={() => void handleReset()}
+							>
+								恢复代码默认
+							</button>
+						</div>
+						<div className="grid gap-3 sm:grid-cols-2">
+							<label className="block text-[length:var(--text-mark)] text-brown">
+								显示名称
+								<input
+									className="mt-0.5 w-full border border-line bg-paper px-2 py-1 text-ink"
+									value={draft.label}
+									onChange={(e) => patchDraft({ label: e.target.value })}
+								/>
+							</label>
+							<label className="block text-[length:var(--text-mark)] text-brown sm:col-span-2">
+								类型说明
+								<textarea
+									className="mt-0.5 w-full border border-line bg-paper px-2 py-1 text-ink"
+									rows={2}
+									value={draft.summary}
+									onChange={(e) => patchDraft({ summary: e.target.value })}
+								/>
+							</label>
+						</div>
+						<div className="grid gap-2 sm:grid-cols-4 text-[length:var(--text-mark)]">
+							<label className="text-brown">
+								宽 min
+								<input
+									type="number"
+									className="mt-0.5 w-full border border-line px-2 py-1"
+									value={draft.dimensionBounds.finishedWidthMm.min}
+									onChange={(e) =>
+										patchDraft({
+											dimensionBounds: {
+												...draft.dimensionBounds,
+												finishedWidthMm: {
+													...draft.dimensionBounds.finishedWidthMm,
+													min: Number(e.target.value) || 1,
+												},
+											},
+										})
+									}
+								/>
+							</label>
+							<label className="text-brown">
+								宽 max
+								<input
+									type="number"
+									className="mt-0.5 w-full border border-line px-2 py-1"
+									value={draft.dimensionBounds.finishedWidthMm.max}
+									onChange={(e) =>
+										patchDraft({
+											dimensionBounds: {
+												...draft.dimensionBounds,
+												finishedWidthMm: {
+													...draft.dimensionBounds.finishedWidthMm,
+													max: Number(e.target.value) || 1,
+												},
+											},
+										})
+									}
+								/>
+							</label>
+							<label className="text-brown">
+								高 min
+								<input
+									type="number"
+									className="mt-0.5 w-full border border-line px-2 py-1"
+									value={draft.dimensionBounds.finishedHeightMm.min}
+									onChange={(e) =>
+										patchDraft({
+											dimensionBounds: {
+												...draft.dimensionBounds,
+												finishedHeightMm: {
+													...draft.dimensionBounds.finishedHeightMm,
+													min: Number(e.target.value) || 1,
+												},
+											},
+										})
+									}
+								/>
+							</label>
+							<label className="text-brown">
+								高 max
+								<input
+									type="number"
+									className="mt-0.5 w-full border border-line px-2 py-1"
+									value={draft.dimensionBounds.finishedHeightMm.max}
+									onChange={(e) =>
+										patchDraft({
+											dimensionBounds: {
+												...draft.dimensionBounds,
+												finishedHeightMm: {
+													...draft.dimensionBounds.finishedHeightMm,
+													max: Number(e.target.value) || 1,
+												},
+											},
+										})
+									}
+								/>
+							</label>
+						</div>
+						<label className="block text-[length:var(--text-mark)] text-brown">
+							画布材质预设（每行一项）
+							<textarea
+								className="mt-0.5 w-full border border-line bg-paper px-2 py-1 font-mono text-sm text-ink"
+								rows={4}
+								value={draft.materialPresets.join("\n")}
+								onChange={(e) =>
+									patchDraft({
+										materialPresets: e.target.value
+											.split("\n")
+											.map((s) => s.trim())
+											.filter(Boolean),
+									})
+								}
+							/>
+						</label>
+						<div>
+							<h3 className="font-display text-base text-ink">
+								参数定义（{draft.params.length}）
+							</h3>
+							<div className="mt-2 max-h-[24rem] overflow-auto border border-line">
+								<table className="w-full text-left text-[length:var(--text-mark)]">
+									<thead className="sticky top-0 bg-linen text-brown">
+										<tr>
+											<th className="px-2 py-1 font-normal">键</th>
+											<th className="px-2 py-1 font-normal">名称</th>
+											<th className="px-2 py-1 font-normal">常见取值</th>
+											<th className="px-2 py-1 font-normal">改法</th>
+											<th className="px-2 py-1 font-normal">备注</th>
+										</tr>
+									</thead>
+									<tbody>
+										{draft.params.map((p, index) => (
+											<tr key={p.key} className="border-t border-line align-top">
+												<td className="px-2 py-1 font-mono text-brown">
+													{p.key}
+												</td>
+												<td className="px-2 py-1">
+													<input
+														className="w-full min-w-[6rem] border border-line px-1 py-0.5"
+														value={p.label}
+														onChange={(e) =>
+															patchParam(index, { label: e.target.value })
+														}
+													/>
+												</td>
+												<td className="px-2 py-1">
+													<input
+														className="w-full min-w-[8rem] border border-line px-1 py-0.5"
+														value={p.typicalValues ?? ""}
+														onChange={(e) =>
+															patchParam(index, {
+																typicalValues: e.target.value,
+															})
+														}
+													/>
+												</td>
+												<td className="px-2 py-1">
+													<select
+														className="border border-line px-1 py-0.5"
+														value={p.editSurface}
+														onChange={(e) =>
+															patchParam(index, {
+																editSurface: e.target
+																	.value as ProductParamSpec["editSurface"],
+															})
+														}
+													>
+														<option value="canvas">画布上改</option>
+														<option value="form">必须表单</option>
+													</select>
+												</td>
+												<td className="px-2 py-1">
+													<input
+														className="w-full min-w-[6rem] border border-line px-1 py-0.5"
+														value={p.remark ?? ""}
+														onChange={(e) =>
+															patchParam(index, { remark: e.target.value })
+														}
+													/>
+												</td>
+											</tr>
+										))}
+									</tbody>
+								</table>
+							</div>
+						</div>
+					</div>
+				) : null}
+			</div>
+		</div>
+	);
+}

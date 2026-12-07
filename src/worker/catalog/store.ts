@@ -20,6 +20,14 @@ import type {
 import type { Db } from "../db";
 import { schema } from "../db";
 import { DEFAULT_PARAMETER_SCHEMAS } from "./parameter-schemas";
+import {
+	schemaRecordForProductSpec,
+} from "../../shared/parameter-schemas";
+import { ALL_PRODUCT_TYPES } from "../../shared/product-types";
+import {
+	ensureProductTypeDefinitions,
+	getResolvedProductTypeSpec,
+} from "./product-types-store";
 import { styleSeed, suiteSeed } from "./seed";
 
 function newId(prefix: string): string {
@@ -260,6 +268,7 @@ async function seedCatalogFromMock(db: Db): Promise<void> {
 
 export async function ensureCatalogReady(db: Db): Promise<void> {
 	await ensureParameterSchemas(db);
+	await ensureProductTypeDefinitions(db);
 	await seedCatalogFromMock(db);
 }
 
@@ -399,33 +408,28 @@ export async function getParameterSchema(
 	materialType: MaterialType,
 ): Promise<ParameterSchemaRecord | null> {
 	await ensureParameterSchemas(db);
+	await ensureProductTypeDefinitions(db);
+	const spec = await getResolvedProductTypeSpec(db, materialType);
 	const row = await db
 		.select()
-		.from(schema.parameterSchemas)
-		.where(eq(schema.parameterSchemas.materialType, materialType))
+		.from(schema.productTypeDefinitions)
+		.where(eq(schema.productTypeDefinitions.materialType, materialType))
 		.get();
-	if (!row) return null;
-	return {
-		id: row.id,
-		materialType: row.materialType as MaterialType,
-		label: row.label,
-		fields: parseJson(row.fieldsJson, []),
-		updatedAt: msToIso(row.updatedAt),
-	};
+	const updatedAt = row?.updatedAt
+		? new Date(row.updatedAt).toISOString()
+		: "database";
+	return schemaRecordForProductSpec(spec, updatedAt);
 }
 
 export async function listAllParameterSchemas(
 	db: Db,
 ): Promise<ParameterSchemaRecord[]> {
-	await ensureParameterSchemas(db);
-	const rows = await db.select().from(schema.parameterSchemas);
-	return rows.map((row) => ({
-		id: row.id,
-		materialType: row.materialType as MaterialType,
-		label: row.label,
-		fields: parseJson(row.fieldsJson, []),
-		updatedAt: msToIso(row.updatedAt),
-	}));
+	const out: ParameterSchemaRecord[] = [];
+	for (const materialType of ALL_PRODUCT_TYPES) {
+		const s = await getParameterSchema(db, materialType);
+		if (s) out.push(s);
+	}
+	return out;
 }
 
 export async function listPresetsForTemplate(
@@ -523,11 +527,13 @@ export async function buildPublishedStyleDetail(
 		.where(eq(schema.productTemplates.id, style.id))
 		.get();
 
-	const [presets, relations, parameterSchema] = await Promise.all([
-		listPresetsForTemplate(db, style.id, tplRow?.activeVersionId ?? undefined),
-		listRelationsForTemplate(db, style.id),
-		getParameterSchema(db, style.materialType),
-	]);
+	const [presets, relations, parameterSchema, productTypeSpec] =
+		await Promise.all([
+			listPresetsForTemplate(db, style.id, tplRow?.activeVersionId ?? undefined),
+			listRelationsForTemplate(db, style.id),
+			getParameterSchema(db, style.materialType),
+			getResolvedProductTypeSpec(db, style.materialType),
+		]);
 
 	const relatedStylesById: Record<string, StyleCard> = {};
 	for (const rel of relations) {
@@ -545,6 +551,7 @@ export async function buildPublishedStyleDetail(
 		templateVersion: tplRow?.activeVersion,
 		presets,
 		parameterSchema,
+		productTypeSpec,
 		relations,
 		relatedStylesById,
 	});

@@ -6,7 +6,10 @@ import {
 	type CanvasViewMode,
 } from "../../../shared/canvas-ui";
 import { CARE_SYMBOL_LABELS } from "../../../shared/item-content";
-import { withParamDefaults } from "../../../shared/item-params";
+import { recalcExpandedDimensions, withParamDefaults } from "../../../shared/item-params";
+import { defaultSchemaFor } from "../../../shared/parameter-schemas";
+import type { ProductTypeSpec } from "../../../shared/product-types";
+import { getProductTypeSpec } from "../../../shared/product-types";
 import { suiteLayoutOffsetMm } from "../../lib/canvas-ui-storage";
 
 interface ViewportProps {
@@ -28,6 +31,7 @@ interface ViewportProps {
 		itemId: string,
 		patch: Partial<DesignItemParams>,
 	) => void;
+	resolveProductTypeSpec?: (materialType: DesignItemRecord["materialType"]) => ProductTypeSpec;
 }
 
 function mmToPx(mm: number): number {
@@ -50,7 +54,11 @@ export function MmCanvasViewport({
 	onViewportChange,
 	onSelectItem,
 	onItemParamsChange,
+	resolveProductTypeSpec,
 }: ViewportProps) {
+	const specFor = (materialType: DesignItemRecord["materialType"]) =>
+		resolveProductTypeSpec?.(materialType) ??
+		getProductTypeSpec(materialType);
 	const dragRef = useRef<{ x: number; y: number; panX: number; panY: number } | null>(
 		null,
 	);
@@ -156,24 +164,43 @@ export function MmCanvasViewport({
 								const guidesEditable =
 									editableGuides && selected && showGuides;
 								return (
-									<CanvasLabelItem
+									<div
 										key={item.id}
-										item={item}
-										xMm={pos.x}
-										yMm={pos.y}
-										selected={selected}
-										showGuides={showGuides}
-										guidesEditable={guidesEditable}
-										dimmed={
-											viewMode === "item" &&
-											!selected &&
-											items.length > 1
-										}
-										onSelect={() => onSelectItem(item.id)}
-										onParamsChange={(patch) =>
-											onItemParamsChange(item.id, patch)
-										}
-									/>
+										className="absolute"
+										style={{
+											left: mmToPx(pos.x),
+											top: mmToPx(pos.y),
+										}}
+									>
+										{guidesEditable ? (
+											<CanvasItemToolbar
+												item={item}
+												productSpec={specFor(item.materialType)}
+												onParamsChange={(patch) =>
+													onItemParamsChange(item.id, patch)
+												}
+											/>
+										) : null}
+										<CanvasLabelItem
+											item={item}
+											xMm={0}
+											yMm={guidesEditable ? 0 : 0}
+											offsetToolbar={guidesEditable}
+											productSpec={specFor(item.materialType)}
+											selected={selected}
+											showGuides={showGuides}
+											guidesEditable={guidesEditable}
+											dimmed={
+												viewMode === "item" &&
+												!selected &&
+												items.length > 1
+											}
+											onSelect={() => onSelectItem(item.id)}
+											onParamsChange={(patch) =>
+												onItemParamsChange(item.id, patch)
+											}
+										/>
+									</div>
 								);
 							})}
 						</div>
@@ -277,10 +304,140 @@ function VerticalRuler({
 	);
 }
 
+function CanvasItemToolbar({
+	item,
+	productSpec,
+	onParamsChange,
+}: {
+	item: DesignItemRecord;
+	productSpec: ProductTypeSpec;
+	onParamsChange: (patch: Partial<DesignItemParams>) => void;
+}) {
+	const p = withParamDefaults(item.params);
+	const spec = productSpec;
+	const schema = defaultSchemaFor(item.materialType);
+	const foldOptions =
+		schema.fields.find((f) => f.key === "foldMethod")?.options ?? [];
+	const sewOptions =
+		schema.fields.find((f) => f.key === "sewPlacement")?.options ?? [];
+
+	function patchWithFold(foldMethod: string) {
+		const expanded = recalcExpandedDimensions({
+			...p,
+			foldMethod,
+		});
+		onParamsChange({
+			foldMethod,
+			expandedWidthMm: expanded.expandedWidthMm,
+			expandedHeightMm: expanded.expandedHeightMm,
+		});
+	}
+
+	return (
+		<div
+			className="absolute bottom-full left-0 z-20 mb-1 flex max-w-[min(280px,90vw)] flex-col gap-1 rounded-[var(--radius-sm)] border border-line bg-paper p-2 text-[10px] text-brown shadow-sm"
+			onClick={(e) => e.stopPropagation()}
+			onPointerDown={(e) => e.stopPropagation()}
+		>
+			<label className="flex flex-col gap-0.5">
+				<span>材质（画布）</span>
+				<select
+					className="border border-line bg-linen px-1 py-0.5 text-ink"
+					value={p.material}
+					onChange={(e) => onParamsChange({ material: e.target.value })}
+				>
+					{!spec.materialPresets.includes(p.material) ? (
+						<option value={p.material}>{p.material}</option>
+					) : null}
+					{spec.materialPresets.map((m) => (
+						<option key={m} value={m}>
+							{m}
+						</option>
+					))}
+				</select>
+			</label>
+			<div className="grid grid-cols-2 gap-1">
+				<label className="flex flex-col gap-0.5">
+					<span>折法</span>
+					<select
+						className="border border-line bg-linen px-1 py-0.5 text-ink"
+						value={p.foldMethod}
+						onChange={(e) => patchWithFold(e.target.value)}
+					>
+						{foldOptions.map((opt) => (
+							<option key={opt.value} value={opt.value}>
+								{opt.label}
+							</option>
+						))}
+					</select>
+				</label>
+				<label className="flex flex-col gap-0.5">
+					<span>车缝位</span>
+					<select
+						className="border border-line bg-linen px-1 py-0.5 text-ink"
+						value={p.sewPlacement}
+						onChange={(e) =>
+							onParamsChange({ sewPlacement: e.target.value })
+						}
+					>
+						{sewOptions.map((opt) => (
+							<option key={opt.value} value={opt.value}>
+								{opt.label}
+							</option>
+						))}
+					</select>
+				</label>
+			</div>
+			<div className="grid grid-cols-2 gap-1">
+				<label className="flex flex-col gap-0.5">
+					<span>缝份 mm</span>
+					<input
+						type="number"
+						min={0}
+						max={12}
+						step={0.5}
+						className="border border-line bg-linen px-1 py-0.5 text-ink"
+						value={p.seamAllowanceMm}
+						onChange={(e) =>
+							onParamsChange({
+								seamAllowanceMm: Math.max(
+									0,
+									Number(e.target.value) || 0,
+								),
+							})
+						}
+					/>
+				</label>
+				<label className="flex flex-col gap-0.5">
+					<span>安全区 mm</span>
+					<input
+						type="number"
+						min={1}
+						max={8}
+						step={0.5}
+						className="border border-line bg-linen px-1 py-0.5 text-ink"
+						value={p.safetyInsetMm}
+						onChange={(e) =>
+							onParamsChange({
+								safetyInsetMm: Math.max(
+									1,
+									Number(e.target.value) || 1,
+								),
+							})
+						}
+					/>
+				</label>
+			</div>
+		</div>
+	);
+}
+
 function CanvasLabelItem({
 	item,
 	xMm,
 	yMm,
+	offsetToolbar,
+	productSpec,
 	selected,
 	showGuides,
 	guidesEditable,
@@ -291,6 +448,8 @@ function CanvasLabelItem({
 	item: DesignItemRecord;
 	xMm: number;
 	yMm: number;
+	offsetToolbar?: boolean;
+	productSpec: ProductTypeSpec;
 	selected: boolean;
 	showGuides: boolean;
 	guidesEditable: boolean;
@@ -299,6 +458,7 @@ function CanvasLabelItem({
 	onParamsChange: (patch: Partial<DesignItemParams>) => void;
 }) {
 	const p = withParamDefaults(item.params);
+	const bounds = productSpec.dimensionBounds;
 	const w = p.finishedWidthMm;
 	const h = p.finishedHeightMm;
 	const inset = p.safetyInsetMm;
@@ -336,6 +496,57 @@ function CanvasLabelItem({
 		window.addEventListener("pointerup", onUp);
 	};
 
+	const startResize = (
+		e: React.PointerEvent,
+		edge: "right" | "bottom" | "corner",
+	) => {
+		if (!guidesEditable) return;
+		e.stopPropagation();
+		e.preventDefault();
+		const startX = e.clientX;
+		const startY = e.clientY;
+		const startW = w;
+		const startH = h;
+
+		const onMove = (ev: PointerEvent) => {
+			const dx = (ev.clientX - startX) / CANVAS_PX_PER_MM;
+			const dy = (ev.clientY - startY) / CANVAS_PX_PER_MM;
+			let nextW = startW;
+			let nextH = startH;
+			if (edge === "right" || edge === "corner") {
+				nextW = Math.min(
+					bounds.finishedWidthMm.max,
+					Math.max(bounds.finishedWidthMm.min, startW + dx),
+				);
+			}
+			if (edge === "bottom" || edge === "corner") {
+				nextH = Math.min(
+					bounds.finishedHeightMm.max,
+					Math.max(bounds.finishedHeightMm.min, startH + dy),
+				);
+			}
+			const expanded = recalcExpandedDimensions({
+				...p,
+				finishedWidthMm: Math.round(nextW * 10) / 10,
+				finishedHeightMm: Math.round(nextH * 10) / 10,
+			});
+			onParamsChange({
+				finishedWidthMm: Math.round(nextW * 10) / 10,
+				finishedHeightMm: Math.round(nextH * 10) / 10,
+				expandedWidthMm: expanded.expandedWidthMm,
+				expandedHeightMm: expanded.expandedHeightMm,
+			});
+		};
+
+		const onUp = () => {
+			window.removeEventListener("pointermove", onMove);
+			window.removeEventListener("pointerup", onUp);
+		};
+
+		window.addEventListener("pointermove", onMove);
+		window.addEventListener("pointerup", onUp);
+	};
+
 	return (
 		<button
 			type="button"
@@ -344,10 +555,10 @@ function CanvasLabelItem({
 				e.stopPropagation();
 				onSelect();
 			}}
-			className={`absolute block border-2 bg-paper p-0 text-left transition-[width,height] duration-150 ${selected ? "border-brick ring-2 ring-brick/30" : "border-ink/80 hover:border-brick"} ${dimmed ? "pointer-events-none opacity-25" : ""}`}
+			className={`relative block border-2 bg-paper p-0 text-left transition-[width,height] duration-150 ${selected ? "border-brick ring-2 ring-brick/30" : "border-ink/80 hover:border-brick"} ${dimmed ? "pointer-events-none opacity-25" : ""}`}
 			style={{
 				left: mmToPx(xMm),
-				top: mmToPx(yMm),
+				top: mmToPx(offsetToolbar ? 0 : yMm),
 				width: mmToPx(w),
 				height: mmToPx(h),
 			}}
@@ -381,6 +592,28 @@ function CanvasLabelItem({
 						onPointerDown={(e) => startGuideDrag(e, "sew")}
 						className={`absolute inset-x-1 border-t-2 border-brick/80 ${guidesEditable ? "cursor-row-resize" : "pointer-events-none"}`}
 						style={{ top: mmToPx(p.sewGuideOffsetMm) }}
+					/>
+				</>
+			) : null}
+			{guidesEditable ? (
+				<>
+					<div
+						role="separator"
+						aria-label="调整宽度"
+						className="absolute top-0 -right-1 h-full w-2 cursor-ew-resize"
+						onPointerDown={(e) => startResize(e, "right")}
+					/>
+					<div
+						role="separator"
+						aria-label="调整高度"
+						className="absolute -bottom-1 left-0 h-2 w-full cursor-ns-resize"
+						onPointerDown={(e) => startResize(e, "bottom")}
+					/>
+					<div
+						role="separator"
+						aria-label="调整尺寸"
+						className="absolute -bottom-1 -right-1 h-3 w-3 cursor-nwse-resize rounded-sm border border-brick bg-paper"
+						onPointerDown={(e) => startResize(e, "corner")}
 					/>
 				</>
 			) : null}

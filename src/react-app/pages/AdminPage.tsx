@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { MaterialType } from "../../shared/catalog";
 import type { ProductTemplateRecord } from "../../shared/template-admin";
+import { ProductTypesPanel } from "../components/admin/ProductTypesPanel";
 import {
 	addTemplatePreset,
 	bootstrapAdminSeed,
@@ -21,8 +22,10 @@ const MATERIAL_OPTIONS: { id: MaterialType; label: string }[] = [
 	{ id: "care_label", label: "洗水标" },
 	{ id: "main_label", label: "主唛" },
 	{ id: "size_label", label: "码标" },
-	{ id: "hangtag", label: "吊牌（占位）" },
+	{ id: "hangtag", label: "基本款吊牌" },
 ];
+
+type AdminSection = "templates" | "product-types";
 
 export function AdminPage() {
 	const [authRequired, setAuthRequired] = useState<boolean | null>(null);
@@ -36,6 +39,7 @@ export function AdminPage() {
 	const [loading, setLoading] = useState(true);
 	const [message, setMessage] = useState<string | null>(null);
 	const [checkErrors, setCheckErrors] = useState<string[]>([]);
+	const [section, setSection] = useState<AdminSection>("templates");
 
 	const refreshList = useCallback(async () => {
 		const { templates: list } = await listAdminTemplates();
@@ -235,8 +239,28 @@ export function AdminPage() {
 				</p>
 			) : null}
 			<p className="text-[length:var(--text-meta)] text-ochre">
-				后台 · 商品模板与套装
+				后台 · 产品类型（只读）与模板中心
 			</p>
+			<div className="flex flex-wrap gap-2">
+				{(["product-types", "templates"] as const).map((id) => (
+					<button
+						key={id}
+						type="button"
+						className={`rounded-[var(--radius-sm)] border px-3 py-1.5 text-[length:var(--text-body)] ${
+							section === id
+								? "border-brick bg-brick text-paper"
+								: "border-line text-brown"
+						}`}
+						onClick={() => setSection(id)}
+					>
+						{id === "product-types" ? "产品类型" : "模板管理"}
+					</button>
+				))}
+			</div>
+			{section === "product-types" ? (
+				<ProductTypesPanel />
+			) : (
+				<>
 			<div className="flex flex-wrap items-end justify-between gap-3">
 				<h1 className="font-display text-[length:var(--text-hero)]">
 					模板管理
@@ -448,10 +472,10 @@ export function AdminPage() {
 						{bundle.schema ? (
 							<div>
 								<h2 className="font-display text-lg text-ink">
-									参数 Schema · {bundle.schema.label}
+									结构化参数 · {bundle.schema.label}
 								</h2>
 								<p className="text-[length:var(--text-meta)] text-brown">
-									{bundle.schema.fields.length} 个字段驱动详情页折法 / 车缝位选项
+									字段由代码产品类型定义（只读）；模板通过默认参数与方案锁定工艺能力
 								</p>
 							</div>
 						) : null}
@@ -462,6 +486,8 @@ export function AdminPage() {
 					</div>
 				)}
 			</div>
+				</>
+			)}
 		</section>
 	);
 }

@@ -164,6 +164,31 @@ export function listAdminSchemas(): Promise<{
 	return json("/api/admin/schemas");
 }
 
+export function listAdminProductTypes(): Promise<
+	import("../../shared/product-types").ProductTypesApiPayload
+> {
+	return json("/api/admin/product-types");
+}
+
+export function patchAdminProductType(
+	materialType: import("../../shared/catalog").MaterialType,
+	body: import("../../shared/product-types").ProductTypeEditableBody,
+): Promise<{ productType: import("../../shared/product-types").ProductTypeApiRecord }> {
+	return json(`/api/admin/product-types/${encodeURIComponent(materialType)}`, {
+		method: "PATCH",
+		body: JSON.stringify(body),
+	});
+}
+
+export function resetAdminProductTypeFromCode(
+	materialType: import("../../shared/catalog").MaterialType,
+): Promise<{ productType: import("../../shared/product-types").ProductTypeSpec }> {
+	return json(
+		`/api/admin/product-types/${encodeURIComponent(materialType)}/reset-from-code`,
+		{ method: "POST", body: "{}" },
+	);
+}
+
 export function listAdminSuites(): Promise<{ suites: StyleSuiteRecord[] }> {
 	return json("/api/admin/suites");
 }

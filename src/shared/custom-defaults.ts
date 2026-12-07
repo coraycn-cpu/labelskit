@@ -8,7 +8,7 @@ export const MATERIAL_TYPE_LABELS: Record<MaterialType, string> = {
 	care_label: "洗水标",
 	main_label: "主唛",
 	size_label: "码标",
-	hangtag: "吊牌（占位）",
+	hangtag: "基本款吊牌",
 };
 
 interface MaterialSeed {

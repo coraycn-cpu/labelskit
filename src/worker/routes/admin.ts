@@ -7,6 +7,12 @@ import type {
 	GarmentType,
 } from "../../shared/catalog";
 import type { DesignItemParams } from "../../shared/design";
+import {
+	buildProductTypesApiPayload,
+	updateProductTypeDefinition,
+	validateProductTypePatch,
+	resetProductTypeToCode,
+} from "../catalog/product-types-store";
 import type {
 	ParameterPresetRecord,
 	PublishCheckResult,
@@ -509,27 +515,72 @@ adminRoutes.get("/schemas", async (c) => {
 	return c.json({ schemas });
 });
 
-adminRoutes.put("/schemas/:materialType", async (c) => {
+adminRoutes.put("/schemas/:materialType", (c) =>
+	c.json(
+		{
+			error: "use_product_types_api",
+			message:
+				"请通过 PATCH /api/admin/product-types/:materialType 更新产品类型定义",
+		},
+		400,
+	),
+);
+
+adminRoutes.get("/product-types", async (c) => {
 	const db = createDb(c.env.DB);
-	const materialType = c.req.param("materialType") as MaterialType;
-	const body = await c.req.json<{ label?: string; fields: unknown[] }>();
-	const existing = await db
-		.select()
-		.from(schema.parameterSchemas)
-		.where(eq(schema.parameterSchemas.materialType, materialType))
-		.get();
-	if (!existing) return c.json({ error: "schema_not_found" }, 404);
-	await db
-		.update(schema.parameterSchemas)
-		.set({
-			label: body.label ?? existing.label,
-			fieldsJson: JSON.stringify(body.fields),
-			updatedAt: new Date(),
-		})
-		.where(eq(schema.parameterSchemas.materialType, materialType));
-	const schemaRecord = await getParameterSchema(db, materialType);
-	return c.json({ schema: schemaRecord });
+	const payload = await buildProductTypesApiPayload(db);
+	return c.json(payload);
 });
+
+adminRoutes.post("/product-types", (c) =>
+	c.json(
+		{
+			error: "product_create_in_code_only",
+			message:
+				"新增产品种类须在代码中定义（src/shared/product-types.ts），后台仅可编辑现有四类",
+		},
+		403,
+	),
+);
+
+adminRoutes.patch("/product-types/:materialType", async (c) => {
+	const db = createDb(c.env.DB);
+	const parsed = validateProductTypePatch(
+		c.req.param("materialType"),
+		await c.req.json(),
+	);
+	if (!parsed.ok) {
+		return c.json({ error: parsed.error }, 400);
+	}
+	const productType = await updateProductTypeDefinition(
+		db,
+		parsed.materialType,
+		parsed.body,
+	);
+	const payload = await buildProductTypesApiPayload(db);
+	const record = payload.productTypes.find((t) => t.id === productType.id);
+	return c.json({ productType: record ?? productType });
+});
+
+adminRoutes.post(
+	"/product-types/:materialType/reset-from-code",
+	async (c) => {
+		const db = createDb(c.env.DB);
+		const materialType = c.req.param("materialType");
+		if (
+			!["care_label", "main_label", "size_label", "hangtag"].includes(
+				materialType,
+			)
+		) {
+			return c.json({ error: "product_type_not_allowed" }, 400);
+		}
+		const productType = await resetProductTypeToCode(
+			db,
+			materialType as MaterialType,
+		);
+		return c.json({ productType });
+	},
+);
 
 adminRoutes.get("/suites", async (c) => {
 	const db = createDb(c.env.DB);

@@ -11,6 +11,7 @@ import type {
 	ParameterSchemaRecord,
 	TemplateRelationRecord,
 } from "../../shared/template-admin";
+import { modifiableFieldHints } from "../../shared/product-types";
 import type { MaterialType, StyleCard } from "./types";
 import { catalogMeta } from "./seed";
 
@@ -18,6 +19,7 @@ export interface BuildStyleDetailOptions {
 	templateVersion?: number;
 	presets?: ParameterPresetRecord[];
 	parameterSchema?: ParameterSchemaRecord | null;
+	productTypeSpec?: import("../../shared/product-types").ProductTypeSpec;
 	relations?: TemplateRelationRecord[];
 	relatedStylesById?: Record<string, StyleCard>;
 }
@@ -130,15 +132,6 @@ function buildRecommended(
 	return out.slice(0, 4);
 }
 
-const MODIFIABLE_BASE = [
-	{ id: "logo", label: "Logo" },
-	{ id: "brand_name", label: "品牌名" },
-	{ id: "composition", label: "成分和尺码" },
-	{ id: "language", label: "语言" },
-	{ id: "care_symbols", label: "护理符号" },
-	{ id: "quantity", label: "数量" },
-] as const;
-
 function applyPresetOverrides(
 	base: DesignItemParams,
 	preset: ParameterPresetRecord | undefined,
@@ -248,7 +241,10 @@ export function buildStyleDetail(
 		leadTimeLabel: lead.label,
 		previewAspectRatio:
 			itemDefaults.finishedWidthMm / itemDefaults.finishedHeightMm,
-		modifiableFields: [...MODIFIABLE_BASE],
+		modifiableFields: modifiableFieldHints(
+			style.materialType,
+			options.productTypeSpec,
+		),
 		recommendedMaterials: buildRecommended(
 			style,
 			options.relations ?? [],
