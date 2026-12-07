@@ -5,6 +5,7 @@ import {
 	CANVAS_RULER_PX,
 	type CanvasViewMode,
 } from "../../../shared/canvas-ui";
+import type { ItemContent } from "../../../shared/item-content";
 import { CARE_SYMBOL_LABELS } from "../../../shared/item-content";
 import { recalcExpandedDimensions, withParamDefaults } from "../../../shared/item-params";
 import { defaultSchemaFor } from "../../../shared/parameter-schemas";
@@ -31,8 +32,21 @@ interface ViewportProps {
 		itemId: string,
 		patch: Partial<DesignItemParams>,
 	) => void;
+	onItemContentChange: (
+		itemId: string,
+		patch: Partial<ItemContent>,
+	) => void;
 	resolveProductTypeSpec?: (materialType: DesignItemRecord["materialType"]) => ProductTypeSpec;
 }
+
+const BASE_COLOR_SWATCHES = [
+	{ value: "#f5f2eb", label: "本白" },
+	{ value: "#1a1a1a", label: "黑" },
+	{ value: "#1e3a5f", label: "藏青" },
+	{ value: "#fafafa", label: "漂白" },
+];
+
+const HANGTAG_FINISH = ["哑膜", "光膜", "不覆膜"];
 
 function mmToPx(mm: number): number {
 	return mm * CANVAS_PX_PER_MM;
@@ -54,6 +68,7 @@ export function MmCanvasViewport({
 	onViewportChange,
 	onSelectItem,
 	onItemParamsChange,
+	onItemContentChange,
 	resolveProductTypeSpec,
 }: ViewportProps) {
 	const specFor = (materialType: DesignItemRecord["materialType"]) =>
@@ -179,6 +194,9 @@ export function MmCanvasViewport({
 												onParamsChange={(patch) =>
 													onItemParamsChange(item.id, patch)
 												}
+												onContentChange={(patch) =>
+													onItemContentChange(item.id, patch)
+												}
 											/>
 										) : null}
 										<CanvasLabelItem
@@ -198,6 +216,9 @@ export function MmCanvasViewport({
 											onSelect={() => onSelectItem(item.id)}
 											onParamsChange={(patch) =>
 												onItemParamsChange(item.id, patch)
+											}
+											onContentChange={(patch) =>
+												onItemContentChange(item.id, patch)
 											}
 										/>
 									</div>
@@ -308,10 +329,12 @@ function CanvasItemToolbar({
 	item,
 	productSpec,
 	onParamsChange,
+	onContentChange,
 }: {
 	item: DesignItemRecord;
 	productSpec: ProductTypeSpec;
 	onParamsChange: (patch: Partial<DesignItemParams>) => void;
+	onContentChange: (patch: Partial<ItemContent>) => void;
 }) {
 	const p = withParamDefaults(item.params);
 	const spec = productSpec;
@@ -320,6 +343,14 @@ function CanvasItemToolbar({
 		schema.fields.find((f) => f.key === "foldMethod")?.options ?? [];
 	const sewOptions =
 		schema.fields.find((f) => f.key === "sewPlacement")?.options ?? [];
+	const visual = item.content.canvasVisual ?? {};
+	const mt = item.materialType;
+
+	function patchVisual(patch: NonNullable<ItemContent["canvasVisual"]>) {
+		onContentChange({
+			canvasVisual: { ...visual, ...patch },
+		});
+	}
 
 	function patchWithFold(foldMethod: string) {
 		const expanded = recalcExpandedDimensions({
@@ -428,6 +459,60 @@ function CanvasItemToolbar({
 					/>
 				</label>
 			</div>
+			{mt === "main_label" || mt === "size_label" ? (
+				<div className="flex flex-wrap items-center gap-1">
+					<span>底色</span>
+					{BASE_COLOR_SWATCHES.map((s) => (
+						<button
+							key={s.value}
+							type="button"
+							title={s.label}
+							className={`h-4 w-4 rounded-sm border ${visual.baseColor === s.value ? "border-brick ring-1 ring-brick" : "border-line"}`}
+							style={{ backgroundColor: s.value }}
+							onClick={() => patchVisual({ baseColor: s.value })}
+						/>
+					))}
+				</div>
+			) : null}
+			{mt === "hangtag" ? (
+				<div className="grid grid-cols-2 gap-1">
+					<label className="flex flex-col gap-0.5">
+						<span>表面处理</span>
+						<select
+							className="border border-line bg-linen px-1 py-0.5 text-ink"
+							value={visual.surfaceFinish ?? "哑膜"}
+							onChange={(e) =>
+								patchVisual({ surfaceFinish: e.target.value })
+							}
+						>
+							{HANGTAG_FINISH.map((f) => (
+								<option key={f} value={f}>
+									{f}
+								</option>
+							))}
+						</select>
+					</label>
+					<label className="flex flex-col gap-0.5">
+						<span>圆角 mm</span>
+						<input
+							type="number"
+							min={0}
+							max={6}
+							step={1}
+							className="border border-line bg-linen px-1 py-0.5 text-ink"
+							value={visual.cornerRadiusMm ?? 0}
+							onChange={(e) =>
+								patchVisual({
+									cornerRadiusMm: Math.max(
+										0,
+										Number(e.target.value) || 0,
+									),
+								})
+							}
+						/>
+					</label>
+				</div>
+			) : null}
 		</div>
 	);
 }
@@ -444,6 +529,7 @@ function CanvasLabelItem({
 	dimmed,
 	onSelect,
 	onParamsChange,
+	onContentChange,
 }: {
 	item: DesignItemRecord;
 	xMm: number;
@@ -456,12 +542,19 @@ function CanvasLabelItem({
 	dimmed: boolean;
 	onSelect: () => void;
 	onParamsChange: (patch: Partial<DesignItemParams>) => void;
+	onContentChange: (patch: Partial<ItemContent>) => void;
 }) {
 	const p = withParamDefaults(item.params);
 	const bounds = productSpec.dimensionBounds;
 	const w = p.finishedWidthMm;
 	const h = p.finishedHeightMm;
 	const inset = p.safetyInsetMm;
+	const visual = item.content.canvasVisual ?? {};
+	const hangtagRadius = visual.cornerRadiusMm ?? 0;
+	const holeEdge = visual.holeEdgeMm ?? 4;
+	const labelBg =
+		visual.baseColor ??
+		(item.materialType === "care_label" ? "#fafafa" : "#f5f2eb");
 
 	const startGuideDrag = (
 		e: React.PointerEvent,
@@ -555,14 +648,24 @@ function CanvasLabelItem({
 				e.stopPropagation();
 				onSelect();
 			}}
-			className={`relative block border-2 bg-paper p-0 text-left transition-[width,height] duration-150 ${selected ? "border-brick ring-2 ring-brick/30" : "border-ink/80 hover:border-brick"} ${dimmed ? "pointer-events-none opacity-25" : ""}`}
+			className={`relative block border-2 p-0 text-left transition-[width,height] duration-150 ${selected ? "border-brick ring-2 ring-brick/30" : "border-ink/80 hover:border-brick"} ${dimmed ? "pointer-events-none opacity-25" : ""} ${visual.surfaceFinish === "哑膜" ? "shadow-inner" : ""}`}
 			style={{
 				left: mmToPx(xMm),
 				top: mmToPx(offsetToolbar ? 0 : yMm),
 				width: mmToPx(w),
 				height: mmToPx(h),
+				backgroundColor: labelBg,
+				borderRadius:
+					item.materialType === "hangtag" ? mmToPx(hangtagRadius) : 0,
 			}}
 		>
+			{item.materialType === "hangtag" && showGuides ? (
+				<span
+					className="absolute top-0 h-2 w-2 -translate-x-1/2 rounded-full border border-ink/40 bg-linen"
+					style={{ left: mmToPx(holeEdge) }}
+					aria-hidden
+				/>
+			) : null}
 			{showGuides ? (
 				<>
 					<div
@@ -617,18 +720,30 @@ function CanvasLabelItem({
 					/>
 				</>
 			) : null}
-			<LabelContentPreview item={item} widthMm={w} heightMm={h} />
+			<LabelContentPreview
+				item={item}
+				widthMm={w}
+				heightMm={h}
+				editable={guidesEditable}
+				onContentChange={onContentChange}
+			/>
 		</button>
 	);
 }
 
+const CARE_OPTIONS = Object.keys(CARE_SYMBOL_LABELS);
+
 function LabelContentPreview({
 	item,
 	widthMm,
+	editable,
+	onContentChange,
 }: {
 	item: DesignItemRecord;
 	widthMm: number;
 	heightMm: number;
+	editable: boolean;
+	onContentChange: (patch: Partial<ItemContent>) => void;
 }) {
 	const c = item.content;
 	const mt = item.materialType;
@@ -637,29 +752,97 @@ function LabelContentPreview({
 		.join(" ");
 	const fontSize = widthMm < 30 ? 7 : widthMm < 40 ? 8 : 9;
 
+	function inlineField(
+		value: string,
+		onSave: (v: string) => void,
+		className: string,
+		multiline = false,
+	) {
+		if (!editable) {
+			return <span className={className}>{value}</span>;
+		}
+		const Tag = multiline ? "textarea" : "input";
+		return (
+			<Tag
+				className={`${className} w-full border-0 bg-transparent p-0 text-center text-inherit outline-none focus:ring-1 focus:ring-brick/50`}
+				value={value}
+				rows={multiline ? 2 : undefined}
+				onClick={(e) => e.stopPropagation()}
+				onPointerDown={(e) => e.stopPropagation()}
+				onChange={(e) => onSave(e.target.value)}
+			/>
+		);
+	}
+
 	return (
 		<span
-			className="pointer-events-none flex h-full w-full flex-col justify-center gap-0.5 overflow-hidden px-0.5 py-0.5 text-center leading-tight text-ink"
+			className={`flex h-full w-full flex-col justify-center gap-0.5 overflow-hidden px-0.5 py-0.5 text-center leading-tight text-ink ${editable ? "" : "pointer-events-none"}`}
 			style={{ fontSize }}
 		>
-			<span className="truncate font-display tracking-wide">{c.logoText}</span>
-			{mt !== "size_label" ? (
-				<span className="truncate text-brown">{c.brandName}</span>
-			) : null}
-			{mt === "care_label" && c.composition ? (
-				<span className="line-clamp-3 break-all text-brown">
-					{c.composition}
-				</span>
-			) : null}
-			{(mt === "care_label" || mt === "size_label") && c.sizeLabel ? (
-				<span className="truncate text-brown">{c.sizeLabel}</span>
-			) : null}
-			{mt === "care_label" && care ? (
+			{inlineField(c.logoText, (v) => onContentChange({ logoText: v }), "truncate font-display tracking-wide")}
+			{mt !== "size_label"
+				? inlineField(c.brandName, (v) => onContentChange({ brandName: v }), "truncate text-brown")
+				: null}
+			{mt === "care_label"
+				? inlineField(
+						c.composition,
+						(v) => onContentChange({ composition: v }),
+						"line-clamp-3 break-all text-brown",
+						true,
+					)
+				: null}
+			{(mt === "care_label" || mt === "size_label") && c.sizeLabel
+				? inlineField(
+						c.sizeLabel,
+						(v) => onContentChange({ sizeLabel: v }),
+						mt === "size_label"
+							? "truncate font-display text-lg text-ink"
+							: "truncate text-brown",
+					)
+				: null}
+			{mt === "size_label" && !c.sizeLabel
+				? inlineField(
+						"M",
+						(v) => onContentChange({ sizeLabel: v }),
+						"truncate font-display text-lg text-ink",
+					)
+				: null}
+			{mt === "care_label" && !editable && care ? (
 				<span className="truncate text-brown">{care}</span>
 			) : null}
-			{mt === "hangtag" && c.logoNote ? (
-				<span className="line-clamp-2 text-brown">{c.logoNote}</span>
+			{mt === "care_label" && editable ? (
+				<div
+					className="flex flex-wrap justify-center gap-0.5"
+					onClick={(e) => e.stopPropagation()}
+				>
+					{CARE_OPTIONS.map((key) => {
+						const on = c.careSymbols.includes(key);
+						return (
+							<button
+								key={key}
+								type="button"
+								className={`rounded border px-0.5 text-[8px] ${on ? "border-brick bg-brick/15 text-ink" : "border-line text-brown/70"}`}
+								onClick={() => {
+									const next = on
+										? c.careSymbols.filter((s) => s !== key)
+										: [...c.careSymbols, key];
+									onContentChange({ careSymbols: next });
+								}}
+							>
+								{CARE_SYMBOL_LABELS[key]}
+							</button>
+						);
+					})}
+				</div>
 			) : null}
+			{mt === "hangtag"
+				? inlineField(
+						c.logoNote,
+						(v) => onContentChange({ logoNote: v }),
+						"line-clamp-2 text-brown",
+						true,
+					)
+				: null}
 		</span>
 	);
 }

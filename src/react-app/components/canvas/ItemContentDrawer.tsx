@@ -31,7 +31,7 @@ export function ItemContentDrawer({
 	return (
 		<div className="flex flex-col gap-3 text-[length:var(--text-mark)]">
 			<p className="text-brown">
-				内容编辑（画布主路径；此处为表单补充） {saving ? "· 保存中…" : ""}
+				补充编辑（优先在画板点击标签改字/符号） {saving ? "· 保存中…" : ""}
 			</p>
 
 			<label className="block">
