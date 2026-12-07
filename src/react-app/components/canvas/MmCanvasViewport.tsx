@@ -1,4 +1,9 @@
-import { useCallback, useRef, useState, type CSSProperties } from "react";
+import {
+	useEffect,
+	useRef,
+	useState,
+	type CSSProperties,
+} from "react";
 import type { DesignItemParams, DesignItemRecord } from "../../../shared/design";
 import {
 	CANVAS_PX_PER_MM,
@@ -7,9 +12,19 @@ import {
 } from "../../../shared/canvas-ui";
 import type { ItemContent } from "../../../shared/item-content";
 import { CARE_SYMBOL_LABELS } from "../../../shared/item-content";
-import { recalcExpandedDimensions, withParamDefaults } from "../../../shared/item-params";
+import {
+	MAX_SEAM_ALLOWANCE_MM,
+	recalcExpandedDimensions,
+	resolveSewOptionValue,
+	sewPlacementFromGuide,
+	withParamDefaults,
+} from "../../../shared/item-params";
 import { defaultSchemaFor } from "../../../shared/parameter-schemas";
-import { CANVAS_BASE_COLOR_SWATCHES } from "../../../shared/canvas-color-swatches";
+import {
+	CANVAS_BASE_COLOR_SWATCHES,
+	inferBaseColorFromMaterial,
+	isDarkBaseColor,
+} from "../../../shared/canvas-color-swatches";
 import {
 	effectiveCareSymbols,
 	effectiveContentText,
@@ -77,17 +92,21 @@ export function MmCanvasViewport({
 	const dragRef = useRef<{ x: number; y: number; panX: number; panY: number } | null>(
 		null,
 	);
+	const surfaceRef = useRef<HTMLDivElement | null>(null);
 	const [isPanning, setIsPanning] = useState(false);
 
-	const onWheel = useCallback(
-		(e: React.WheelEvent) => {
+	useEffect(() => {
+		const el = surfaceRef.current;
+		if (!el) return;
+		const onWheelNative = (e: WheelEvent) => {
 			e.preventDefault();
 			const delta = e.deltaY > 0 ? -0.08 : 0.08;
 			const nextZoom = Math.min(3, Math.max(0.35, zoom + delta * zoom));
 			onViewportChange({ zoom: nextZoom });
-		},
-		[zoom, onViewportChange],
-	);
+		};
+		el.addEventListener("wheel", onWheelNative, { passive: false });
+		return () => el.removeEventListener("wheel", onWheelNative);
+	}, [zoom, onViewportChange]);
 
 	const onPointerDown = (e: React.PointerEvent) => {
 		if (e.button !== 0 && e.button !== 1) return;
@@ -152,11 +171,11 @@ export function MmCanvasViewport({
 				<div className="flex min-h-0 min-w-0 flex-1 flex-col">
 					<HorizontalRuler zoom={zoom} panX={panX} widthMm={worldW} />
 					<div
+						ref={surfaceRef}
 						role="application"
 						aria-label="毫米画板"
 						className={`relative min-h-[420px] flex-1 touch-none overflow-hidden bg-paper ${isPanning ? "cursor-grabbing" : "cursor-grab"}`}
 						style={gridStyle}
-						onWheel={onWheel}
 						onPointerDown={onPointerDown}
 						onPointerMove={onPointerMove}
 						onPointerUp={onPointerUp}
@@ -364,6 +383,25 @@ function CanvasItemToolbar({
 		});
 	}
 
+	function patchMaterial(material: string) {
+		onParamsChange({ material });
+		const inferred = inferBaseColorFromMaterial(material);
+		if (inferred) {
+			patchVisual({ baseColor: inferred });
+		}
+	}
+
+	const sewSelectValue = resolveSewOptionValue(p.sewPlacement, sewOptions);
+
+	useEffect(() => {
+		if (visual.baseColor) return;
+		const inferred = inferBaseColorFromMaterial(p.material);
+		if (!inferred) return;
+		patchVisual({ baseColor: inferred });
+		// 仅在缺省底色时按材质补一次，避免覆盖用户色卡
+		// eslint-disable-next-line react-hooks/exhaustive-deps -- mount / material 缺色时同步
+	}, [p.material, visual.baseColor]);
+
 	return (
 		<div
 			className="absolute bottom-full left-0 z-20 mb-1 flex max-w-[min(280px,90vw)] flex-col gap-1 rounded-[var(--radius-sm)] border border-line bg-paper p-2 text-[10px] text-brown shadow-sm"
@@ -375,7 +413,7 @@ function CanvasItemToolbar({
 				<select
 					className="border border-line bg-linen px-1 py-0.5 text-ink"
 					value={p.material}
-					onChange={(e) => onParamsChange({ material: e.target.value })}
+					onChange={(e) => patchMaterial(e.target.value)}
 				>
 					{!spec.materialPresets.includes(p.material) ? (
 						<option value={p.material}>{p.material}</option>
@@ -406,9 +444,14 @@ function CanvasItemToolbar({
 					<span>车缝位</span>
 					<select
 						className="border border-line bg-linen px-1 py-0.5 text-ink"
-						value={p.sewPlacement}
+						value={sewSelectValue}
 						onChange={(e) =>
-							onParamsChange({ sewPlacement: e.target.value })
+							onParamsChange({
+								sewPlacement: sewPlacementFromGuide(
+									e.target.value,
+									p.sewGuideOffsetMm,
+								),
+							})
 						}
 					>
 						{sewOptions.map((opt) => (
@@ -425,15 +468,15 @@ function CanvasItemToolbar({
 					<input
 						type="number"
 						min={0}
-						max={12}
+						max={MAX_SEAM_ALLOWANCE_MM}
 						step={0.5}
 						className="border border-line bg-linen px-1 py-0.5 text-ink"
 						value={p.seamAllowanceMm}
 						onChange={(e) =>
 							onParamsChange({
-								seamAllowanceMm: Math.max(
-									0,
-									Number(e.target.value) || 0,
+								seamAllowanceMm: Math.min(
+									MAX_SEAM_ALLOWANCE_MM,
+									Math.max(0, Number(e.target.value) || 0),
 								),
 							})
 						}
@@ -459,7 +502,7 @@ function CanvasItemToolbar({
 					/>
 				</label>
 			</div>
-			{mt === "main_label" || mt === "size_label" ? (
+			{mt === "main_label" || mt === "size_label" || mt === "care_label" ? (
 				<div className="flex flex-wrap items-center gap-1">
 					<span>底色</span>
 					{CANVAS_BASE_COLOR_SWATCHES.map((s) => (
@@ -558,7 +601,9 @@ function CanvasLabelItem({
 	});
 	const labelBg =
 		visual.baseColor ??
+		inferBaseColorFromMaterial(p.material) ??
 		(item.materialType === "care_label" ? "#fafafa" : "#f5f2eb");
+	const darkLabel = isDarkBaseColor(labelBg);
 	const labelBgStyle: CSSProperties = {
 		backgroundColor: labelBg,
 	};
@@ -671,7 +716,7 @@ function CanvasLabelItem({
 				e.stopPropagation();
 				onSelect();
 			}}
-			className={`relative block border-2 p-0 text-left transition-[width,height] duration-150 ${selected ? "border-brick ring-2 ring-brick/30" : "border-ink/80 hover:border-brick"} ${dimmed ? "pointer-events-none opacity-25" : ""} ${visual.surfaceFinish === "哑膜" ? "shadow-inner" : ""}`}
+			className={`relative block border-2 p-0 text-left transition-[width,height] duration-150 ${selected ? "border-brick ring-2 ring-brick/30" : "border-ink/80 hover:border-brick"} ${dimmed ? "pointer-events-none opacity-25" : ""} ${visual.surfaceFinish === "哑膜" ? "shadow-inner" : ""} ${darkLabel ? "text-paper" : "text-ink"}`}
 			style={{
 				left: mmToPx(xMm),
 				top: mmToPx(offsetToolbar ? 0 : yMm),
@@ -680,6 +725,7 @@ function CanvasLabelItem({
 				...labelBgStyle,
 				borderRadius:
 					item.materialType === "hangtag" ? mmToPx(hangtagRadius) : 0,
+				color: darkLabel ? "#f5f2eb" : undefined,
 			}}
 		>
 			{item.materialType === "hangtag" && showGuides ? (
@@ -705,18 +751,20 @@ function CanvasLabelItem({
 						<div
 							data-guide-handle={guidesEditable ? "fold" : undefined}
 							role={guidesEditable ? "slider" : undefined}
-							aria-label="折线"
+							aria-label={`折线 ${Math.round(p.foldLineRatio * h * 10) / 10} mm`}
+							title={`折线 ${Math.round(p.foldLineRatio * h * 10) / 10} mm`}
 							onPointerDown={(e) => startGuideDrag(e, "fold")}
-							className={`absolute inset-x-0 border-t-2 border-dashed border-line ${guidesEditable ? "cursor-row-resize" : "pointer-events-none"}`}
+							className={`absolute inset-x-0 -mt-2 h-4 border-t-2 border-dashed border-line ${guidesEditable ? "cursor-row-resize" : "pointer-events-none"}`}
 							style={{ top: `${p.foldLineRatio * 100}%` }}
 						/>
 					) : null}
 					<div
 						data-guide-handle={guidesEditable ? "sew" : undefined}
 						role={guidesEditable ? "slider" : undefined}
-						aria-label="车缝边"
+						aria-label={`车缝边 上缘偏移 ${Math.round(p.sewGuideOffsetMm * 10) / 10} mm`}
+						title={`车缝边上缘偏移 ${Math.round(p.sewGuideOffsetMm * 10) / 10} mm`}
 						onPointerDown={(e) => startGuideDrag(e, "sew")}
-						className={`absolute inset-x-1 border-t-2 border-brick/80 ${guidesEditable ? "cursor-row-resize" : "pointer-events-none"}`}
+						className={`absolute inset-x-1 -mt-2 h-4 border-t-2 border-brick/80 ${guidesEditable ? "cursor-row-resize" : "pointer-events-none"}`}
 						style={{ top: mmToPx(p.sewGuideOffsetMm) }}
 					/>
 				</>
@@ -726,19 +774,22 @@ function CanvasLabelItem({
 					<div
 						role="separator"
 						aria-label="调整宽度"
-						className="absolute top-0 -right-1 h-full w-2 cursor-ew-resize"
+						title="拖拽改宽度"
+						className="absolute top-0 -right-1.5 h-full w-3 cursor-ew-resize"
 						onPointerDown={(e) => startResize(e, "right")}
 					/>
 					<div
 						role="separator"
 						aria-label="调整高度"
-						className="absolute -bottom-1 left-0 h-2 w-full cursor-ns-resize"
+						title="拖拽改高度"
+						className="absolute -bottom-1.5 left-0 h-3 w-full cursor-ns-resize"
 						onPointerDown={(e) => startResize(e, "bottom")}
 					/>
 					<div
 						role="separator"
 						aria-label="调整尺寸"
-						className="absolute -bottom-1 -right-1 h-3 w-3 cursor-nwse-resize rounded-sm border border-brick bg-paper"
+						title="拖拽改尺寸"
+						className="absolute -bottom-1.5 -right-1.5 h-4 w-4 cursor-nwse-resize rounded-sm border border-brick bg-paper"
 						onPointerDown={(e) => startResize(e, "corner")}
 					/>
 				</>
@@ -750,6 +801,7 @@ function CanvasLabelItem({
 				heightMm={h}
 				editable={guidesEditable}
 				logoImageUrl={previewImages.logoUrl}
+				darkSurface={darkLabel}
 				onContentChange={onContentChange}
 			/>
 		</button>
@@ -770,6 +822,7 @@ function LabelContentPreview({
 	widthMm,
 	editable,
 	logoImageUrl,
+	darkSurface = false,
 	onContentChange,
 }: {
 	item: DesignItemRecord;
@@ -778,6 +831,7 @@ function LabelContentPreview({
 	heightMm: number;
 	editable: boolean;
 	logoImageUrl?: string;
+	darkSurface?: boolean;
 	onContentChange: (patch: Partial<ItemContent>) => void;
 }) {
 	const c = item.content;
@@ -797,8 +851,10 @@ function LabelContentPreview({
 		.map((s) => CARE_SYMBOL_LABELS[s] ?? s)
 		.join(" ");
 	const fontSize = widthMm < 30 ? 7 : widthMm < 40 ? 8 : 9;
-	const presetHint = (usingPreset: boolean) =>
-		usingPreset ? "text-brown/60" : "";
+	const muted = darkSurface ? "text-paper/70" : "text-brown/60";
+	const secondary = darkSurface ? "text-paper/85" : "text-brown";
+	const primary = darkSurface ? "text-paper" : "text-ink";
+	const presetHint = (usingPreset: boolean) => (usingPreset ? muted : "");
 
 	function inlineField(
 		displayValue: string,
@@ -836,7 +892,7 @@ function LabelContentPreview({
 
 	return (
 		<span
-			className={`flex h-full w-full flex-col justify-center gap-0.5 overflow-hidden px-0.5 py-0.5 text-center leading-tight text-ink ${editable ? "" : "pointer-events-none"}`}
+			className={`flex h-full w-full flex-col justify-center gap-0.5 overflow-hidden px-0.5 py-0.5 text-center leading-tight ${primary} ${editable ? "" : "pointer-events-none"}`}
 			style={{ fontSize }}
 		>
 			{logoImageUrl ? (
@@ -868,7 +924,7 @@ function LabelContentPreview({
 						displayBrand,
 						c.brandName,
 						(v) => onContentChange({ brandName: v }),
-						"truncate text-brown",
+						`truncate ${secondary}`,
 						false,
 						missing.has("brand_name") || missing.has("brand_logo_text"),
 						!c.brandName.trim(),
@@ -880,7 +936,7 @@ function LabelContentPreview({
 						displayComposition,
 						c.composition,
 						(v) => onContentChange({ composition: v }),
-						"line-clamp-3 break-all text-brown",
+						`line-clamp-3 break-words ${secondary}`,
 						true,
 						missing.has("composition"),
 						!c.composition.trim(),
@@ -893,8 +949,8 @@ function LabelContentPreview({
 						c.sizeLabel,
 						(v) => onContentChange({ sizeLabel: v }),
 						mt === "size_label"
-							? "truncate font-display text-lg text-ink"
-							: "truncate text-brown",
+							? `truncate font-display text-lg ${primary}`
+							: `truncate ${secondary}`,
 						false,
 						missing.has("size_label"),
 						!c.sizeLabel.trim(),
@@ -903,7 +959,7 @@ function LabelContentPreview({
 				: null}
 			{mt === "care_label" && !editable && care ? (
 				<span
-					className={`truncate text-brown ${missingRing(missing.has("care_symbols"))}`}
+					className={`truncate ${secondary} ${missingRing(missing.has("care_symbols"))}`}
 				>
 					{care}
 				</span>
@@ -919,7 +975,7 @@ function LabelContentPreview({
 							<button
 								key={key}
 								type="button"
-								className={`rounded border px-0.5 text-[8px] ${on ? "border-brick bg-brick/15 text-ink" : "border-line text-brown/70"}`}
+								className={`rounded border px-0.5 text-[8px] ${on ? "border-brick bg-brick/15 text-ink" : darkSurface ? "border-paper/40 text-paper/80" : "border-line text-brown/70"}`}
 								onClick={() => {
 									const next = on
 										? c.careSymbols.filter((s) => s !== key)
@@ -938,7 +994,7 @@ function LabelContentPreview({
 						displayNote,
 						c.logoNote,
 						(v) => onContentChange({ logoNote: v }),
-						"line-clamp-2 text-brown",
+						`line-clamp-2 ${secondary}`,
 						true,
 						false,
 						!c.logoNote.trim(),
