@@ -1,0 +1,220 @@
+/**
+ * 一件成品 = 公司预设（参数 + 公司参考图）+ 客户提供的内容。
+ * 画布预览可用公司预设占位；提交/锁定须客户侧必填齐。
+ */
+
+import type { DesignItemParams } from "./design";
+import type { ItemContent } from "./item-content";
+import { findParamImage } from "./param-images";
+import type { ProductTypeSpec } from "./product-types";
+import { getCodeProductTypeSpec } from "./product-types";
+import { withParamDefaults } from "./item-params";
+
+export type DefinitionSide = "company" | "customer";
+
+export interface DefinitionGap {
+	side: DefinitionSide;
+	code: string;
+	label: string;
+}
+
+export type CustomerContentField =
+	| "logoText"
+	| "brandName"
+	| "composition"
+	| "sizeLabel"
+	| "careSymbols"
+	| "logoGraphic"
+	| "logoIcon"
+	| "smallLogo";
+
+const LOGO_PARAM_KEYS = ["logoGraphic", "logoIcon", "smallLogo"] as const;
+
+export function effectiveContentText(
+	content: ItemContent,
+	field: keyof Pick<
+		ItemContent,
+		"logoText" | "brandName" | "composition" | "sizeLabel" | "logoNote"
+	>,
+): string {
+	const own = content[field];
+	if (typeof own === "string" && own.trim()) return own.trim();
+	const preset = content.companyPresetContent?.[field];
+	return typeof preset === "string" ? preset.trim() : "";
+}
+
+export function effectiveCareSymbols(content: ItemContent): string[] {
+	if (content.careSymbols.length > 0) return content.careSymbols;
+	return content.companyPresetContent?.careSymbols ?? [];
+}
+
+export function customerProvidedText(
+	content: ItemContent,
+	field: keyof Pick<
+		ItemContent,
+		"logoText" | "brandName" | "composition" | "sizeLabel"
+	>,
+): boolean {
+	return Boolean(content[field]?.trim());
+}
+
+export function customerProvidedCareSymbols(content: ItemContent): boolean {
+	return content.careSymbols.length > 0;
+}
+
+export function requiredLogoImageParamKeys(
+	spec: ProductTypeSpec,
+): string[] {
+	return spec.params
+		.filter(
+			(p) =>
+				p.imageRule === "required" &&
+				LOGO_PARAM_KEYS.includes(
+					p.key as (typeof LOGO_PARAM_KEYS)[number],
+				),
+		)
+		.map((p) => p.key);
+}
+
+export function customerProvidedLogoImage(
+	content: ItemContent,
+	spec: ProductTypeSpec,
+): boolean {
+	const keys = requiredLogoImageParamKeys(spec);
+	if (keys.length === 0) return true;
+	return keys.every((key) => Boolean(findParamImage(content, key)));
+}
+
+function companyPresetGaps(params: DesignItemParams): DefinitionGap[] {
+	const p = withParamDefaults(params);
+	const gaps: DefinitionGap[] = [];
+	if (!p.material?.trim()) {
+		gaps.push({ side: "company", code: "material", label: "材质预设" });
+	}
+	if (p.finishedWidthMm < 1 || p.finishedHeightMm < 1) {
+		gaps.push({ side: "company", code: "dimensions", label: "成品尺寸" });
+	}
+	if (!p.foldMethod?.trim()) {
+		gaps.push({ side: "company", code: "fold", label: "折法" });
+	}
+	if (!p.process?.trim()) {
+		gaps.push({ side: "company", code: "process", label: "工艺" });
+	}
+	if (
+		p.materialType !== "hangtag" &&
+		!p.sewPlacement?.trim()
+	) {
+		gaps.push({ side: "company", code: "sew", label: "车缝位" });
+	}
+	return gaps;
+}
+
+function customerContentGaps(
+	params: DesignItemParams,
+	content: ItemContent,
+	spec: ProductTypeSpec,
+): DefinitionGap[] {
+	const gaps: DefinitionGap[] = [];
+	const mt = params.materialType;
+
+	if (!customerProvidedLogoImage(content, spec)) {
+		const firstKey = requiredLogoImageParamKeys(spec)[0];
+		const label =
+			spec.params.find((p) => p.key === firstKey)?.label ?? "Logo 图";
+		gaps.push({
+			side: "customer",
+			code: "logo_image",
+			label,
+		});
+	}
+
+	switch (mt) {
+		case "main_label":
+			if (!customerProvidedText(content, "brandName")) {
+				gaps.push({
+					side: "customer",
+					code: "brand_name",
+					label: "品牌名称文字",
+				});
+			}
+			break;
+		case "hangtag":
+			if (
+				!customerProvidedText(content, "brandName") &&
+				!customerProvidedText(content, "logoText")
+			) {
+				gaps.push({
+					side: "customer",
+					code: "brand_logo_text",
+					label: "品牌名或 Logo 文字",
+				});
+			}
+			break;
+		case "care_label":
+			if (!customerProvidedText(content, "composition")) {
+				gaps.push({
+					side: "customer",
+					code: "composition",
+					label: "纤维成分文案",
+				});
+			}
+			if (!customerProvidedCareSymbols(content)) {
+				gaps.push({
+					side: "customer",
+					code: "care_symbols",
+					label: "维护符号组",
+				});
+			}
+			break;
+		case "size_label":
+			if (!customerProvidedText(content, "sizeLabel")) {
+				gaps.push({
+					side: "customer",
+					code: "size_label",
+					label: "尺码值",
+				});
+			}
+			break;
+		default:
+			break;
+	}
+
+	return gaps;
+}
+
+export function listItemDefinitionGaps(
+	params: DesignItemParams,
+	content: ItemContent,
+	spec?: ProductTypeSpec,
+): DefinitionGap[] {
+	const s = spec ?? getCodeProductTypeSpec(params.materialType);
+	return [...companyPresetGaps(params), ...customerContentGaps(params, content, s)];
+}
+
+export function isItemDefinitionComplete(
+	params: DesignItemParams,
+	content: ItemContent,
+	spec?: ProductTypeSpec,
+): boolean {
+	return listItemDefinitionGaps(params, content, spec).length === 0;
+}
+
+export function missingCustomerFieldCodes(
+	params: DesignItemParams,
+	content: ItemContent,
+	spec?: ProductTypeSpec,
+): Set<string> {
+	return new Set(
+		listItemDefinitionGaps(params, content, spec)
+			.filter((g) => g.side === "customer")
+			.map((g) => g.code),
+	);
+}
+
+export function definitionSummaryLabel(
+	gaps: DefinitionGap[],
+): string {
+	const customer = gaps.filter((g) => g.side === "customer");
+	if (customer.length === 0) return "定义已完成";
+	return `待补客户项：${customer.map((g) => g.label).join("、")}`;
+}

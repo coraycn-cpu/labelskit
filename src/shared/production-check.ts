@@ -1,6 +1,7 @@
+import type { MaterialType } from "./catalog";
 import type { DesignItemParams } from "./design";
 import type { ItemContent } from "./item-content";
-import { checkRequiredParamImagesForItem } from "./param-images";
+import { listItemDefinitionGaps } from "./item-definition";
 import type { ProductTypeSpec } from "./product-types";
 import { uploadBlocksLockedProduction } from "./upload-source";
 import {
@@ -144,17 +145,20 @@ export function computeItemProductionCheck(
 		});
 	}
 
-	if (content && productSpec) {
-		for (const msg of checkRequiredParamImagesForItem(
-			params.materialType,
+	if (content) {
+		const definitionGaps = listItemDefinitionGaps(
+			params,
 			content,
 			productSpec,
-		)) {
+		);
+		for (const gap of definitionGaps) {
 			status = "risk";
+			const prefix =
+				gap.side === "customer" ? "客户待补" : "公司预设待齐";
 			issues.push({
-				code: "param_image_required",
+				code: `definition_${gap.code}`,
 				severity: "risk",
-				message: msg,
+				message: `${prefix}：${gap.label}`,
 			});
 		}
 	}
@@ -167,8 +171,12 @@ export function computeItemProductionCheck(
 		});
 	}
 
+	const definitionComplete =
+		!content ||
+		listItemDefinitionGaps(params, content, productSpec).length === 0;
+
 	const canShowLockedPrice =
-		status !== "risk" && missing.length === 0;
+		status !== "risk" && missing.length === 0 && definitionComplete;
 
 	return {
 		status,
@@ -187,6 +195,7 @@ function elevate(current: CheckSeverity, next: CheckSeverity): CheckSeverity {
 
 export function computeProjectProductionCheck(
 	items: { id: string; params: DesignItemParams; content?: ItemContent }[],
+	productSpecs?: Partial<Record<MaterialType, ProductTypeSpec>>,
 ): {
 	status: CheckSeverity;
 	itemChecks: Record<string, ItemProductionCheck>;
@@ -197,7 +206,12 @@ export function computeProjectProductionCheck(
 	let allCanLock = items.length > 0;
 
 	for (const item of items) {
-		const check = computeItemProductionCheck(item.params, item.content);
+		const spec = productSpecs?.[item.params.materialType];
+		const check = computeItemProductionCheck(
+			item.params,
+			item.content,
+			spec,
+		);
 		itemChecks[item.id] = check;
 		if (check.status === "risk") status = "risk";
 		else if (check.status === "warn" && status === "ok") status = "warn";
