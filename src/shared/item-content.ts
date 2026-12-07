@@ -26,6 +26,18 @@ export interface ItemContent {
 	uploadSource?: ItemUploadSource;
 	/** 按产品参数键存 R2 参考图 / 必传图 */
 	paramImages?: ParamImageAsset[];
+	/** 模板/公司侧展示预设（客户未填写时仅用于画布预览，不计入定义完成） */
+	companyPresetContent?: Partial<
+		Pick<
+			ItemContent,
+			| "logoText"
+			| "logoNote"
+			| "brandName"
+			| "composition"
+			| "sizeLabel"
+			| "careSymbols"
+		>
+	>;
 }
 
 export const DEFAULT_ITEM_CONTENT: ItemContent = {
@@ -59,11 +71,79 @@ export function contentFromProjectBrand(
 	};
 }
 
+/** 客户内容合并：禁止通过 PATCH 改写模板入库时的公司展示快照。 */
 export function mergeItemContent(
 	current: ItemContent,
 	patch: Partial<ItemContent>,
 ): ItemContent {
-	return { ...current, ...patch };
+	const { companyPresetContent: _dropped, ...customerPatch } = patch;
+	return {
+		...current,
+		...customerPatch,
+		companyPresetContent: current.companyPresetContent,
+	};
+}
+
+export function blankCustomerContentFields(): Pick<
+	ItemContent,
+	| "logoText"
+	| "logoNote"
+	| "brandName"
+	| "composition"
+	| "sizeLabel"
+	| "careSymbols"
+> {
+	return {
+		logoText: "",
+		logoNote: "",
+		brandName: "",
+		composition: "",
+		sizeLabel: "",
+		careSymbols: [],
+	};
+}
+
+/** 模板进入项目时写入的公司展示预设（非客户交付值） */
+export function buildCompanyPresetContent(
+	materialType: MaterialType,
+	brandMark: string,
+): NonNullable<ItemContent["companyPresetContent"]> {
+	const mark = brandMark.trim() || "样式参考";
+	const base = {
+		logoText: mark,
+		brandName: mark,
+	};
+	switch (materialType) {
+		case "size_label":
+			return { ...base, sizeLabel: mark.length <= 4 ? mark : "M" };
+		case "care_label":
+			return {
+				...base,
+				composition: "面料：棉 80% · 聚酯纤维 20%（模板示例）",
+				careSymbols: ["wash_30", "no_bleach", "tumble_low"],
+			};
+		case "hangtag":
+			return { ...base, logoNote: "模板示例文案" };
+		default:
+			return base;
+	}
+}
+
+/** 模板进入：客户字段留空，公司展示写入 companyPresetContent */
+export function templateItemContent(
+	materialType: MaterialType,
+	brandMark: string,
+	languages: string[],
+): ItemContent {
+	const blank = blankCustomerContentFields();
+	const langs = languages.length ? languages : ["English"];
+	const base = defaultContentForMaterial(materialType, "", langs);
+	return {
+		...base,
+		...blank,
+		languages: langs,
+		companyPresetContent: buildCompanyPresetContent(materialType, brandMark),
+	};
 }
 
 /** 按物料类型生成默认内容，避免主唛/码标/吊牌错用洗水标字段。 */

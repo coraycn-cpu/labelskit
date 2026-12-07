@@ -30,10 +30,12 @@ import { buildProjectQuotePayload } from "../../shared/quote";
 import { buildDesignExportPackage, buildWorkOrderBundle } from "../../shared/work-order";
 import {
 	contentFromProjectBrand,
-	defaultContentForMaterial,
+	templateItemContent,
 	mergeItemContent,
 	type ItemContent,
 } from "../../shared/item-content";
+import type { MaterialType } from "../../shared/catalog";
+import type { ProductTypeSpec } from "../../shared/product-types";
 import { applyItemParamPatch } from "../../shared/item-params";
 import {
 	applyRecognitionToContent,
@@ -68,6 +70,18 @@ async function putDesignFile(
 }
 
 export const projectRoutes = new Hono<{ Bindings: Env }>();
+
+async function productSpecsForItems(
+	db: ReturnType<typeof createDb>,
+	materialTypes: MaterialType[],
+): Promise<Partial<Record<MaterialType, ProductTypeSpec>>> {
+	const out: Partial<Record<MaterialType, ProductTypeSpec>> = {};
+	for (const mt of materialTypes) {
+		if (out[mt]) continue;
+		out[mt] = await getResolvedProductTypeSpec(db, mt);
+	}
+	return out;
+}
 
 function mergeProjectContext(
 	base: DesignProjectContext,
@@ -364,7 +378,7 @@ projectRoutes.post("/from-detail", async (c) => {
 		updatedAt: new Date(now),
 	});
 
-	const initialContent = defaultContentForMaterial(
+	const initialContent = templateItemContent(
 		style.materialType,
 		context.brandName,
 		context.targetLanguages,
@@ -463,7 +477,7 @@ projectRoutes.post("/from-suite", async (c) => {
 			...body.itemParams,
 			quantity: sharedQuantity,
 		});
-		const content = defaultContentForMaterial(
+		const content = templateItemContent(
 			style.materialType,
 			context.brandName,
 			context.targetLanguages,
@@ -567,7 +581,7 @@ projectRoutes.post("/:projectId/items", async (c) => {
 	const sortOrder =
 		bundle.items.reduce((max, i) => Math.max(max, i.sortOrder), -1) + 1;
 
-	const itemContent = defaultContentForMaterial(
+	const itemContent = templateItemContent(
 		body.materialType,
 		bundle.project.context.brandName,
 		bundle.project.context.targetLanguages,
@@ -822,6 +836,7 @@ projectRoutes.patch("/:projectId/items/:itemId/content", async (c) => {
 		return c.json({ error: "item_not_found" }, 404);
 	}
 
+	// 仅 design_items.content_json；不回写产品类型/模板定义
 	const next = mergeItemContent(item.content, body.content);
 	const now = Date.now();
 
@@ -860,6 +875,7 @@ projectRoutes.patch("/:projectId/items/:itemId", async (c) => {
 		return c.json({ error: "invalid_params" }, 500);
 	}
 
+	// 仅 design_items.params_json；模板 parameter_presets 不被修改
 	const next = applyItemParamPatch(current, body.params);
 	const now = Date.now();
 
@@ -883,9 +899,14 @@ projectRoutes.get("/:projectId/quote", async (c) => {
 		return c.json({ error: "project_not_found" }, 404);
 	}
 	const locked = bundle.project.status === "pending_confirm";
+	const productSpecs = await productSpecsForItems(
+		db,
+		bundle.items.map((i) => i.materialType),
+	);
 	return c.json(
 		buildProjectQuotePayload(bundle.items, {
 			projectConfirmed: locked,
+			productSpecs,
 		}),
 	);
 });
@@ -897,8 +918,13 @@ projectRoutes.get("/:projectId/work-orders", async (c) => {
 	if (!bundle) {
 		return c.json({ error: "project_not_found" }, 404);
 	}
+	const productSpecs = await productSpecsForItems(
+		db,
+		bundle.items.map((i) => i.materialType),
+	);
 	const payload = buildProjectQuotePayload(bundle.items, {
 		projectConfirmed: bundle.project.status === "pending_confirm",
+		productSpecs,
 	});
 	return c.json(
 		buildWorkOrderBundle(
@@ -917,8 +943,13 @@ projectRoutes.get("/:projectId/export", async (c) => {
 	if (!bundle) {
 		return c.json({ error: "project_not_found" }, 404);
 	}
+	const productSpecs = await productSpecsForItems(
+		db,
+		bundle.items.map((i) => i.materialType),
+	);
 	const payload = buildProjectQuotePayload(bundle.items, {
 		projectConfirmed: bundle.project.status === "pending_confirm",
+		productSpecs,
 	});
 	const pack = buildDesignExportPackage(
 		bundle.project,
@@ -944,8 +975,13 @@ projectRoutes.post("/:projectId/submit", async (c) => {
 		return c.json({ error: "project_not_found" }, 404);
 	}
 
+	const productSpecs = await productSpecsForItems(
+		db,
+		bundle.items.map((i) => i.materialType),
+	);
 	const payload = buildProjectQuotePayload(bundle.items, {
 		projectConfirmed: Boolean(body.confirmQuote),
+		productSpecs,
 	});
 
 	if (body.confirmQuote) {
@@ -987,6 +1023,7 @@ projectRoutes.post("/:projectId/submit", async (c) => {
 
 	const finalQuote = buildProjectQuotePayload(updated.items, {
 		projectConfirmed: nextStatus === "pending_confirm",
+		productSpecs,
 	});
 	const workOrders = buildWorkOrderBundle(
 		updated.project,

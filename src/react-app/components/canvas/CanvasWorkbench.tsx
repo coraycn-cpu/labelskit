@@ -39,6 +39,7 @@ import type {
 	AiUndoSnapshot,
 } from "../../../shared/ai-assist";
 import type { ItemContent } from "../../../shared/item-content";
+import { definitionSummaryLabel, listItemDefinitionGaps } from "../../../shared/item-definition";
 import { mergeItemContent } from "../../../shared/item-content";
 import { requestAiAssist } from "../../lib/ai-api";
 import {
@@ -156,9 +157,10 @@ export function CanvasWorkbench({
 	const projectQuoteLabel = useMemo(() => {
 		const payload = buildProjectQuotePayload(bundle.items, {
 			projectConfirmed: bundle.project.status === "pending_confirm",
+			productSpecs: productTypeSpecs,
 		});
 		return quoteSummaryForHeader(payload.quote);
-	}, [bundle]);
+	}, [bundle, productTypeSpecs]);
 
 	const flushItemSave = useCallback(async () => {
 		const itemId = pendingSaveItemIdRef.current;
@@ -519,6 +521,7 @@ export function CanvasWorkbench({
 					<ItemList
 						items={bundle.items}
 						selectedId={ui.selectedItemId}
+						productTypeSpecs={productTypeSpecs}
 						onSelect={(id) => {
 							patchUi({
 								selectedItemId: id,
@@ -578,9 +581,17 @@ export function CanvasWorkbench({
 						onItemParamsChange={updateItemParams}
 						onItemContentChange={updateItemContent}
 					/>
+					{selectedItem ? (
+						<DefinitionStatusBar
+							item={selectedItem}
+							productSpec={
+								productTypeSpecs[selectedItem.materialType]
+							}
+						/>
+					) : null}
 					<p className="border-t border-line bg-linen/50 px-3 py-1.5 text-[length:var(--text-mark)] text-brown">
 						拖边线改尺寸 · 顶栏材质/折法/车缝/底色 · 标签内直接改字与洗水符号 ·
-						「生产参数」仅必须表单
+						虚线框为待补客户必填 · 「生产参数」仅必须表单
 					</p>
 				</div>
 
@@ -650,6 +661,7 @@ export function CanvasWorkbench({
 			<ProjectQuotePanel
 				projectId={projectId}
 				bundle={bundle}
+				productSpecs={productTypeSpecs}
 				onSubmitted={(partial) =>
 					setBundle((prev) => ({ ...prev, project: partial.project }))
 				}
@@ -751,32 +763,67 @@ function SideRail({
 	);
 }
 
+function DefinitionStatusBar({
+	item,
+	productSpec,
+}: {
+	item: DesignItemRecord;
+	productSpec: ProductTypeSpec;
+}) {
+	const gaps = listItemDefinitionGaps(item.params, item.content, productSpec);
+	const customerGaps = gaps.filter((g) => g.side === "customer");
+	if (customerGaps.length === 0) {
+		return (
+			<p className="border-t border-line bg-moss/10 px-3 py-1.5 text-[length:var(--text-mark)] text-moss">
+				本物料客户必填已齐，可提交人工确认（仍受数量与生产参数门禁）
+			</p>
+		);
+	}
+	return (
+		<p className="border-t border-line bg-brick/5 px-3 py-1.5 text-[length:var(--text-mark)] text-brick">
+			{definitionSummaryLabel(gaps)}
+		</p>
+	);
+}
+
 function ItemList({
 	items,
 	selectedId,
 	onSelect,
+	productTypeSpecs,
 }: {
 	items: DesignItemRecord[];
 	selectedId: string | null;
 	onSelect: (id: string) => void;
+	productTypeSpecs: Record<MaterialType, ProductTypeSpec>;
 }) {
 	return (
 		<ul className="space-y-1">
-			{items.map((item) => (
-				<li key={item.id}>
-					<button
-						type="button"
-						onClick={() => onSelect(item.id)}
-						className={`w-full rounded-[var(--radius-sm)] border px-2 py-1.5 text-left text-[length:var(--text-mark)] ${
-							item.id === selectedId
-								? "border-brick bg-linen"
-								: "border-line hover:border-brown"
-						}`}
-					>
-						{MATERIAL_LABELS[item.materialType]} · {item.name}
-					</button>
-				</li>
-			))}
+			{items.map((item) => {
+				const customerPending = listItemDefinitionGaps(
+					item.params,
+					item.content,
+					productTypeSpecs[item.materialType],
+				).some((g) => g.side === "customer");
+				return (
+					<li key={item.id}>
+						<button
+							type="button"
+							onClick={() => onSelect(item.id)}
+							className={`w-full rounded-[var(--radius-sm)] border px-2 py-1.5 text-left text-[length:var(--text-mark)] ${
+								item.id === selectedId
+									? "border-brick bg-linen"
+									: "border-line hover:border-brown"
+							}`}
+						>
+							{MATERIAL_LABELS[item.materialType]} · {item.name}
+							{customerPending ? (
+								<span className="ml-1 text-brick">· 待补</span>
+							) : null}
+						</button>
+					</li>
+				);
+			})}
 		</ul>
 	);
 }

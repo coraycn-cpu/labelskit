@@ -1,5 +1,8 @@
 import type { MaterialType } from "./catalog";
 import type { DesignItemParams, DesignItemRecord } from "./design";
+import { listItemDefinitionGaps } from "./item-definition";
+import type { ProductTypeSpec } from "./product-types";
+import { getCodeProductTypeSpec } from "./product-types";
 import {
 	computeProjectProductionCheck,
 	type CheckSeverity,
@@ -159,11 +162,19 @@ export function computeItemQuoteLine(
 	};
 }
 
+function resolveSpec(
+	materialType: MaterialType,
+	specs?: Partial<Record<MaterialType, ProductTypeSpec>>,
+): ProductTypeSpec {
+	return specs?.[materialType] ?? getCodeProductTypeSpec(materialType);
+}
+
 export function computeProjectQuote(
 	items: DesignItemRecord[],
 	opts?: {
 		projectConfirmed?: boolean;
 		rush?: boolean;
+		productSpecs?: Partial<Record<MaterialType, ProductTypeSpec>>;
 	},
 ): ProjectQuote {
 	const itemLines = items.map(computeItemQuoteLine);
@@ -192,6 +203,15 @@ export function computeProjectQuote(
 
 	const { allCanLock } = computeProjectProductionCheck(
 		items.map((i) => ({ id: i.id, params: i.params, content: i.content })),
+		opts?.productSpecs,
+	);
+
+	const definitionBlocked = items.some((item) =>
+		listItemDefinitionGaps(
+			item.params,
+			item.content,
+			resolveSpec(item.materialType, opts?.productSpecs),
+		).some((g) => g.side === "customer"),
 	);
 
 	let status: QuoteStatus = "auto";
@@ -199,6 +219,10 @@ export function computeProjectQuote(
 	if (items.length === 0) {
 		status = "reference";
 		lockBlockedReason = "项目尚无物料";
+	} else if (definitionBlocked) {
+		status = "partial_pending";
+		lockBlockedReason =
+			"客户必填内容未齐（Logo、文字、符号等），请先在画板补全后再提交";
 	} else if (!allCanLock) {
 		status = "partial_pending";
 		lockBlockedReason =
@@ -249,7 +273,10 @@ export interface ProjectQuoteResponse {
 
 export function buildProjectQuotePayload(
 	items: DesignItemRecord[],
-	opts?: { projectConfirmed?: boolean },
+	opts?: {
+		projectConfirmed?: boolean;
+		productSpecs?: Partial<Record<MaterialType, ProductTypeSpec>>;
+	},
 ): ProjectQuoteResponse {
 	const { status, itemChecks } = computeProjectProductionCheck(
 		items.map((i) => ({
@@ -257,6 +284,7 @@ export function buildProjectQuotePayload(
 			params: i.params,
 			content: i.content,
 		})),
+		opts?.productSpecs,
 	);
 	return {
 		quote: computeProjectQuote(items, opts),
@@ -264,6 +292,8 @@ export function buildProjectQuotePayload(
 		projectCheckStatus: status,
 	};
 }
+
+export { resolveSpec as resolveProductTypeSpecForQuote };
 
 export function quoteSummaryForHeader(quote: ProjectQuote): string {
 	return `${quote.statusLabel} · 项目总价 ${formatUsd(quote.projectTotalCents)}`;

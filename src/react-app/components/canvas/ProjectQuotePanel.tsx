@@ -18,15 +18,20 @@ const MATERIAL_LABEL: Record<string, string> = {
 	hangtag: "吊牌",
 };
 
+import type { MaterialType } from "../../../shared/catalog";
+import type { ProductTypeSpec } from "../../../shared/product-types";
+
 interface ProjectQuotePanelProps {
 	projectId: string;
 	bundle: ProjectBundleResponse;
+	productSpecs?: Partial<Record<MaterialType, ProductTypeSpec>>;
 	onSubmitted: (bundle: ProjectBundleResponse) => void;
 }
 
 export function ProjectQuotePanel({
 	projectId,
 	bundle,
+	productSpecs,
 	onSubmitted,
 }: ProjectQuotePanelProps) {
 	const [open, setOpen] = useState(false);
@@ -38,8 +43,9 @@ export function ProjectQuotePanel({
 		() =>
 			buildProjectQuotePayload(bundle.items, {
 				projectConfirmed: bundle.project.status === "pending_confirm",
+				productSpecs,
 			}),
-		[bundle],
+		[bundle, productSpecs],
 	);
 	const { quote } = payload;
 

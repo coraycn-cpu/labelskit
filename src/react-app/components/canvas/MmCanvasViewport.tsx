@@ -10,6 +10,11 @@ import { CARE_SYMBOL_LABELS } from "../../../shared/item-content";
 import { recalcExpandedDimensions, withParamDefaults } from "../../../shared/item-params";
 import { defaultSchemaFor } from "../../../shared/parameter-schemas";
 import { CANVAS_BASE_COLOR_SWATCHES } from "../../../shared/canvas-color-swatches";
+import {
+	effectiveCareSymbols,
+	effectiveContentText,
+	missingCustomerFieldCodes,
+} from "../../../shared/item-definition";
 import { resolveCanvasPreviewImages } from "../../../shared/param-images";
 import type { ProductTypeSpec } from "../../../shared/product-types";
 import { getProductTypeSpec } from "../../../shared/product-types";
@@ -740,6 +745,7 @@ function CanvasLabelItem({
 			) : null}
 			<LabelContentPreview
 				item={item}
+				productSpec={productSpec}
 				widthMm={w}
 				heightMm={h}
 				editable={guidesEditable}
@@ -752,14 +758,22 @@ function CanvasLabelItem({
 
 const CARE_OPTIONS = Object.keys(CARE_SYMBOL_LABELS);
 
+function missingRing(missing: boolean): string {
+	return missing
+		? "rounded-sm outline outline-1 outline-dashed outline-brick/80 bg-brick/5"
+		: "";
+}
+
 function LabelContentPreview({
 	item,
+	productSpec,
 	widthMm,
 	editable,
 	logoImageUrl,
 	onContentChange,
 }: {
 	item: DesignItemRecord;
+	productSpec: ProductTypeSpec;
 	widthMm: number;
 	heightMm: number;
 	editable: boolean;
@@ -768,25 +782,50 @@ function LabelContentPreview({
 }) {
 	const c = item.content;
 	const mt = item.materialType;
-	const care = c.careSymbols
+	const missing = missingCustomerFieldCodes(
+		item.params,
+		c,
+		productSpec,
+	);
+	const displayLogoText = effectiveContentText(c, "logoText");
+	const displayBrand = effectiveContentText(c, "brandName");
+	const displayComposition = effectiveContentText(c, "composition");
+	const displaySize = effectiveContentText(c, "sizeLabel");
+	const displayNote = effectiveContentText(c, "logoNote");
+	const careSymbols = effectiveCareSymbols(c);
+	const care = careSymbols
 		.map((s) => CARE_SYMBOL_LABELS[s] ?? s)
 		.join(" ");
 	const fontSize = widthMm < 30 ? 7 : widthMm < 40 ? 8 : 9;
+	const presetHint = (usingPreset: boolean) =>
+		usingPreset ? "text-brown/60" : "";
 
 	function inlineField(
-		value: string,
+		displayValue: string,
+		storedValue: string,
 		onSave: (v: string) => void,
 		className: string,
 		multiline = false,
+		isMissing = false,
+		usingPreset = false,
+		placeholder?: string,
 	) {
+		const value = editable ? storedValue : displayValue;
 		if (!editable) {
-			return <span className={className}>{value}</span>;
+			return (
+				<span
+					className={`${className} ${presetHint(usingPreset)} ${missingRing(isMissing)}`}
+				>
+					{displayValue || placeholder}
+				</span>
+			);
 		}
 		const Tag = multiline ? "textarea" : "input";
 		return (
 			<Tag
-				className={`${className} w-full border-0 bg-transparent p-0 text-center text-inherit outline-none focus:ring-1 focus:ring-brick/50`}
+				className={`${className} ${missingRing(isMissing)} w-full border-0 bg-transparent p-0 text-center text-inherit outline-none focus:ring-1 focus:ring-brick/50 ${presetHint(usingPreset && !storedValue.trim())}`}
 				value={value}
+				placeholder={placeholder ?? displayValue}
 				rows={multiline ? 2 : undefined}
 				onClick={(e) => e.stopPropagation()}
 				onPointerDown={(e) => e.stopPropagation()}
@@ -807,41 +846,71 @@ function LabelContentPreview({
 					className="mx-auto max-h-[45%] max-w-[90%] object-contain"
 					draggable={false}
 				/>
+			) : missing.has("logo_image") ? (
+				<span
+					className={`mx-auto block max-w-[90%] py-1 text-[8px] text-brick ${missingRing(true)}`}
+				>
+					须上传 Logo
+				</span>
 			) : null}
-			{inlineField(c.logoText, (v) => onContentChange({ logoText: v }), "truncate font-display tracking-wide")}
+			{inlineField(
+				displayLogoText,
+				c.logoText,
+				(v) => onContentChange({ logoText: v }),
+				"truncate font-display tracking-wide",
+				false,
+				false,
+				!c.logoText.trim(),
+				"Logo 文字",
+			)}
 			{mt !== "size_label"
-				? inlineField(c.brandName, (v) => onContentChange({ brandName: v }), "truncate text-brown")
+				? inlineField(
+						displayBrand,
+						c.brandName,
+						(v) => onContentChange({ brandName: v }),
+						"truncate text-brown",
+						false,
+						missing.has("brand_name") || missing.has("brand_logo_text"),
+						!c.brandName.trim(),
+						"品牌名",
+					)
 				: null}
 			{mt === "care_label"
 				? inlineField(
+						displayComposition,
 						c.composition,
 						(v) => onContentChange({ composition: v }),
 						"line-clamp-3 break-all text-brown",
 						true,
+						missing.has("composition"),
+						!c.composition.trim(),
+						"成分文案",
 					)
 				: null}
-			{(mt === "care_label" || mt === "size_label") && c.sizeLabel
+			{mt === "care_label" || mt === "size_label"
 				? inlineField(
+						displaySize,
 						c.sizeLabel,
 						(v) => onContentChange({ sizeLabel: v }),
 						mt === "size_label"
 							? "truncate font-display text-lg text-ink"
 							: "truncate text-brown",
-					)
-				: null}
-			{mt === "size_label" && !c.sizeLabel
-				? inlineField(
-						"M",
-						(v) => onContentChange({ sizeLabel: v }),
-						"truncate font-display text-lg text-ink",
+						false,
+						missing.has("size_label"),
+						!c.sizeLabel.trim(),
+						mt === "size_label" ? "尺码" : undefined,
 					)
 				: null}
 			{mt === "care_label" && !editable && care ? (
-				<span className="truncate text-brown">{care}</span>
+				<span
+					className={`truncate text-brown ${missingRing(missing.has("care_symbols"))}`}
+				>
+					{care}
+				</span>
 			) : null}
 			{mt === "care_label" && editable ? (
 				<div
-					className="flex flex-wrap justify-center gap-0.5"
+					className={`flex flex-wrap justify-center gap-0.5 ${missingRing(missing.has("care_symbols"))}`}
 					onClick={(e) => e.stopPropagation()}
 				>
 					{CARE_OPTIONS.map((key) => {
@@ -866,10 +935,13 @@ function LabelContentPreview({
 			) : null}
 			{mt === "hangtag"
 				? inlineField(
+						displayNote,
 						c.logoNote,
 						(v) => onContentChange({ logoNote: v }),
 						"line-clamp-2 text-brown",
 						true,
+						false,
+						!c.logoNote.trim(),
 					)
 				: null}
 		</span>
