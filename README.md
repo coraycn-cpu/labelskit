@@ -16,14 +16,14 @@
 | 缓存/会话 | KV |
 | 可观测性 | Workers Logs + Traces |
 
-视觉基线为 PDR **Visual C**（纺织工作室编辑型），色值见 `src/react-app/styles/tokens.css`。
+产品需求以 [`docs/pdr.md`](docs/pdr.md)（**PDR v1.1**，2026-12-07）为准。视觉基线为 PDR **Visual C**（纺织工作室编辑型），色值见 `src/react-app/styles/tokens.css`。
 
 ## Phase 1 范围
 
 - 首页：分类、风格/服装筛选、样式卡、套装卡、参考价、MOQ
 - CTA「用此样式定制」进入 `/products/:slug` 详情路由壳
 - 数据来自 `GET /api/catalog`（seed mock），不写死在组件内
-- MVP 物料：洗水标、主唛、码标；吊牌为占位
+- MVP 物料：主唛、码标、洗水唛、基本款吊牌（见 PDR v1.1）
 
 不做：完整详情/画板/报价/AI/支付；不远程部署 Cloudflare（需时再叫用户）。
 
