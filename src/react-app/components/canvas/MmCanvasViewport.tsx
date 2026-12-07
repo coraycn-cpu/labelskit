@@ -48,6 +48,7 @@ interface ViewportProps {
 	viewMode: CanvasViewMode;
 	selectedItemId: string | null;
 	showGrid: boolean;
+	showDimensions: boolean;
 	zoom: number;
 	panX: number;
 	panY: number;
@@ -88,6 +89,7 @@ export function MmCanvasViewport({
 	viewMode,
 	selectedItemId,
 	showGrid,
+	showDimensions,
 	zoom,
 	panX,
 	panY,
@@ -125,7 +127,9 @@ export function MmCanvasViewport({
 	const onPointerDown = (e: React.PointerEvent) => {
 		if (e.button !== 0 && e.button !== 1) return;
 		const target = e.target as HTMLElement;
+		// 材质浮层 / 文字样式条 / 标注等 chrome 不启动平移，也不抢物料命中
 		if (target.closest("[data-canvas-item]")) return;
+		if (target.closest("[data-canvas-chrome]")) return;
 		if (target.closest("[data-guide-handle]")) return;
 		if (target.closest("[data-resize-handle]")) return;
 		e.currentTarget.setPointerCapture(e.pointerId);
@@ -229,6 +233,10 @@ export function MmCanvasViewport({
 						const showGuides = viewMode === "item" || selected;
 						const guidesEditable =
 							editableGuides && selected && showGuides;
+						const dimmed =
+							viewMode === "item" &&
+							!selected &&
+							items.length > 1;
 						return (
 							<div
 								key={item.id}
@@ -236,6 +244,8 @@ export function MmCanvasViewport({
 								style={{
 									left: mmToPx(pos.xMm),
 									top: mmToPx(pos.yMm),
+									// 选中置顶，避免材质浮层/叠影抢走其它物料点选
+									zIndex: selected ? 40 : dimmed ? 10 : 20,
 								}}
 							>
 								{guidesEditable ? (
@@ -258,12 +268,8 @@ export function MmCanvasViewport({
 									selected={selected}
 									showGuides={showGuides}
 									guidesEditable={guidesEditable}
-									movable={viewMode === "suite" || selected}
-									dimmed={
-										viewMode === "item" &&
-										!selected &&
-										items.length > 1
-									}
+									showDimensions={showDimensions}
+									dimmed={dimmed}
 									onSelect={() => onSelectItem(item.id)}
 									onMove={(next) =>
 										onItemPositionChange(item.id, next)
@@ -437,7 +443,8 @@ function CanvasItemToolbar({
 
 	return (
 		<div
-			className="absolute bottom-full left-0 z-20 mb-1 flex max-w-[min(280px,90vw)] flex-col gap-1 rounded-[var(--radius-sm)] border border-line bg-paper p-2 text-[10px] text-brown shadow-sm"
+			data-canvas-chrome="item-toolbar"
+			className="pointer-events-none absolute bottom-full left-0 z-20 mb-1 flex max-w-[min(280px,90vw)] flex-col gap-1 rounded-[var(--radius-sm)] border border-line bg-paper p-2 text-[10px] text-brown shadow-sm [&_button]:pointer-events-auto [&_input]:pointer-events-auto [&_label]:pointer-events-auto [&_select]:pointer-events-auto"
 			onClick={(e) => e.stopPropagation()}
 			onPointerDown={(e) => e.stopPropagation()}
 		>
@@ -601,7 +608,7 @@ function CanvasLabelItem({
 	selected,
 	showGuides,
 	guidesEditable,
-	movable,
+	showDimensions,
 	dimmed,
 	onSelect,
 	onMove,
@@ -615,7 +622,7 @@ function CanvasLabelItem({
 	selected: boolean;
 	showGuides: boolean;
 	guidesEditable: boolean;
-	movable: boolean;
+	showDimensions: boolean;
 	dimmed: boolean;
 	onSelect: () => void;
 	onMove: (next: CanvasItemPosition) => void;
@@ -773,15 +780,16 @@ function CanvasLabelItem({
 	};
 
 	const startMoveDrag = (e: React.PointerEvent) => {
-		if (!movable) {
-			onSelect();
-			return;
-		}
 		const target = e.target as HTMLElement;
 		if (target.closest("[data-resize-handle]")) return;
 		if (target.closest("[data-guide-handle]")) return;
-		if (target.closest("input, textarea, select, button")) return;
+		if (target.closest("[data-canvas-chrome]")) return;
 		if (target.closest("[data-text-style-toolbar]")) return;
+		// 文案/符号就地编辑区不启动拖移，其余命中区可点选并拖移
+		if (target.closest("input, textarea, select, button")) {
+			onSelect();
+			return;
+		}
 		e.stopPropagation();
 		e.preventDefault();
 		onSelect();
@@ -831,12 +839,15 @@ function CanvasLabelItem({
 		});
 	}
 
+	const dimLabel = `${Number(w.toFixed(1))}×${Number(h.toFixed(1))} mm`;
+
 	return (
 		<div className="relative">
 			{guidesEditable && selectedTextField && activeTextStyle ? (
 				<div
+					data-canvas-chrome="text-style"
 					data-text-style-toolbar
-					className="absolute top-full left-0 z-40 mt-1 min-w-[min(260px,90vw)] rounded-[var(--radius-sm)] border border-line bg-paper p-2 shadow-sm"
+					className="pointer-events-none absolute top-full left-0 z-40 mt-1 min-w-[min(260px,90vw)] rounded-[var(--radius-sm)] border border-line bg-paper p-2 shadow-sm [&_button]:pointer-events-auto [&_input]:pointer-events-auto [&_label]:pointer-events-auto [&_select]:pointer-events-auto"
 					onClick={(e) => e.stopPropagation()}
 					onPointerDown={(e) => e.stopPropagation()}
 				>
@@ -855,6 +866,7 @@ function CanvasLabelItem({
 			role="button"
 			tabIndex={0}
 			data-canvas-item
+			aria-label={`${item.name} ${dimLabel}`}
 			onClick={(e) => {
 				e.stopPropagation();
 				onSelect();
@@ -867,7 +879,7 @@ function CanvasLabelItem({
 				}
 			}}
 			onPointerDown={startMoveDrag}
-			className={`relative block border-2 p-0 text-left ${selected ? "border-brick ring-2 ring-brick/30" : "border-ink/80 hover:border-brick"} ${dimmed ? "pointer-events-none opacity-25" : ""} ${visual.surfaceFinish === "哑膜" ? "shadow-inner" : ""} ${darkLabel ? "text-paper" : "text-ink"} ${movable ? "cursor-move" : "cursor-pointer"}`}
+			className={`relative block cursor-move border-2 p-0 text-left ${selected ? "border-brick ring-2 ring-brick/30" : "border-ink/80 hover:border-brick"} ${dimmed ? "opacity-40" : ""} ${visual.surfaceFinish === "哑膜" ? "shadow-inner" : ""} ${darkLabel ? "text-paper" : "text-ink"}`}
 			style={{
 				width: mmToPx(w),
 				height: mmToPx(h),
@@ -877,6 +889,15 @@ function CanvasLabelItem({
 				color: darkLabel ? "#f5f2eb" : undefined,
 			}}
 		>
+			{showDimensions ? (
+				<span
+					data-canvas-chrome="dimension"
+					className="pointer-events-none absolute top-0 left-full z-30 ml-1.5 whitespace-nowrap rounded-sm border border-line bg-paper/95 px-1.5 py-0.5 text-[10px] tabular-nums text-brown shadow-sm"
+					aria-hidden
+				>
+					{dimLabel}
+				</span>
+			) : null}
 			{item.materialType === "hangtag" && showGuides ? (
 				<span
 					className="absolute top-0 h-2 w-2 -translate-x-1/2 rounded-full border border-ink/40 bg-linen"

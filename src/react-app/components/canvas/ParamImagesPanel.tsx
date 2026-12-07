@@ -14,6 +14,8 @@ interface ParamImagesPanelProps {
 	content: ItemContent;
 	params: ProductParamSpec[];
 	onUpdated: () => void;
+	/** 仅展示必须上传项（右侧属性栏默认），可选参考图不占空间 */
+	requiredOnly?: boolean;
 }
 
 const RULE_ORDER: ParamImageRule[] = ["required", "optional", "none"];
@@ -24,22 +26,30 @@ export function ParamImagesPanel({
 	content,
 	params,
 	onUpdated,
+	requiredOnly = false,
 }: ParamImagesPanelProps) {
 	const imageParams = params
-		.filter((p) => p.imageRule !== "none")
+		.filter((p) =>
+			requiredOnly ? p.imageRule === "required" : p.imageRule !== "none",
+		)
 		.sort(
 			(a, b) =>
 				RULE_ORDER.indexOf(a.imageRule) - RULE_ORDER.indexOf(b.imageRule),
 		);
 
-	if (imageParams.length === 0) return null;
+	if (imageParams.length === 0) {
+		return requiredOnly ? (
+			<p className="text-brown/80">本物料无必传图片。</p>
+		) : null;
+	}
 
 	return (
-		<fieldset className="space-y-3 border border-line p-3">
-			<legend className="px-1 text-brown">参数图片</legend>
-			<p className="text-[length:var(--text-meta)] text-brown">
-				材质/底色可传参考图填充画布纹理与色块；Logo/主视觉等必传项无图无法接近成品。
-			</p>
+		<div className="space-y-2">
+			{!requiredOnly ? (
+				<p className="text-[length:var(--text-meta)] text-brown">
+					材质/底色可传参考图；Logo 等必传项无图无法接近成品。
+				</p>
+			) : null}
 			{imageParams.map((p) => (
 				<ParamImageRow
 					key={p.key}
@@ -50,7 +60,7 @@ export function ParamImagesPanel({
 					onUpdated={onUpdated}
 				/>
 			))}
-		</fieldset>
+		</div>
 	);
 }
 

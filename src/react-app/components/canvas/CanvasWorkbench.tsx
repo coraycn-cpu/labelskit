@@ -619,6 +619,16 @@ export function CanvasWorkbench({
 					>
 						网格 {ui.showGrid ? "开" : "关"}
 					</button>
+					<button
+						type="button"
+						onClick={() =>
+							patchUi({ showDimensions: !ui.showDimensions })
+						}
+						className="rounded-[var(--radius-sm)] border border-line px-2 py-1 text-[length:var(--text-mark)] text-brown"
+						title="在物料旁显示宽×高(mm)"
+					>
+						尺寸 {ui.showDimensions ? "开" : "关"}
+					</button>
 					{saveNotice ||
 					savingItemId ||
 					savingContentItemId ? (
@@ -688,6 +698,7 @@ export function CanvasWorkbench({
 						viewMode={ui.viewMode}
 						selectedItemId={ui.selectedItemId}
 						showGrid={ui.showGrid}
+						showDimensions={ui.showDimensions}
 						zoom={ui.viewport.zoom}
 						panX={ui.viewport.panX}
 						panY={ui.viewport.panY}
@@ -715,8 +726,8 @@ export function CanvasWorkbench({
 						/>
 					) : null}
 					<p className="border-t border-line bg-linen/50 px-3 py-1.5 text-[length:var(--text-mark)] text-brown">
-						拖动物料错开位置 · 角点改宽高、边中点单轴拉伸 · 顶栏材质/折法/车缝/底色 ·
-						标签内改字与洗水符号 · 虚线框为待补客户必填
+						画布点选拖移 · 角点改宽高 · 顶栏材质/折法/车缝/底色 · 点文字改样式 ·
+						右侧仅长文案/语言与必传图 · 尺寸标注可开关
 					</p>
 				</div>
 
