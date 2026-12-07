@@ -71,11 +71,17 @@ export function contentFromProjectBrand(
 	};
 }
 
+/** 客户内容合并：禁止通过 PATCH 改写模板入库时的公司展示快照。 */
 export function mergeItemContent(
 	current: ItemContent,
 	patch: Partial<ItemContent>,
 ): ItemContent {
-	return { ...current, ...patch };
+	const { companyPresetContent: _dropped, ...customerPatch } = patch;
+	return {
+		...current,
+		...customerPatch,
+		companyPresetContent: current.companyPresetContent,
+	};
 }
 
 export function blankCustomerContentFields(): Pick<

@@ -836,6 +836,7 @@ projectRoutes.patch("/:projectId/items/:itemId/content", async (c) => {
 		return c.json({ error: "item_not_found" }, 404);
 	}
 
+	// 仅 design_items.content_json；不回写产品类型/模板定义
 	const next = mergeItemContent(item.content, body.content);
 	const now = Date.now();
 
@@ -874,6 +875,7 @@ projectRoutes.patch("/:projectId/items/:itemId", async (c) => {
 		return c.json({ error: "invalid_params" }, 500);
 	}
 
+	// 仅 design_items.params_json；模板 parameter_presets 不被修改
 	const next = applyItemParamPatch(current, body.params);
 	const now = Date.now();
 
