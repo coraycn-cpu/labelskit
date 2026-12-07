@@ -545,8 +545,8 @@ export function CanvasWorkbench({
 						onItemParamsChange={updateItemParams}
 					/>
 					<p className="border-t border-line bg-linen/50 px-3 py-1.5 text-[length:var(--text-mark)] text-brown">
-						黄虚线：安全区 · 可拖动灰折线 / 砖红车缝边（单物料编辑）·
-						与右侧参数双向同步
+						拖边线改尺寸 · 顶栏选材质/折法/车缝 · 黄虚线安全区 · 灰折线 / 砖红车缝边 ·
+						「生产参数」仅含必须表单
 					</p>
 				</div>
 

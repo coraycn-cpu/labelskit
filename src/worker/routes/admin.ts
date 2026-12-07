@@ -7,6 +7,7 @@ import type {
 	GarmentType,
 } from "../../shared/catalog";
 import type { DesignItemParams } from "../../shared/design";
+import { buildProductTypesApiPayload } from "../../shared/product-types";
 import type {
 	ParameterPresetRecord,
 	PublishCheckResult,
@@ -509,27 +510,20 @@ adminRoutes.get("/schemas", async (c) => {
 	return c.json({ schemas });
 });
 
-adminRoutes.put("/schemas/:materialType", async (c) => {
-	const db = createDb(c.env.DB);
-	const materialType = c.req.param("materialType") as MaterialType;
-	const body = await c.req.json<{ label?: string; fields: unknown[] }>();
-	const existing = await db
-		.select()
-		.from(schema.parameterSchemas)
-		.where(eq(schema.parameterSchemas.materialType, materialType))
-		.get();
-	if (!existing) return c.json({ error: "schema_not_found" }, 404);
-	await db
-		.update(schema.parameterSchemas)
-		.set({
-			label: body.label ?? existing.label,
-			fieldsJson: JSON.stringify(body.fields),
-			updatedAt: new Date(),
-		})
-		.where(eq(schema.parameterSchemas.materialType, materialType));
-	const schemaRecord = await getParameterSchema(db, materialType);
-	return c.json({ schema: schemaRecord });
-});
+adminRoutes.put("/schemas/:materialType", (c) =>
+	c.json(
+		{
+			error: "schema_read_only",
+			message:
+				"产品类型与参数在代码中定义（src/shared/product-types.ts），后台不可修改",
+		},
+		403,
+	),
+);
+
+adminRoutes.get("/product-types", (c) =>
+	c.json(buildProductTypesApiPayload()),
+);
 
 adminRoutes.get("/suites", async (c) => {
 	const db = createDb(c.env.DB);

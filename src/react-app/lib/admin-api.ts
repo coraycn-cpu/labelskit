@@ -164,6 +164,12 @@ export function listAdminSchemas(): Promise<{
 	return json("/api/admin/schemas");
 }
 
+export function listAdminProductTypes(): Promise<
+	import("../../shared/product-types").ProductTypesApiPayload
+> {
+	return json("/api/admin/product-types");
+}
+
 export function listAdminSuites(): Promise<{ suites: StyleSuiteRecord[] }> {
 	return json("/api/admin/suites");
 }

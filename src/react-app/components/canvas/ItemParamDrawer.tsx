@@ -15,7 +15,7 @@ import {
 	computeQuoteForItem,
 	type ItemQuoteSnapshot,
 } from "../../../shared/quote";
-import { defaultSchemaFor } from "../../../shared/parameter-schemas";
+import { formOnlySchemaFor, defaultSchemaFor } from "../../../shared/parameter-schemas";
 
 interface ItemParamDrawerProps {
 	item: DesignItemRecord;
@@ -25,12 +25,12 @@ interface ItemParamDrawerProps {
 
 export function ItemParamDrawer({ item, onChange, saving }: ItemParamDrawerProps) {
 	const p = withParamDefaults(item.params);
-	const schema = defaultSchemaFor(item.materialType);
+	const formSchema = formOnlySchemaFor(item.materialType);
+	const canvasSchema = defaultSchemaFor(item.materialType);
 	const foldOptions =
-		schema.fields.find((f) => f.key === "foldMethod")?.options ?? [];
-	const sewOptions =
-		schema.fields.find((f) => f.key === "sewPlacement")?.options ?? [];
+		canvasSchema.fields.find((f) => f.key === "foldMethod")?.options ?? [];
 	const confirmed = withParamConfirmations(item.params).paramConfirmations;
+	const expanded = useMemo(() => recalcExpandedDimensions(p), [p]);
 	const check = useMemo(() => computeCheckPlaceholder(item.params), [item.params]);
 	const quote = useMemo(
 		() =>
@@ -61,6 +61,59 @@ export function ItemParamDrawer({ item, onChange, saving }: ItemParamDrawerProps
 		onChange({ [key]: value } as Partial<DesignItemParams>);
 	}
 
+	function renderFormField(field: (typeof formSchema.fields)[number]) {
+		const key = field.key as keyof DesignItemParams;
+		if (field.type === "select" && field.options?.length) {
+			return (
+				<label key={field.key} className="block">
+					<span className="text-brown">{field.label}</span>
+					<select
+						className="mt-0.5 w-full border border-line bg-paper px-2 py-1 text-ink"
+						value={String(p[key] ?? "")}
+						disabled={key === "process"}
+						onChange={(e) => onChange({ [key]: e.target.value } as Partial<DesignItemParams>)}
+					>
+						{field.options.map((opt) => (
+							<option key={opt.value} value={opt.value}>
+								{opt.label}
+							</option>
+						))}
+					</select>
+				</label>
+			);
+		}
+		if (field.type === "number") {
+			const min = field.min ?? 0;
+			return (
+				<label key={field.key} className="block">
+					<span className="text-brown">{field.label}</span>
+					<input
+						type="number"
+						min={min}
+						max={field.max}
+						step={key === "quantity" ? 10 : 1}
+						className="mt-0.5 w-full border border-line bg-paper px-2 py-1 text-ink"
+						value={Number(p[key] ?? min)}
+						onChange={(e) => setNumeric(key, e.target.value, min)}
+					/>
+				</label>
+			);
+		}
+		return (
+			<label key={field.key} className="block">
+				<span className="text-brown">{field.label}</span>
+				<input
+					className="mt-0.5 w-full border border-line bg-paper px-2 py-1 text-ink"
+					value={String(p[key] ?? "")}
+					readOnly={key === "process"}
+					onChange={(e) =>
+						onChange({ [key]: e.target.value } as Partial<DesignItemParams>)
+					}
+				/>
+			</label>
+		);
+	}
+
 	return (
 		<div className="flex max-h-[calc(100vh-12rem)] flex-col gap-3 overflow-y-auto pr-1 text-[length:var(--text-mark)]">
 			<div>
@@ -69,185 +122,52 @@ export function ItemParamDrawer({ item, onChange, saving }: ItemParamDrawerProps
 			</div>
 
 			<fieldset className="space-y-2 border-0 p-0">
-				<legend className="text-brown">商品参数</legend>
-				<label className="block">
-					<span className="text-brown">材质</span>
-					<input
-						className="mt-0.5 w-full border border-line bg-paper px-2 py-1 text-ink"
-						value={p.material}
-						onChange={(e) => onChange({ material: e.target.value })}
-					/>
-				</label>
-				<div className="grid grid-cols-2 gap-2">
-					<label className="block">
-						<span className="text-brown">宽 (mm)</span>
-						<input
-							type="number"
-							min={8}
-							className="mt-0.5 w-full border border-line bg-paper px-2 py-1 text-ink"
-							value={p.finishedWidthMm}
-							onChange={(e) =>
-								setNumeric("finishedWidthMm", e.target.value, 8)
-							}
-						/>
-					</label>
-					<label className="block">
-						<span className="text-brown">高 (mm)</span>
-						<input
-							type="number"
-							min={8}
-							className="mt-0.5 w-full border border-line bg-paper px-2 py-1 text-ink"
-							value={p.finishedHeightMm}
-							onChange={(e) =>
-								setNumeric("finishedHeightMm", e.target.value, 8)
-							}
-						/>
-					</label>
-				</div>
+				<legend className="text-brown">画布同步（在画板改）</legend>
 				<p className="text-brown/80">
-					展开：
-					{recalcExpandedDimensions(p).expandedWidthMm}×
-					{recalcExpandedDimensions(p).expandedHeightMm} mm
+					材质、尺寸、折法、车缝位、安全区、文字与符号等请在画板调整；此处只读回显。
 				</p>
-				<p className="text-brown/80">
-					折线位置：{(p.foldLineRatio * 100).toFixed(0)}% · 车缝边偏移{" "}
-					{p.sewGuideOffsetMm.toFixed(1)} mm
-				</p>
-				<label className="block">
-					<span className="text-brown">折法</span>
-					<select
-						className="mt-0.5 w-full border border-line bg-paper px-2 py-1 text-ink"
-						value={p.foldMethod}
-						onChange={(e) => {
-							const foldMethod = e.target.value;
-							const expanded = recalcExpandedDimensions({
-								...p,
-								foldMethod,
-							});
-							onChange({
-								foldMethod,
-								expandedWidthMm: expanded.expandedWidthMm,
-								expandedHeightMm: expanded.expandedHeightMm,
-							});
-						}}
-					>
-						{foldOptions.map((opt) => (
-							<option key={opt.value} value={opt.value}>
-								{opt.label}
-							</option>
-						))}
-					</select>
-				</label>
-				<label className="block">
-					<span className="text-brown">工艺</span>
-					<input
-						className="mt-0.5 w-full border border-line bg-paper px-2 py-1 text-ink"
-						value={p.process}
-						onChange={(e) => onChange({ process: e.target.value })}
-					/>
-				</label>
-				<label className="block">
-					<span className="text-brown">车缝位</span>
-					{sewOptions.length > 0 ? (
-						<select
-							className="mt-0.5 w-full border border-line bg-paper px-2 py-1 text-ink"
-							value={p.sewPlacement}
-							onChange={(e) =>
-								onChange({ sewPlacement: e.target.value })
-							}
-						>
-							{sewOptions.map((opt) => (
-								<option key={opt.value} value={opt.value}>
-									{opt.label}
-								</option>
-							))}
-						</select>
-					) : (
-						<input
-							className="mt-0.5 w-full border border-line bg-paper px-2 py-1 text-ink"
-							value={p.sewPlacement}
-							onChange={(e) =>
-								onChange({ sewPlacement: e.target.value })
-							}
-						/>
-					)}
-				</label>
-				<label className="block">
-					<span className="text-brown">车缝边 / 缝份</span>
-					<div className="mt-0.5 grid grid-cols-2 gap-2">
-						<input
-							className="w-full border border-line bg-paper px-2 py-1 text-ink"
-							value={p.sewEdge}
-							onChange={(e) => onChange({ sewEdge: e.target.value })}
-						/>
-						<input
-							type="number"
-							min={0}
-							step={0.5}
-							className="w-full border border-line bg-paper px-2 py-1 text-ink"
-							value={p.seamAllowanceMm}
-							onChange={(e) =>
-								setNumeric("seamAllowanceMm", e.target.value, 0)
-							}
-						/>
+				<dl className="grid grid-cols-2 gap-x-2 gap-y-1 rounded-[var(--radius-sm)] border border-line bg-linen/50 px-2 py-2 text-ink">
+					<div>
+						<dt className="text-brown">材质</dt>
+						<dd>{p.material}</dd>
 					</div>
-				</label>
-				<label className="block">
-					<span className="text-brown">数量 (pcs)</span>
-					<input
-						type="number"
-						min={p.moq}
-						step={10}
-						className="mt-0.5 w-full border border-line bg-paper px-2 py-1 text-ink"
-						value={p.quantity}
-						onChange={(e) =>
-							setNumeric("quantity", e.target.value, p.moq)
-						}
-					/>
-				</label>
-				<div className="grid grid-cols-2 gap-2">
-					<label className="block">
-						<span className="text-brown">交期起 (天)</span>
-						<input
-							type="number"
-							min={1}
-							className="mt-0.5 w-full border border-line bg-paper px-2 py-1 text-ink"
-							value={p.leadTimeDaysMin}
-							onChange={(e) =>
-								setNumeric("leadTimeDaysMin", e.target.value, 1)
-							}
-						/>
-					</label>
-					<label className="block">
-						<span className="text-brown">交期止 (天)</span>
-						<input
-							type="number"
-							min={p.leadTimeDaysMin}
-							className="mt-0.5 w-full border border-line bg-paper px-2 py-1 text-ink"
-							value={p.leadTimeDaysMax}
-							onChange={(e) =>
-								setNumeric(
-									"leadTimeDaysMax",
-									e.target.value,
-									p.leadTimeDaysMin,
-								)
-							}
-						/>
-					</label>
-				</div>
-				<label className="block">
-					<span className="text-brown">安全区 (mm)</span>
-					<input
-						type="number"
-						min={1}
-						step={0.5}
-						className="mt-0.5 w-full border border-line bg-paper px-2 py-1 text-ink"
-						value={p.safetyInsetMm}
-						onChange={(e) =>
-							setNumeric("safetyInsetMm", e.target.value, 1)
-						}
-					/>
-				</label>
+					<div>
+						<dt className="text-brown">折法</dt>
+						<dd>
+							{foldOptions.find((o) => o.value === p.foldMethod)?.label ??
+								p.foldMethod}
+						</dd>
+					</div>
+					<div>
+						<dt className="text-brown">成品尺寸</dt>
+						<dd>
+							{p.finishedWidthMm}×{p.finishedHeightMm} mm
+						</dd>
+					</div>
+					<div>
+						<dt className="text-brown">展开</dt>
+						<dd>
+							{expanded.expandedWidthMm}×{expanded.expandedHeightMm} mm
+						</dd>
+					</div>
+					<div className="col-span-2">
+						<dt className="text-brown">车缝位</dt>
+						<dd>{p.sewPlacement}</dd>
+					</div>
+					<div>
+						<dt className="text-brown">缝份</dt>
+						<dd>{p.seamAllowanceMm} mm</dd>
+					</div>
+					<div>
+						<dt className="text-brown">安全区</dt>
+						<dd>{p.safetyInsetMm} mm</dd>
+					</div>
+				</dl>
+			</fieldset>
+
+			<fieldset className="space-y-2 border-0 p-0">
+				<legend className="text-brown">必须表单</legend>
+				{formSchema.fields.map((field) => renderFormField(field))}
 			</fieldset>
 
 			<fieldset className="space-y-2 border-0 p-0">

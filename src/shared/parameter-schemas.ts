@@ -1,5 +1,6 @@
 import type { MaterialType } from "./catalog";
 import type { ParamFieldDef, ParameterSchemaRecord } from "./template-admin";
+import { getProductTypeSpec } from "./product-types";
 
 const FOLD_OPTIONS = [
 	{ value: "平标", label: "平标" },
@@ -15,6 +16,7 @@ const COMMON_FIELDS: ParamFieldDef[] = [
 		label: "材质",
 		type: "text",
 		required: true,
+		editSurface: "canvas",
 	},
 	{
 		key: "finishedWidthMm",
@@ -23,6 +25,7 @@ const COMMON_FIELDS: ParamFieldDef[] = [
 		min: 8,
 		max: 120,
 		required: true,
+		editSurface: "canvas",
 	},
 	{
 		key: "finishedHeightMm",
@@ -31,6 +34,7 @@ const COMMON_FIELDS: ParamFieldDef[] = [
 		min: 8,
 		max: 150,
 		required: true,
+		editSurface: "canvas",
 	},
 	{
 		key: "foldMethod",
@@ -38,18 +42,21 @@ const COMMON_FIELDS: ParamFieldDef[] = [
 		type: "select",
 		options: FOLD_OPTIONS,
 		required: true,
+		editSurface: "canvas",
 	},
 	{
 		key: "process",
 		label: "工艺",
 		type: "text",
 		required: true,
+		editSurface: "form",
 	},
 	{
 		key: "sewPlacement",
 		label: "车缝位",
 		type: "text",
 		required: true,
+		editSurface: "canvas",
 	},
 	{
 		key: "quantity",
@@ -58,6 +65,37 @@ const COMMON_FIELDS: ParamFieldDef[] = [
 		min: 1,
 		max: 1_000_000,
 		required: true,
+		editSurface: "form",
+	},
+];
+
+const FORM_EXTRA_FIELDS: ParamFieldDef[] = [
+	{
+		key: "leadTimeDaysMin",
+		label: "交期起 (天)",
+		type: "number",
+		min: 1,
+		max: 90,
+		required: true,
+		editSurface: "form",
+	},
+	{
+		key: "leadTimeDaysMax",
+		label: "交期止 (天)",
+		type: "number",
+		min: 1,
+		max: 120,
+		required: true,
+		editSurface: "form",
+	},
+	{
+		key: "moq",
+		label: "MOQ",
+		type: "number",
+		min: 1,
+		max: 1_000_000,
+		required: true,
+		editSurface: "form",
 	},
 ];
 
@@ -116,7 +154,7 @@ export const DEFAULT_PARAMETER_SCHEMAS: Record<
 	hangtag: {
 		id: "schema-hangtag",
 		materialType: "hangtag",
-		label: "吊牌（占位）",
+		label: "基本款吊牌",
 		fields: withSewPlacement(
 			COMMON_FIELDS.map((f) =>
 				f.key === "foldMethod"
@@ -133,4 +171,64 @@ export const DEFAULT_PARAMETER_SCHEMAS: Record<
 
 export function defaultSchemaFor(materialType: MaterialType) {
 	return DEFAULT_PARAMETER_SCHEMAS[materialType];
+}
+
+/** 工单/详情：全部结构化字段（含画布同步项，供选项与校验） */
+export function fullSchemaFor(materialType: MaterialType) {
+	const base = DEFAULT_PARAMETER_SCHEMAS[materialType];
+	const bounds = getProductTypeSpec(materialType).dimensionBounds;
+	const fields = base.fields.map((f) => {
+		if (f.key === "finishedWidthMm") {
+			return {
+				...f,
+				min: bounds.finishedWidthMm.min,
+				max: bounds.finishedWidthMm.max,
+			};
+		}
+		if (f.key === "finishedHeightMm") {
+			return {
+				...f,
+				min: bounds.finishedHeightMm.min,
+				max: bounds.finishedHeightMm.max,
+			};
+		}
+		return f;
+	});
+	return {
+		...base,
+		label: getProductTypeSpec(materialType).label,
+		fields: [...fields, ...FORM_EXTRA_FIELDS],
+	};
+}
+
+/** 画板右侧：仅「必须表单」项 */
+export function formOnlySchemaFor(materialType: MaterialType) {
+	const full = fullSchemaFor(materialType);
+	return {
+		...full,
+		fields: full.fields.filter((f) => f.editSurface === "form"),
+	};
+}
+
+export function schemaRecordFromCode(
+	materialType: MaterialType,
+): Omit<ParameterSchemaRecord, "updatedAt"> & { updatedAt: string } {
+	const full = fullSchemaFor(materialType);
+	return {
+		id: full.id,
+		materialType: full.materialType,
+		label: full.label,
+		fields: full.fields,
+		updatedAt: "code-defined",
+	};
+}
+
+export function allSchemasFromCode(): ParameterSchemaRecord[] {
+	const types: MaterialType[] = [
+		"main_label",
+		"size_label",
+		"care_label",
+		"hangtag",
+	];
+	return types.map((t) => schemaRecordFromCode(t));
 }

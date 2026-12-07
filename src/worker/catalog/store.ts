@@ -20,6 +20,10 @@ import type {
 import type { Db } from "../db";
 import { schema } from "../db";
 import { DEFAULT_PARAMETER_SCHEMAS } from "./parameter-schemas";
+import {
+	allSchemasFromCode,
+	schemaRecordFromCode,
+} from "../../shared/parameter-schemas";
 import { styleSeed, suiteSeed } from "./seed";
 
 function newId(prefix: string): string {
@@ -399,33 +403,14 @@ export async function getParameterSchema(
 	materialType: MaterialType,
 ): Promise<ParameterSchemaRecord | null> {
 	await ensureParameterSchemas(db);
-	const row = await db
-		.select()
-		.from(schema.parameterSchemas)
-		.where(eq(schema.parameterSchemas.materialType, materialType))
-		.get();
-	if (!row) return null;
-	return {
-		id: row.id,
-		materialType: row.materialType as MaterialType,
-		label: row.label,
-		fields: parseJson(row.fieldsJson, []),
-		updatedAt: msToIso(row.updatedAt),
-	};
+	return schemaRecordFromCode(materialType);
 }
 
 export async function listAllParameterSchemas(
 	db: Db,
 ): Promise<ParameterSchemaRecord[]> {
 	await ensureParameterSchemas(db);
-	const rows = await db.select().from(schema.parameterSchemas);
-	return rows.map((row) => ({
-		id: row.id,
-		materialType: row.materialType as MaterialType,
-		label: row.label,
-		fields: parseJson(row.fieldsJson, []),
-		updatedAt: msToIso(row.updatedAt),
-	}));
+	return allSchemasFromCode();
 }
 
 export async function listPresetsForTemplate(
