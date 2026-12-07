@@ -26,12 +26,15 @@ export function ProductTypePresetImages({
 	draft,
 	onDraftImagesChange,
 }: Props) {
-	const specLike = {
+	const specLike: Pick<
+		ProductTypeSpec,
+		"params" | "materialPresets" | "presetParamImages"
+	> = {
 		params: draft.params,
 		materialPresets: draft.materialPresets,
 		presetParamImages: draft.presetParamImages,
 	};
-	const slots = listPresetImageSlots(specLike as import("../../../shared/product-types").ProductTypeSpec);
+	const slots = listPresetImageSlots(specLike as ProductTypeSpec);
 
 	if (slots.length === 0) {
 		return (
@@ -60,7 +63,7 @@ export function ProductTypePresetImages({
 								paramKey={slot.paramKey}
 								value={value}
 								asset={findPresetParamImage(
-									specLike as import("../../../shared/product-types").ProductTypeSpec,
+									specLike as ProductTypeSpec,
 									slot.paramKey,
 									value,
 								)}
@@ -84,7 +87,7 @@ function PresetImageRow({
 	materialType: MaterialType;
 	paramKey: string;
 	value: string;
-	asset: import("../../../shared/product-types").PresetParamImage | undefined;
+	asset: PresetParamImage | undefined;
 	onUpdated: (presetParamImages: ProductTypeEditableBody["presetParamImages"]) => void;
 }) {
 	const inputRef = useRef<HTMLInputElement>(null);
