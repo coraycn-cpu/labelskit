@@ -21,6 +21,8 @@ import type {
 } from "../../../shared/design";
 import {
 	CANVAS_PX_PER_MM,
+	CANVAS_RULER_PX,
+	type CanvasItemPosition,
 	type CanvasUiState,
 	type CanvasViewMode,
 } from "../../../shared/canvas-ui";
@@ -33,9 +35,9 @@ import {
 	buildProjectQuotePayload,
 	quoteSummaryForHeader,
 } from "../../../shared/quote";
-import { CANVAS_RULER_PX } from "../../../shared/canvas-ui";
 import { defaultSchemaFor } from "../../../shared/parameter-schemas";
 import {
+	ensureItemPositions,
 	loadCanvasUi,
 	saveCanvasUi,
 } from "../../lib/canvas-ui-storage";
@@ -135,16 +137,40 @@ export function CanvasWorkbench({
 		};
 	}, []);
 
+	const uiProjectRef = useRef(projectId);
 	useEffect(() => {
 		const stored = loadCanvasUi(projectId);
 		const firstId = bundle.items[0]?.id ?? null;
-		setUi({
-			...stored,
-			selectedItemId:
-				stored.selectedItemId &&
-				bundle.items.some((i) => i.id === stored.selectedItemId)
-					? stored.selectedItemId
-					: firstId,
+		const itemIds = bundle.items.map((i) => i.id);
+		const projectChanged = uiProjectRef.current !== projectId;
+		uiProjectRef.current = projectId;
+		setUi((prev) => {
+			if (projectChanged) {
+				return {
+					...stored,
+					selectedItemId:
+						stored.selectedItemId &&
+						bundle.items.some((i) => i.id === stored.selectedItemId)
+							? stored.selectedItemId
+							: firstId,
+					itemPositions: ensureItemPositions(
+						itemIds,
+						stored.itemPositions ?? {},
+					),
+				};
+			}
+			return {
+				...prev,
+				selectedItemId:
+					prev.selectedItemId &&
+					bundle.items.some((i) => i.id === prev.selectedItemId)
+						? prev.selectedItemId
+						: firstId,
+				itemPositions: ensureItemPositions(
+					itemIds,
+					prev.itemPositions ?? {},
+				),
+			};
 		});
 	}, [projectId, bundle.items]);
 
@@ -155,6 +181,19 @@ export function CanvasWorkbench({
 	const patchUi = useCallback((partial: Partial<CanvasUiState>) => {
 		setUi((prev) => ({ ...prev, ...partial }));
 	}, []);
+
+	const setItemPosition = useCallback(
+		(itemId: string, pos: CanvasItemPosition) => {
+			setUi((prev) => ({
+				...prev,
+				itemPositions: {
+					...prev.itemPositions,
+					[itemId]: pos,
+				},
+			}));
+		},
+		[],
+	);
 
 	const selectedItem = useMemo(
 		() => bundle.items.find((i) => i.id === ui.selectedItemId) ?? bundle.items[0],
@@ -492,10 +531,16 @@ export function CanvasWorkbench({
 			const newId =
 				updated.items[updated.items.length - 1]?.id ??
 				ui.selectedItemId;
+			const itemIds = updated.items.map((i) => i.id);
+			const itemPositions = ensureItemPositions(
+				itemIds,
+				ui.itemPositions ?? {},
+			);
 			patchUi({
-				viewMode: "item",
+				viewMode: updated.items.length > 1 ? "suite" : "item",
 				selectedItemId: newId,
 				leftPanelOpen: true,
+				itemPositions,
 			});
 			setRightTab("content");
 		} catch (err: unknown) {
@@ -647,6 +692,7 @@ export function CanvasWorkbench({
 						panX={ui.viewport.panX}
 						panY={ui.viewport.panY}
 						editableGuides={ui.viewMode === "item"}
+						itemPositions={ui.itemPositions ?? {}}
 						resolveProductTypeSpec={(mt) => productTypeSpecs[mt]}
 						onViewportChange={(next) =>
 							patchUi({
@@ -656,6 +702,7 @@ export function CanvasWorkbench({
 						onSelectItem={(id) =>
 							patchUi({ selectedItemId: id, viewMode: "item" })
 						}
+						onItemPositionChange={setItemPosition}
 						onItemParamsChange={updateItemParams}
 						onItemContentChange={updateItemContent}
 					/>
@@ -668,8 +715,8 @@ export function CanvasWorkbench({
 						/>
 					) : null}
 					<p className="border-t border-line bg-linen/50 px-3 py-1.5 text-[length:var(--text-mark)] text-brown">
-						拖边线改尺寸 · 顶栏材质/折法/车缝/底色 · 标签内直接改字与洗水符号 ·
-						虚线框为待补客户必填 · 「生产参数」仅必须表单
+						拖动物料错开位置 · 角点改宽高、边中点单轴拉伸 · 顶栏材质/折法/车缝/底色 ·
+						标签内改字与洗水符号 · 虚线框为待补客户必填
 					</p>
 				</div>
 
