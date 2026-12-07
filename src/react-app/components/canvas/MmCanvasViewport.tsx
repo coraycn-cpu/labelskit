@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useRef, useState, type CSSProperties } from "react";
 import type { DesignItemParams, DesignItemRecord } from "../../../shared/design";
 import {
 	CANVAS_PX_PER_MM,
@@ -9,6 +9,7 @@ import type { ItemContent } from "../../../shared/item-content";
 import { CARE_SYMBOL_LABELS } from "../../../shared/item-content";
 import { recalcExpandedDimensions, withParamDefaults } from "../../../shared/item-params";
 import { defaultSchemaFor } from "../../../shared/parameter-schemas";
+import { resolveCanvasPreviewImages } from "../../../shared/param-images";
 import type { ProductTypeSpec } from "../../../shared/product-types";
 import { getProductTypeSpec } from "../../../shared/product-types";
 import { suiteLayoutOffsetMm } from "../../lib/canvas-ui-storage";
@@ -552,9 +553,29 @@ function CanvasLabelItem({
 	const visual = item.content.canvasVisual ?? {};
 	const hangtagRadius = visual.cornerRadiusMm ?? 0;
 	const holeEdge = visual.holeEdgeMm ?? 4;
+	const previewImages = resolveCanvasPreviewImages(item.content, productSpec);
 	const labelBg =
 		visual.baseColor ??
 		(item.materialType === "care_label" ? "#fafafa" : "#f5f2eb");
+	const labelBgStyle: CSSProperties = {
+		backgroundColor: labelBg,
+	};
+	if (previewImages.materialTextureUrl) {
+		labelBgStyle.backgroundImage = `url(${previewImages.materialTextureUrl})`;
+		labelBgStyle.backgroundSize = "cover";
+		labelBgStyle.backgroundPosition = "center";
+	}
+	if (previewImages.colorSwatchUrl) {
+		labelBgStyle.boxShadow = `inset 0 0 0 9999px color-mix(in srgb, ${labelBg} 55%, transparent)`;
+		labelBgStyle.backgroundImage = [
+			previewImages.materialTextureUrl
+				? `url(${previewImages.materialTextureUrl})`
+				: null,
+			`linear-gradient(color-mix(in srgb, transparent 40%, transparent), color-mix(in srgb, transparent 40%, transparent)), url(${previewImages.colorSwatchUrl})`,
+		]
+			.filter(Boolean)
+			.join(", ");
+	}
 
 	const startGuideDrag = (
 		e: React.PointerEvent,
@@ -654,7 +675,7 @@ function CanvasLabelItem({
 				top: mmToPx(offsetToolbar ? 0 : yMm),
 				width: mmToPx(w),
 				height: mmToPx(h),
-				backgroundColor: labelBg,
+				...labelBgStyle,
 				borderRadius:
 					item.materialType === "hangtag" ? mmToPx(hangtagRadius) : 0,
 			}}
@@ -725,6 +746,7 @@ function CanvasLabelItem({
 				widthMm={w}
 				heightMm={h}
 				editable={guidesEditable}
+				logoImageUrl={previewImages.logoUrl}
 				onContentChange={onContentChange}
 			/>
 		</button>
@@ -737,12 +759,14 @@ function LabelContentPreview({
 	item,
 	widthMm,
 	editable,
+	logoImageUrl,
 	onContentChange,
 }: {
 	item: DesignItemRecord;
 	widthMm: number;
 	heightMm: number;
 	editable: boolean;
+	logoImageUrl?: string;
 	onContentChange: (patch: Partial<ItemContent>) => void;
 }) {
 	const c = item.content;
@@ -779,6 +803,14 @@ function LabelContentPreview({
 			className={`flex h-full w-full flex-col justify-center gap-0.5 overflow-hidden px-0.5 py-0.5 text-center leading-tight text-ink ${editable ? "" : "pointer-events-none"}`}
 			style={{ fontSize }}
 		>
+			{logoImageUrl ? (
+				<img
+					src={logoImageUrl}
+					alt=""
+					className="mx-auto max-h-[45%] max-w-[90%] object-contain"
+					draggable={false}
+				/>
+			) : null}
 			{inlineField(c.logoText, (v) => onContentChange({ logoText: v }), "truncate font-display tracking-wide")}
 			{mt !== "size_label"
 				? inlineField(c.brandName, (v) => onContentChange({ brandName: v }), "truncate text-brown")

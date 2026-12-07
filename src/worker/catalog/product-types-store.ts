@@ -10,6 +10,7 @@ import {
 	getCodeProductTypeSpec,
 	isAllowedProductTypeId,
 	listCodeProductTypeSpecs,
+	mergeParamsWithCodeDefaults,
 	productTypeSpecFromEditable,
 } from "../../shared/product-types";
 import { createDb, schema } from "../db";
@@ -102,11 +103,16 @@ async function readProductTypeSpecFromDb(
 		.where(eq(schema.productTypeDefinitions.materialType, materialType))
 		.get();
 	if (!row) return getCodeProductTypeSpec(materialType);
+	const code = getCodeProductTypeSpec(materialType);
 	const body = parseJson<ProductTypeEditableBody>(
 		row.definitionJson,
-		editableBodyFromSpec(getCodeProductTypeSpec(materialType)),
+		editableBodyFromSpec(code),
 	);
-	return productTypeSpecFromEditable(materialType, body);
+	const merged = {
+		...body,
+		params: mergeParamsWithCodeDefaults(body.params, code.params),
+	};
+	return productTypeSpecFromEditable(materialType, merged);
 }
 
 export async function getResolvedProductTypeSpec(
@@ -159,7 +165,9 @@ export async function updateProductTypeDefinition(
 	const normalized: ProductTypeEditableBody = {
 		label: body.label?.trim() || code.label,
 		summary: body.summary?.trim() || code.summary,
-		params: Array.isArray(body.params) ? body.params : code.params,
+		params: Array.isArray(body.params)
+			? mergeParamsWithCodeDefaults(body.params, code.params)
+			: code.params,
 		dimensionBounds: body.dimensionBounds ?? code.dimensionBounds,
 		materialPresets: Array.isArray(body.materialPresets)
 			? body.materialPresets.filter(Boolean)

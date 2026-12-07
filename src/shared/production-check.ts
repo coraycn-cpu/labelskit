@@ -1,5 +1,7 @@
 import type { DesignItemParams } from "./design";
 import type { ItemContent } from "./item-content";
+import { checkRequiredParamImagesForItem } from "./param-images";
+import type { ProductTypeSpec } from "./product-types";
 import { uploadBlocksLockedProduction } from "./upload-source";
 import {
 	CONFIRMATION_LABELS,
@@ -78,6 +80,7 @@ export function checkSeamPlacement(
 export function computeItemProductionCheck(
 	params: DesignItemParams,
 	content?: ItemContent,
+	productSpec?: ProductTypeSpec,
 ): ItemProductionCheck {
 	const p = withParamDefaults(params);
 	const issues: ProductionCheckIssue[] = [];
@@ -139,6 +142,21 @@ export function computeItemProductionCheck(
 			severity: "risk",
 			message: uploadBlock,
 		});
+	}
+
+	if (content && productSpec) {
+		for (const msg of checkRequiredParamImagesForItem(
+			params.materialType,
+			content,
+			productSpec,
+		)) {
+			status = "risk";
+			issues.push({
+				code: "param_image_required",
+				severity: "risk",
+				message: msg,
+			});
+		}
 	}
 
 	if (issues.length === 0) {

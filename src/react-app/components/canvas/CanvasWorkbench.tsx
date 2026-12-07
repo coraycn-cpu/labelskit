@@ -616,6 +616,9 @@ export function CanvasWorkbench({
 								<ItemContentDrawer
 									materialType={selectedItem.materialType}
 									content={selectedItem.content}
+									productSpec={
+										productTypeSpecs[selectedItem.materialType]
+									}
 									saving={
 										savingContentItemId === selectedItem.id
 									}

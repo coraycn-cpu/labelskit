@@ -2,12 +2,15 @@ import type { MaterialType } from "../../../shared/catalog";
 import type { ItemContent } from "../../../shared/item-content";
 import { CARE_SYMBOL_LABELS } from "../../../shared/item-content";
 import { UploadSourcePanel } from "../UploadSourcePanel";
+import { ParamImagesPanel } from "./ParamImagesPanel";
+import type { ProductTypeSpec } from "../../../shared/product-types";
 
 const CARE_OPTIONS = Object.keys(CARE_SYMBOL_LABELS);
 
 interface ItemContentDrawerProps {
 	materialType: MaterialType;
 	content: ItemContent;
+	productSpec?: ProductTypeSpec;
 	onChange: (patch: Partial<ItemContent>) => void;
 	saving?: boolean;
 	projectId?: string;
@@ -18,6 +21,7 @@ interface ItemContentDrawerProps {
 export function ItemContentDrawer({
 	materialType,
 	content,
+	productSpec,
 	onChange,
 	saving,
 	projectId,
@@ -125,6 +129,16 @@ export function ItemContentDrawer({
 				<p className="rounded-[var(--radius-sm)] border border-ochre/40 bg-ai/30 px-2 py-1.5 text-brown">
 					吊牌为 MVP 占位：可填品牌与 Logo 文案；完整吊牌工艺在后续版本开放。
 				</p>
+			) : null}
+
+			{projectId && itemId && onUploadFlowComplete && productSpec ? (
+				<ParamImagesPanel
+					projectId={projectId}
+					itemId={itemId}
+					content={content}
+					params={productSpec.params}
+					onUpdated={onUploadFlowComplete}
+				/>
 			) : null}
 
 			{projectId && itemId && onUploadFlowComplete ? (

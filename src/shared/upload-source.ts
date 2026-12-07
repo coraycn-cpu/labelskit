@@ -63,6 +63,7 @@ export function createUploadSource(input: {
 	mimeType: string;
 	kind: UploadFileKind;
 	materialType: MaterialType;
+	assetKey?: string;
 }): ItemUploadSource {
 	const recognition = mockRecognizeUpload(input);
 	return {
@@ -70,7 +71,7 @@ export function createUploadSource(input: {
 		mimeType: input.mimeType,
 		kind: input.kind,
 		uploadedAt: new Date().toISOString(),
-		assetKey: `mock-upload/${crypto.randomUUID()}`,
+		assetKey: input.assetKey ?? `mock-upload/${crypto.randomUUID()}`,
 		recognition,
 		userConfirmedRecognition: false,
 		userConfirmedForDesign: false,

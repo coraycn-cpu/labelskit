@@ -46,7 +46,26 @@ import {
 	getSuiteByIdOrSlug,
 	getSuiteMemberStyles,
 } from "../catalog/store";
+import { getResolvedProductTypeSpec } from "../catalog/product-types-store";
+import { upsertParamImage } from "../../shared/param-images";
 import { createDb, schema } from "../db";
+
+function sanitizeUploadFileName(name: string): string {
+	return name.replace(/[^\w.\-()+\u4e00-\u9fff]/g, "_").slice(0, 120);
+}
+
+async function putDesignFile(
+	env: Env,
+	key: string,
+	body: ReadableStream | ArrayBuffer | ArrayBufferView | string | Blob | null,
+	contentType: string,
+): Promise<boolean> {
+	if (!env.FILES || body === null) return false;
+	await env.FILES.put(key, body, {
+		httpMetadata: { contentType },
+	});
+	return true;
+}
 
 export const projectRoutes = new Hono<{ Bindings: Env }>();
 
@@ -654,11 +673,22 @@ projectRoutes.post("/:projectId/items/:itemId/upload", async (c) => {
 	const item = bundle.items.find((i) => i.id === itemId);
 	if (!item) return c.json({ error: "item_not_found" }, 404);
 
+	let assetKey: string | undefined;
+	if (c.env.FILES && body.fileBase64 && body.mimeType) {
+		const safeName = sanitizeUploadFileName(body.fileName || "upload.bin");
+		assetKey = `projects/${projectId}/items/${itemId}/uploads/${crypto.randomUUID()}-${safeName}`;
+		const binary = Uint8Array.from(atob(body.fileBase64), (ch) =>
+			ch.charCodeAt(0),
+		);
+		await putDesignFile(c.env, assetKey, binary, body.mimeType);
+	}
+
 	const upload = createUploadSource({
 		fileName: body.fileName,
 		mimeType: body.mimeType,
 		kind: body.kind,
 		materialType: item.materialType,
+		assetKey,
 	});
 	const nextContent = applyRecognitionToContent(item.content, upload);
 	const nextParams = applyItemParamPatch(item.params, {
@@ -714,6 +744,68 @@ projectRoutes.post("/:projectId/items/:itemId/upload/confirm", async (c) => {
 	const updated = await loadProjectBundle(db, projectId);
 	return c.json(updated);
 });
+
+projectRoutes.post(
+	"/:projectId/items/:itemId/param-images/:paramKey",
+	async (c) => {
+		const projectId = c.req.param("projectId");
+		const itemId = c.req.param("itemId");
+		const paramKey = c.req.param("paramKey");
+		const db = createDb(c.env.DB);
+
+		const bundle = await loadProjectBundle(db, projectId);
+		if (!bundle) return c.json({ error: "project_not_found" }, 404);
+		const item = bundle.items.find((i) => i.id === itemId);
+		if (!item) return c.json({ error: "item_not_found" }, 404);
+
+		const spec = await getResolvedProductTypeSpec(db, item.materialType);
+		const paramDef = spec.params.find((p) => p.key === paramKey);
+		if (!paramDef || paramDef.imageRule === "none") {
+			return c.json({ error: "param_image_not_allowed" }, 400);
+		}
+
+		const form = await c.req.formData();
+		const file = form.get("file");
+		if (!(file instanceof File)) {
+			return c.json({ error: "file_required" }, 400);
+		}
+		if (!file.type.startsWith("image/")) {
+			return c.json({ error: "image_required" }, 400);
+		}
+
+		const safeName = sanitizeUploadFileName(file.name || "upload.png");
+		const assetKey = `projects/${projectId}/items/${itemId}/params/${paramKey}/${crypto.randomUUID()}-${safeName}`;
+		const stored = await putDesignFile(
+			c.env,
+			assetKey,
+			file.stream(),
+			file.type,
+		);
+		if (!stored) {
+			return c.json({ error: "files_binding_missing" }, 503);
+		}
+
+		const nextContent = upsertParamImage(item.content, {
+			paramKey,
+			fileName: safeName,
+			mimeType: file.type,
+			assetKey,
+			uploadedAt: new Date().toISOString(),
+		});
+		const now = Date.now();
+
+		await db
+			.update(schema.designItems)
+			.set({
+				contentJson: JSON.stringify(nextContent),
+				updatedAt: new Date(now),
+			})
+			.where(eq(schema.designItems.id, itemId));
+
+		const updated = await loadProjectBundle(db, projectId);
+		return c.json(updated);
+	},
+);
 
 projectRoutes.patch("/:projectId/items/:itemId/content", async (c) => {
 	const projectId = c.req.param("projectId");

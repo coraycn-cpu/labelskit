@@ -143,6 +143,23 @@ export function registerItemUpload(
 	);
 }
 
+export function uploadParamImage(
+	projectId: string,
+	itemId: string,
+	paramKey: string,
+	file: File,
+): Promise<ProjectBundleResponse> {
+	const form = new FormData();
+	form.set("file", file);
+	return getJson(
+		`/api/projects/${encodeURIComponent(projectId)}/items/${encodeURIComponent(itemId)}/param-images/${encodeURIComponent(paramKey)}`,
+		{
+			method: "POST",
+			body: form,
+		},
+	);
+}
+
 export function confirmItemUpload(
 	projectId: string,
 	itemId: string,
