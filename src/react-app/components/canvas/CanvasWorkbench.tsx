@@ -727,7 +727,7 @@ export function CanvasWorkbench({
 					) : null}
 					<p className="border-t border-line bg-linen/50 px-3 py-1.5 text-[length:var(--text-mark)] text-brown">
 						画布点选拖移 · 角点改宽高 · 顶栏材质/折法/车缝/底色 · 点文字改样式 ·
-						右侧只补文案与上传 · 尺寸标注可开关
+						右侧仅长文案/语言与必传图 · 尺寸标注可开关
 					</p>
 				</div>
 
