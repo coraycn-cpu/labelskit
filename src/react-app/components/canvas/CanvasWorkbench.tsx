@@ -24,11 +24,17 @@ import {
 	type CanvasUiState,
 	type CanvasViewMode,
 } from "../../../shared/canvas-ui";
-import { applyItemParamPatch, sewPlacementFromGuide } from "../../../shared/item-params";
+import {
+	applyItemParamPatch,
+	resolveSewOptionValue,
+	sewPlacementFromGuide,
+} from "../../../shared/item-params";
 import {
 	buildProjectQuotePayload,
 	quoteSummaryForHeader,
 } from "../../../shared/quote";
+import { CANVAS_RULER_PX } from "../../../shared/canvas-ui";
+import { defaultSchemaFor } from "../../../shared/parameter-schemas";
 import {
 	loadCanvasUi,
 	saveCanvasUi,
@@ -85,7 +91,8 @@ export function CanvasWorkbench({
 	const [savingContentItemId, setSavingContentItemId] = useState<
 		string | null
 	>(null);
-	const [rightTab, setRightTab] = useState<RightPanelTab>("params");
+	const [rightTab, setRightTab] = useState<RightPanelTab>("content");
+	const [saveNotice, setSaveNotice] = useState<string | null>(null);
 	const [aiLoading, setAiLoading] = useState(false);
 	const [aiPending, setAiPending] = useState<AiAssistResponse | null>(null);
 	const [undoStack, setUndoStack] = useState<AiUndoSnapshot[]>([]);
@@ -162,6 +169,11 @@ export function CanvasWorkbench({
 		return quoteSummaryForHeader(payload.quote);
 	}, [bundle, productTypeSpecs]);
 
+	const flashSaved = useCallback(() => {
+		setSaveNotice("已保存");
+		window.setTimeout(() => setSaveNotice(null), 1600);
+	}, []);
+
 	const flushItemSave = useCallback(async () => {
 		const itemId = pendingSaveItemIdRef.current;
 		pendingSaveItemIdRef.current = null;
@@ -169,6 +181,7 @@ export function CanvasWorkbench({
 		const item = bundleRef.current.items.find((i) => i.id === itemId);
 		if (!item) return;
 		setSavingItemId(itemId);
+		setSaveNotice("保存中…");
 		try {
 			const updated = await patchDesignItemParams(
 				projectId,
@@ -177,12 +190,14 @@ export function CanvasWorkbench({
 			);
 			setBundle(updated);
 			onBundleChange(updated);
+			flashSaved();
 		} catch {
+			setSaveNotice("保存失败，请重试");
 			/* keep optimistic local state */
 		} finally {
 			setSavingItemId(null);
 		}
-	}, [projectId, onBundleChange]);
+	}, [projectId, onBundleChange, flashSaved]);
 
 	const scheduleItemSave = useCallback(
 		(itemId: string) => {
@@ -202,6 +217,7 @@ export function CanvasWorkbench({
 		const item = bundleRef.current.items.find((i) => i.id === itemId);
 		if (!item) return;
 		setSavingContentItemId(itemId);
+		setSaveNotice("保存中…");
 		try {
 			const updated = await patchDesignItemContent(
 				projectId,
@@ -210,10 +226,13 @@ export function CanvasWorkbench({
 			);
 			setBundle(updated);
 			onBundleChange(updated);
+			flashSaved();
+		} catch {
+			setSaveNotice("保存失败，请重试");
 		} finally {
 			setSavingContentItemId(null);
 		}
-	}, [projectId, onBundleChange]);
+	}, [projectId, onBundleChange, flashSaved]);
 
 	const scheduleContentSave = useCallback(
 		(itemId: string) => {
@@ -268,10 +287,18 @@ export function CanvasWorkbench({
 			if (patch.sewGuideOffsetMm !== undefined) {
 				const item = bundle.items.find((i) => i.id === itemId);
 				if (item) {
+					const sewOptions =
+						defaultSchemaFor(item.materialType).fields.find(
+							(f) => f.key === "sewPlacement",
+						)?.options ?? [];
+					const baseSew = resolveSewOptionValue(
+						item.params.sewPlacement,
+						sewOptions,
+					);
 					mergedPatch = {
 						...patch,
 						sewPlacement: sewPlacementFromGuide(
-							item.params.sewPlacement,
+							baseSew,
 							patch.sewGuideOffsetMm,
 						),
 					};
@@ -391,14 +418,45 @@ export function CanvasWorkbench({
 		const labelH = p.finishedHeightMm * CANVAS_PX_PER_MM;
 		const narrow =
 			typeof window !== "undefined" && window.innerWidth < 768;
-		const avail =
-			typeof window !== "undefined"
-				? window.innerWidth - (narrow ? 56 : 120)
-				: 400;
-		const zoom = Math.min(
-			2.2,
-			Math.max(0.45, (avail * 0.72) / Math.max(labelW, labelH, 100)),
+		const leftRail =
+			narrow || !ui.leftPanelOpen ? 44 : 220;
+		const rightRail =
+			narrow || !ui.rightPanelOpen ? 44 : 280;
+		const headerH = 56;
+		const footerH = 200;
+		const toolbarH = 118;
+		const pad = 0.82;
+		const winW =
+			typeof window !== "undefined" ? window.innerWidth : 1024;
+		const winH =
+			typeof window !== "undefined" ? window.innerHeight : 768;
+		const availW = Math.max(
+			160,
+			winW - leftRail - rightRail - CANVAS_RULER_PX - 12,
 		);
+		const availH = Math.max(
+			180,
+			winH - headerH - footerH - CANVAS_RULER_PX - 12,
+		);
+		const contentW = Math.max(labelW, 80);
+		const contentH = Math.max(labelH + toolbarH, 120);
+		const zoom = Math.min(
+			1.55,
+			Math.max(
+				0.35,
+				Math.min(
+					(availW * pad) / contentW,
+					(availH * pad) / contentH,
+				),
+			),
+		);
+		const labelOriginX = 70 * CANVAS_PX_PER_MM;
+		const labelOriginY = 50 * CANVAS_PX_PER_MM;
+		const contentTop = labelOriginY - toolbarH;
+		const contentCenterX = labelOriginX + labelW / 2;
+		const contentCenterY = contentTop + contentH / 2;
+		const panX = Math.round(availW / 2 - contentCenterX * zoom);
+		const panY = Math.round(availH / 2 - contentCenterY * zoom);
 		patchUi({
 			...(narrow
 				? { leftPanelOpen: false, rightPanelOpen: false }
@@ -406,11 +464,18 @@ export function CanvasWorkbench({
 			viewport: {
 				...ui.viewport,
 				zoom,
-				panX: narrow ? 20 : 48,
-				panY: narrow ? 28 : 48,
+				panX,
+				panY,
 			},
 		});
-	}, [bundle.items, patchUi, ui.selectedItemId, ui.viewport]);
+	}, [
+		bundle.items,
+		patchUi,
+		ui.leftPanelOpen,
+		ui.rightPanelOpen,
+		ui.selectedItemId,
+		ui.viewport,
+	]);
 
 	useEffect(() => {
 		if (typeof window === "undefined" || window.innerWidth >= 768) return;
@@ -424,12 +489,15 @@ export function CanvasWorkbench({
 			const updated = await addProjectItem(projectId, { materialType });
 			setBundle(updated);
 			onBundleChange(updated);
+			const newId =
+				updated.items[updated.items.length - 1]?.id ??
+				ui.selectedItemId;
 			patchUi({
-				viewMode: "suite",
-				selectedItemId:
-					updated.items[updated.items.length - 1]?.id ??
-					ui.selectedItemId,
+				viewMode: "item",
+				selectedItemId: newId,
+				leftPanelOpen: true,
 			});
+			setRightTab("content");
 		} catch (err: unknown) {
 			setAddError(err instanceof Error ? err.message : "add_failed");
 		} finally {
@@ -506,6 +574,16 @@ export function CanvasWorkbench({
 					>
 						网格 {ui.showGrid ? "开" : "关"}
 					</button>
+					{saveNotice ||
+					savingItemId ||
+					savingContentItemId ? (
+						<span
+							className="rounded-[var(--radius-sm)] border border-line bg-linen px-2 py-1 text-[length:var(--text-mark)] text-brown"
+							aria-live="polite"
+						>
+							{saveNotice ?? "保存中…"}
+						</span>
+					) : null}
 				</div>
 			</header>
 

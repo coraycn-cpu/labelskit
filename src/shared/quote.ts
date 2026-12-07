@@ -73,8 +73,10 @@ const DEFAULT_TIERS: PriceTier[] = [
 
 function resolveTier(baseUnitCents: number, quantity: number): PriceTier & { unitCents: number } {
 	const areaFactor = 1;
+	// DEFAULT_TIERS 从大批量到小批量排列；折扣须同向——大批量折扣更大
+	const discounts = [0.14, 0.1, 0.06, 0.03, 0];
 	const scaled = DEFAULT_TIERS.map((t, idx) => {
-		const discount = [0, 0.03, 0.06, 0.1, 0.14][idx] ?? 0;
+		const discount = discounts[idx] ?? 0;
 		return {
 			...t,
 			unitCents: Math.round(baseUnitCents * areaFactor * (1 - discount)),

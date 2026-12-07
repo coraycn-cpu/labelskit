@@ -50,24 +50,25 @@ export function checkSeamPlacement(
 		sewLineY < careZoneBottom &&
 		sewLineY > 0
 	) {
-		status = "risk";
+		// 可确认风险：warn 不阻断锁定；须勾选「车缝位」确认后 canShowLockedPrice 才为真
+		status = elevate(status, "warn");
 		messages.push(
-			"车缝边可能压住护理符号区，请调整车缝位或确认风险后再锁定报价",
+			"车缝边可能压住护理符号区，请调整车缝位或勾选「车缝位已确认」以确认风险",
 		);
 	}
 
 	if (p.sewGuideOffsetMm > p.finishedHeightMm * 0.4) {
-		status = status === "risk" ? "risk" : "warn";
+		status = elevate(status, "warn");
 		messages.push("车缝边位置偏下，请与车缝位说明一致");
 	}
 
 	if (!p.sewPlacement.trim()) {
-		status = "risk";
+		status = elevate(status, "risk");
 		messages.push("车缝位未填写");
 	}
 
 	if (Math.abs(sewLineY - foldY) < 1.5 && p.foldMethod.includes("折")) {
-		status = status === "risk" ? "risk" : "warn";
+		status = elevate(status, "warn");
 		messages.push("车缝边与折线过近，打样前请核对");
 	}
 
