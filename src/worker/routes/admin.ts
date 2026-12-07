@@ -9,6 +9,7 @@ import type {
 import type { DesignItemParams } from "../../shared/design";
 import {
 	buildProductTypesApiPayload,
+	ProductTypeDefinitionsStorageError,
 	updateProductTypeDefinition,
 	validateProductTypePatch,
 	resetProductTypeToCode,
@@ -552,14 +553,21 @@ adminRoutes.patch("/product-types/:materialType", async (c) => {
 	if (!parsed.ok) {
 		return c.json({ error: parsed.error }, 400);
 	}
-	const productType = await updateProductTypeDefinition(
-		db,
-		parsed.materialType,
-		parsed.body,
-	);
-	const payload = await buildProductTypesApiPayload(db);
-	const record = payload.productTypes.find((t) => t.id === productType.id);
-	return c.json({ productType: record ?? productType });
+	try {
+		const productType = await updateProductTypeDefinition(
+			db,
+			parsed.materialType,
+			parsed.body,
+		);
+		const payload = await buildProductTypesApiPayload(db);
+		const record = payload.productTypes.find((t) => t.id === productType.id);
+		return c.json({ productType: record ?? productType });
+	} catch (err) {
+		if (err instanceof ProductTypeDefinitionsStorageError) {
+			return c.json({ error: err.message }, 503);
+		}
+		throw err;
+	}
 });
 
 adminRoutes.post(
@@ -574,11 +582,18 @@ adminRoutes.post(
 		) {
 			return c.json({ error: "product_type_not_allowed" }, 400);
 		}
-		const productType = await resetProductTypeToCode(
-			db,
-			materialType as MaterialType,
-		);
-		return c.json({ productType });
+		try {
+			const productType = await resetProductTypeToCode(
+				db,
+				materialType as MaterialType,
+			);
+			return c.json({ productType });
+		} catch (err) {
+			if (err instanceof ProductTypeDefinitionsStorageError) {
+				return c.json({ error: err.message }, 503);
+			}
+			throw err;
+		}
 	},
 );
 

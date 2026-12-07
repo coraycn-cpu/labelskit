@@ -1,18 +1,44 @@
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import type { MaterialType } from "../../shared/catalog";
 import {
 	ALL_PRODUCT_TYPES,
+	buildCodeFallbackProductTypesPayload,
 	buildProductTypesApiPayloadFromSpecs,
 	type ProductTypeEditableBody,
 	type ProductTypeSpec,
 	editableBodyFromSpec,
 	getCodeProductTypeSpec,
 	isAllowedProductTypeId,
+	listCodeProductTypeSpecs,
 	productTypeSpecFromEditable,
 } from "../../shared/product-types";
 import { createDb, schema } from "../db";
 
 type Db = ReturnType<typeof createDb>;
+
+/** Thrown when D1 cannot host product_type_definitions (even after idempotent DDL). */
+export class ProductTypeDefinitionsStorageError extends Error {
+	constructor() {
+		super("product_type_definitions_unavailable");
+		this.name = "ProductTypeDefinitionsStorageError";
+	}
+}
+
+function isMissingProductTypeDefinitionsTable(err: unknown): boolean {
+	const msg = String(err instanceof Error ? err.message : err);
+	return /no such table:\s*product_type_definitions/i.test(msg);
+}
+
+/** Matches migration `0004_open_sentinels.sql` for production D1 that skipped wrangler migrate. */
+export async function ensureProductTypeDefinitionsTable(db: Db): Promise<void> {
+	await db.run(sql`
+		CREATE TABLE IF NOT EXISTS product_type_definitions (
+			material_type text PRIMARY KEY NOT NULL,
+			definition_json text DEFAULT '{}' NOT NULL,
+			updated_at integer DEFAULT (unixepoch() * 1000) NOT NULL
+		)
+	`);
+}
 
 function parseJson<T>(raw: string, fallback: T): T {
 	try {
@@ -27,7 +53,7 @@ function msToIso(ms: number | Date): string {
 	return d.toISOString();
 }
 
-export async function ensureProductTypeDefinitions(db: Db): Promise<void> {
+async function seedProductTypeDefinitionRows(db: Db): Promise<void> {
 	for (const materialType of ALL_PRODUCT_TYPES) {
 		const existing = await db
 			.select()
@@ -43,11 +69,33 @@ export async function ensureProductTypeDefinitions(db: Db): Promise<void> {
 	}
 }
 
-export async function getResolvedProductTypeSpec(
+/**
+ * Ensures table + seed rows. Returns false when storage is unavailable (callers use code defaults).
+ */
+export async function ensureProductTypeDefinitions(db: Db): Promise<boolean> {
+	const run = async () => {
+		await ensureProductTypeDefinitionsTable(db);
+		await seedProductTypeDefinitionRows(db);
+	};
+	try {
+		await run();
+		return true;
+	} catch (err) {
+		if (!isMissingProductTypeDefinitionsTable(err)) throw err;
+		try {
+			await run();
+			return true;
+		} catch (retryErr) {
+			if (isMissingProductTypeDefinitionsTable(retryErr)) return false;
+			throw retryErr;
+		}
+	}
+}
+
+async function readProductTypeSpecFromDb(
 	db: Db,
 	materialType: MaterialType,
 ): Promise<ProductTypeSpec> {
-	await ensureProductTypeDefinitions(db);
 	const row = await db
 		.select()
 		.from(schema.productTypeDefinitions)
@@ -61,20 +109,43 @@ export async function getResolvedProductTypeSpec(
 	return productTypeSpecFromEditable(materialType, body);
 }
 
+export async function getResolvedProductTypeSpec(
+	db: Db,
+	materialType: MaterialType,
+): Promise<ProductTypeSpec> {
+	const storageOk = await ensureProductTypeDefinitions(db);
+	if (!storageOk) return getCodeProductTypeSpec(materialType);
+	return readProductTypeSpecFromDb(db, materialType);
+}
+
 export async function listResolvedProductTypeSpecs(
 	db: Db,
 ): Promise<ProductTypeSpec[]> {
-	await ensureProductTypeDefinitions(db);
-	const specs: ProductTypeSpec[] = [];
-	for (const materialType of ALL_PRODUCT_TYPES) {
-		specs.push(await getResolvedProductTypeSpec(db, materialType));
-	}
-	return specs;
+	const storageOk = await ensureProductTypeDefinitions(db);
+	if (!storageOk) return listCodeProductTypeSpecs();
+	return Promise.all(
+		ALL_PRODUCT_TYPES.map((materialType) =>
+			readProductTypeSpecFromDb(db, materialType),
+		),
+	);
 }
 
 export async function buildProductTypesApiPayload(db: Db) {
-	const specs = await listResolvedProductTypeSpecs(db);
-	return buildProductTypesApiPayloadFromSpecs(specs, "database");
+	try {
+		const storageOk = await ensureProductTypeDefinitions(db);
+		if (!storageOk) return buildCodeFallbackProductTypesPayload();
+		const specs = await Promise.all(
+			ALL_PRODUCT_TYPES.map((materialType) =>
+				readProductTypeSpecFromDb(db, materialType),
+			),
+		);
+		return buildProductTypesApiPayloadFromSpecs(specs, "database");
+	} catch (err) {
+		if (isMissingProductTypeDefinitionsTable(err)) {
+			return buildCodeFallbackProductTypesPayload();
+		}
+		throw err;
+	}
 }
 
 export async function updateProductTypeDefinition(
@@ -82,7 +153,8 @@ export async function updateProductTypeDefinition(
 	materialType: MaterialType,
 	body: ProductTypeEditableBody,
 ): Promise<ProductTypeSpec> {
-	await ensureProductTypeDefinitions(db);
+	const storageOk = await ensureProductTypeDefinitions(db);
+	if (!storageOk) throw new ProductTypeDefinitionsStorageError();
 	const code = getCodeProductTypeSpec(materialType);
 	const normalized: ProductTypeEditableBody = {
 		label: body.label?.trim() || code.label,
