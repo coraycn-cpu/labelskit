@@ -8,6 +8,12 @@ export interface CanvasViewportState {
 	panY: number;
 }
 
+/** Per-item canvas placement in mm (suite overview / multi-item). */
+export interface CanvasItemPosition {
+	xMm: number;
+	yMm: number;
+}
+
 export interface CanvasUiState {
 	version: 1;
 	viewMode: CanvasViewMode;
@@ -16,6 +22,8 @@ export interface CanvasUiState {
 	rightPanelOpen: boolean;
 	showGrid: boolean;
 	viewport: CanvasViewportState;
+	/** Client-only offsets so multi-item layouts do not stack. */
+	itemPositions: Record<string, CanvasItemPosition>;
 }
 
 export const DEFAULT_CANVAS_UI: CanvasUiState = {
@@ -30,7 +38,9 @@ export const DEFAULT_CANVAS_UI: CanvasUiState = {
 		panX: 48,
 		panY: 48,
 	},
+	itemPositions: {},
 };
 
 export const CANVAS_PX_PER_MM = 5;
-export const CANVAS_RULER_PX = 28;
+/** Vertical / horizontal ruler gutter — keep wide enough for full tick labels. */
+export const CANVAS_RULER_PX = 44;

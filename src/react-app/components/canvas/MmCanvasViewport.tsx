@@ -8,6 +8,7 @@ import type { DesignItemParams, DesignItemRecord } from "../../../shared/design"
 import {
 	CANVAS_PX_PER_MM,
 	CANVAS_RULER_PX,
+	type CanvasItemPosition,
 	type CanvasViewMode,
 } from "../../../shared/canvas-ui";
 import type { ItemContent } from "../../../shared/item-content";
@@ -44,12 +45,14 @@ interface ViewportProps {
 	panX: number;
 	panY: number;
 	editableGuides: boolean;
+	itemPositions: Record<string, CanvasItemPosition>;
 	onViewportChange: (next: {
 		zoom?: number;
 		panX?: number;
 		panY?: number;
 	}) => void;
 	onSelectItem: (itemId: string) => void;
+	onItemPositionChange: (itemId: string, pos: CanvasItemPosition) => void;
 	onItemParamsChange: (
 		itemId: string,
 		patch: Partial<DesignItemParams>,
@@ -60,6 +63,8 @@ interface ViewportProps {
 	) => void;
 	resolveProductTypeSpec?: (materialType: DesignItemRecord["materialType"]) => ProductTypeSpec;
 }
+
+type ResizeEdge = "n" | "s" | "e" | "w" | "ne" | "nw" | "se" | "sw";
 
 const HANGTAG_FINISH = ["哑膜", "光膜", "不覆膜"];
 
@@ -80,8 +85,10 @@ export function MmCanvasViewport({
 	panX,
 	panY,
 	editableGuides,
+	itemPositions,
 	onViewportChange,
 	onSelectItem,
+	onItemPositionChange,
 	onItemParamsChange,
 	onItemContentChange,
 	resolveProductTypeSpec,
@@ -113,6 +120,7 @@ export function MmCanvasViewport({
 		const target = e.target as HTMLElement;
 		if (target.closest("[data-canvas-item]")) return;
 		if (target.closest("[data-guide-handle]")) return;
+		if (target.closest("[data-resize-handle]")) return;
 		e.currentTarget.setPointerCapture(e.pointerId);
 		dragRef.current = { x: e.clientX, y: e.clientY, panX, panY };
 		setIsPanning(true);
@@ -137,8 +145,8 @@ export function MmCanvasViewport({
 		}
 	};
 
-	const worldW = 220;
-	const worldH = 160;
+	const worldW = 280;
+	const worldH = 220;
 
 	const gridStyle = showGrid
 		? {
@@ -154,97 +162,115 @@ export function MmCanvasViewport({
           ${mmToPx(25) * zoom}px ${mmToPx(25) * zoom}px,
           ${mmToPx(25) * zoom}px ${mmToPx(25) * zoom}px
         `,
-				backgroundPosition: `${panX}px ${panY}px`,
+				backgroundPosition: `${panX + CANVAS_RULER_PX}px ${panY + CANVAS_RULER_PX}px`,
 			}
 		: undefined;
 
 	return (
-		<div className="relative flex min-h-0 flex-1 flex-col overflow-hidden bg-paper">
-			<div className="flex min-h-0 flex-1">
+		<div className="relative isolate min-h-[420px] flex-1 overflow-hidden bg-paper">
+			{/* Rulers live inside the content column (above canvas, clear of side rails). */}
+			<div
+				className="pointer-events-none absolute left-0 top-0 z-20 border-b border-r border-line bg-linen"
+				style={{ width: CANVAS_RULER_PX, height: CANVAS_RULER_PX }}
+				aria-hidden
+			/>
+			<div
+				className="pointer-events-none absolute right-0 top-0 z-20 border-b border-line bg-linen/95"
+				style={{ left: CANVAS_RULER_PX, height: CANVAS_RULER_PX }}
+				aria-hidden
+			>
+				<HorizontalRuler zoom={zoom} panX={panX} widthMm={worldW} />
+			</div>
+			<div
+				className="pointer-events-none absolute bottom-0 left-0 z-20 border-r border-line bg-linen/95"
+				style={{ top: CANVAS_RULER_PX, width: CANVAS_RULER_PX }}
+				aria-hidden
+			>
+				<VerticalRuler zoom={zoom} panY={panY} heightMm={worldH} />
+			</div>
+			<div
+				ref={surfaceRef}
+				role="application"
+				aria-label="毫米画板"
+				className={`absolute touch-none overflow-hidden bg-paper ${isPanning ? "cursor-grabbing" : "cursor-grab"}`}
+				style={{
+					top: CANVAS_RULER_PX,
+					left: CANVAS_RULER_PX,
+					right: 0,
+					bottom: 0,
+					...gridStyle,
+				}}
+				onPointerDown={onPointerDown}
+				onPointerMove={onPointerMove}
+				onPointerUp={onPointerUp}
+				onPointerCancel={onPointerUp}
+			>
 				<div
-					className="shrink-0 border-r border-line bg-linen/90"
-					style={{ width: CANVAS_RULER_PX }}
-					aria-hidden
+					className="absolute origin-top-left"
+					style={{
+						transform: `translate(${panX}px, ${panY}px) scale(${zoom})`,
+					}}
 				>
-					<VerticalRuler zoom={zoom} panY={panY} heightMm={worldH} />
-				</div>
-				<div className="flex min-h-0 min-w-0 flex-1 flex-col">
-					<HorizontalRuler zoom={zoom} panX={panX} widthMm={worldW} />
-					<div
-						ref={surfaceRef}
-						role="application"
-						aria-label="毫米画板"
-						className={`relative min-h-[420px] flex-1 touch-none overflow-hidden bg-paper ${isPanning ? "cursor-grabbing" : "cursor-grab"}`}
-						style={gridStyle}
-						onPointerDown={onPointerDown}
-						onPointerMove={onPointerMove}
-						onPointerUp={onPointerUp}
-						onPointerCancel={onPointerUp}
-					>
-						<div
-							className="absolute origin-top-left"
-							style={{
-								transform: `translate(${panX}px, ${panY}px) scale(${zoom})`,
-							}}
-						>
-							{items.map((item, index) => {
-								const pos =
-									viewMode === "suite"
-										? suiteLayoutOffsetMm(index)
-										: { x: 70, y: 50 };
-								const selected = item.id === selectedItemId;
-								const showGuides =
-									viewMode === "item" || selected;
-								const guidesEditable =
-									editableGuides && selected && showGuides;
-								return (
-									<div
-										key={item.id}
-										className="absolute"
-										style={{
-											left: mmToPx(pos.x),
-											top: mmToPx(pos.y),
-										}}
-									>
-										{guidesEditable ? (
-											<CanvasItemToolbar
-												item={item}
-												productSpec={specFor(item.materialType)}
-												onParamsChange={(patch) =>
-													onItemParamsChange(item.id, patch)
-												}
-												onContentChange={(patch) =>
-													onItemContentChange(item.id, patch)
-												}
-											/>
-										) : null}
-										<CanvasLabelItem
-											item={item}
-											xMm={0}
-											yMm={guidesEditable ? 0 : 0}
-											offsetToolbar={guidesEditable}
-											productSpec={specFor(item.materialType)}
-											selected={selected}
-											showGuides={showGuides}
-											guidesEditable={guidesEditable}
-											dimmed={
-												viewMode === "item" &&
-												!selected &&
-												items.length > 1
-											}
-											onSelect={() => onSelectItem(item.id)}
-											onParamsChange={(patch) =>
-												onItemParamsChange(item.id, patch)
-											}
-											onContentChange={(patch) =>
-												onItemContentChange(item.id, patch)
-											}
-										/>
-									</div>
-								);
-							})}
-						</div>
-					</div>
+					{items.map((item, index) => {
+						const fallback = suiteLayoutOffsetMm(index);
+						const stored = itemPositions[item.id];
+						const pos = stored ?? {
+							xMm: fallback.x,
+							yMm: fallback.y,
+						};
+						const selected = item.id === selectedItemId;
+						const showGuides = viewMode === "item" || selected;
+						const guidesEditable =
+							editableGuides && selected && showGuides;
+						return (
+							<div
+								key={item.id}
+								className="absolute"
+								style={{
+									left: mmToPx(pos.xMm),
+									top: mmToPx(pos.yMm),
+								}}
+							>
+								{guidesEditable ? (
+									<CanvasItemToolbar
+										item={item}
+										productSpec={specFor(item.materialType)}
+										onParamsChange={(patch) =>
+											onItemParamsChange(item.id, patch)
+										}
+										onContentChange={(patch) =>
+											onItemContentChange(item.id, patch)
+										}
+									/>
+								) : null}
+								<CanvasLabelItem
+									item={item}
+									zoom={zoom}
+									originMm={pos}
+									productSpec={specFor(item.materialType)}
+									selected={selected}
+									showGuides={showGuides}
+									guidesEditable={guidesEditable}
+									movable={viewMode === "suite" || selected}
+									dimmed={
+										viewMode === "item" &&
+										!selected &&
+										items.length > 1
+									}
+									onSelect={() => onSelectItem(item.id)}
+									onMove={(next) =>
+										onItemPositionChange(item.id, next)
+									}
+									onParamsChange={(patch) =>
+										onItemParamsChange(item.id, patch)
+									}
+									onContentChange={(patch) =>
+										onItemContentChange(item.id, patch)
+									}
+								/>
+							</div>
+						);
+					})}
 				</div>
 			</div>
 		</div>
@@ -264,7 +290,7 @@ function HorizontalRuler({
 	for (let mm = 0; mm <= widthMm; mm += 5) ticks.push(mm);
 	return (
 		<div
-			className="relative h-7 shrink-0 overflow-hidden border-b border-line bg-linen/90 text-[10px] text-brown"
+			className="relative h-full w-full overflow-hidden text-[10px] text-brown"
 			aria-hidden
 		>
 			<div
@@ -281,12 +307,12 @@ function HorizontalRuler({
 						className="absolute bottom-0 border-l border-brown/40"
 						style={{
 							left: mmToPx(mm),
-							height: mm % 25 === 0 ? 12 : 6,
+							height: mm % 25 === 0 ? 14 : 7,
 						}}
 					>
 						{mm % 25 === 0 ? (
-							<span className="absolute -top-0.5 left-0.5 whitespace-nowrap">
-								{mm} mm
+							<span className="absolute top-0.5 left-0.5 whitespace-nowrap">
+								{mm}
 							</span>
 						) : null}
 					</div>
@@ -308,9 +334,12 @@ function VerticalRuler({
 	const ticks: number[] = [];
 	for (let mm = 0; mm <= heightMm; mm += 5) ticks.push(mm);
 	return (
-		<div className="relative h-full w-full overflow-hidden pt-7" aria-hidden>
+		<div
+			className="relative h-full w-full overflow-hidden text-[10px] text-brown"
+			aria-hidden
+		>
 			<div
-				className="absolute left-0 top-7 w-full"
+				className="absolute left-0 top-0 w-full"
 				style={{
 					transform: `translateY(${panY}px) scaleY(${zoom})`,
 					transformOrigin: "0 0",
@@ -323,16 +352,13 @@ function VerticalRuler({
 						className="absolute left-0 border-t border-brown/40"
 						style={{
 							top: mmToPx(mm),
-							width: mm % 25 === 0 ? 12 : 6,
+							width: mm % 25 === 0 ? 14 : 7,
 						}}
 					>
 						{mm % 25 === 0 ? (
 							<span
-								className="absolute left-3 whitespace-nowrap"
-								style={{
-									top: -4,
-									writingMode: "vertical-rl",
-								}}
+								className="absolute top-0.5 whitespace-nowrap"
+								style={{ left: 16 }}
 							>
 								{mm}
 							</span>
@@ -562,28 +588,30 @@ function CanvasItemToolbar({
 
 function CanvasLabelItem({
 	item,
-	xMm,
-	yMm,
-	offsetToolbar,
+	zoom,
+	originMm,
 	productSpec,
 	selected,
 	showGuides,
 	guidesEditable,
+	movable,
 	dimmed,
 	onSelect,
+	onMove,
 	onParamsChange,
 	onContentChange,
 }: {
 	item: DesignItemRecord;
-	xMm: number;
-	yMm: number;
-	offsetToolbar?: boolean;
+	zoom: number;
+	originMm: CanvasItemPosition;
 	productSpec: ProductTypeSpec;
 	selected: boolean;
 	showGuides: boolean;
 	guidesEditable: boolean;
+	movable: boolean;
 	dimmed: boolean;
 	onSelect: () => void;
+	onMove: (next: CanvasItemPosition) => void;
 	onParamsChange: (patch: Partial<DesignItemParams>) => void;
 	onContentChange: (patch: Partial<ItemContent>) => void;
 }) {
@@ -624,6 +652,8 @@ function CanvasLabelItem({
 			.join(", ");
 	}
 
+	const pxPerMm = CANVAS_PX_PER_MM * Math.max(zoom, 0.01);
+
 	const startGuideDrag = (
 		e: React.PointerEvent,
 		kind: "fold" | "sew",
@@ -636,8 +666,8 @@ function CanvasLabelItem({
 		const rect = el.parentElement?.getBoundingClientRect();
 		if (!rect) return;
 
-		const onMove = (ev: PointerEvent) => {
-			const localY = (ev.clientY - rect.top) / CANVAS_PX_PER_MM;
+		const onMovePtr = (ev: PointerEvent) => {
+			const localY = (ev.clientY - rect.top) / pxPerMm;
 			if (kind === "fold") {
 				const ratio = Math.min(0.85, Math.max(0.15, localY / h));
 				onParamsChange({ foldLineRatio: ratio });
@@ -649,18 +679,15 @@ function CanvasLabelItem({
 
 		const onUp = () => {
 			el.releasePointerCapture(e.pointerId);
-			window.removeEventListener("pointermove", onMove);
+			window.removeEventListener("pointermove", onMovePtr);
 			window.removeEventListener("pointerup", onUp);
 		};
 
-		window.addEventListener("pointermove", onMove);
+		window.addEventListener("pointermove", onMovePtr);
 		window.addEventListener("pointerup", onUp);
 	};
 
-	const startResize = (
-		e: React.PointerEvent,
-		edge: "right" | "bottom" | "corner",
-	) => {
+	const startResize = (e: React.PointerEvent, edge: ResizeEdge) => {
 		if (!guidesEditable) return;
 		e.stopPropagation();
 		e.preventDefault();
@@ -668,58 +695,129 @@ function CanvasLabelItem({
 		const startY = e.clientY;
 		const startW = w;
 		const startH = h;
+		const originX = originMm.xMm;
+		const originY = originMm.yMm;
+		const clampW = (v: number) =>
+			Math.min(
+				bounds.finishedWidthMm.max,
+				Math.max(bounds.finishedWidthMm.min, v),
+			);
+		const clampH = (v: number) =>
+			Math.min(
+				bounds.finishedHeightMm.max,
+				Math.max(bounds.finishedHeightMm.min, v),
+			);
 
-		const onMove = (ev: PointerEvent) => {
-			const dx = (ev.clientX - startX) / CANVAS_PX_PER_MM;
-			const dy = (ev.clientY - startY) / CANVAS_PX_PER_MM;
+		const onMovePtr = (ev: PointerEvent) => {
+			const dx = (ev.clientX - startX) / pxPerMm;
+			const dy = (ev.clientY - startY) / pxPerMm;
 			let nextW = startW;
 			let nextH = startH;
-			if (edge === "right" || edge === "corner") {
-				nextW = Math.min(
-					bounds.finishedWidthMm.max,
-					Math.max(bounds.finishedWidthMm.min, startW + dx),
-				);
+			let nextX = originX;
+			let nextY = originY;
+			if (edge.includes("e")) {
+				nextW = clampW(startW + dx);
 			}
-			if (edge === "bottom" || edge === "corner") {
-				nextH = Math.min(
-					bounds.finishedHeightMm.max,
-					Math.max(bounds.finishedHeightMm.min, startH + dy),
-				);
+			if (edge.includes("w")) {
+				nextW = clampW(startW - dx);
+				nextX = originX + (startW - nextW);
 			}
+			if (edge.includes("s")) {
+				nextH = clampH(startH + dy);
+			}
+			if (edge.includes("n")) {
+				nextH = clampH(startH - dy);
+				nextY = originY + (startH - nextH);
+			}
+			const finishedWidthMm = Math.round(nextW * 10) / 10;
+			const finishedHeightMm = Math.round(nextH * 10) / 10;
 			const expanded = recalcExpandedDimensions({
 				...p,
-				finishedWidthMm: Math.round(nextW * 10) / 10,
-				finishedHeightMm: Math.round(nextH * 10) / 10,
+				finishedWidthMm,
+				finishedHeightMm,
 			});
+			if (nextX !== originX || nextY !== originY) {
+				onMove({
+					xMm: Math.round(nextX * 10) / 10,
+					yMm: Math.round(nextY * 10) / 10,
+				});
+			}
 			onParamsChange({
-				finishedWidthMm: Math.round(nextW * 10) / 10,
-				finishedHeightMm: Math.round(nextH * 10) / 10,
+				finishedWidthMm,
+				finishedHeightMm,
 				expandedWidthMm: expanded.expandedWidthMm,
 				expandedHeightMm: expanded.expandedHeightMm,
 			});
 		};
 
 		const onUp = () => {
-			window.removeEventListener("pointermove", onMove);
+			window.removeEventListener("pointermove", onMovePtr);
 			window.removeEventListener("pointerup", onUp);
 		};
 
-		window.addEventListener("pointermove", onMove);
+		window.addEventListener("pointermove", onMovePtr);
 		window.addEventListener("pointerup", onUp);
 	};
 
+	const startMoveDrag = (e: React.PointerEvent) => {
+		if (!movable) {
+			onSelect();
+			return;
+		}
+		const target = e.target as HTMLElement;
+		if (target.closest("[data-resize-handle]")) return;
+		if (target.closest("[data-guide-handle]")) return;
+		if (target.closest("input, textarea, select, button")) return;
+		e.stopPropagation();
+		e.preventDefault();
+		onSelect();
+		const startX = e.clientX;
+		const startY = e.clientY;
+		const originX = originMm.xMm;
+		const originY = originMm.yMm;
+		let moved = false;
+
+		const onMovePtr = (ev: PointerEvent) => {
+			const dxMm = (ev.clientX - startX) / pxPerMm;
+			const dyMm = (ev.clientY - startY) / pxPerMm;
+			if (!moved && Math.hypot(dxMm, dyMm) < 0.4) return;
+			moved = true;
+			onMove({
+				xMm: Math.round((originX + dxMm) * 10) / 10,
+				yMm: Math.round((originY + dyMm) * 10) / 10,
+			});
+		};
+
+		const onUp = () => {
+			window.removeEventListener("pointermove", onMovePtr);
+			window.removeEventListener("pointerup", onUp);
+		};
+
+		window.addEventListener("pointermove", onMovePtr);
+		window.addEventListener("pointerup", onUp);
+	};
+
+	const handleClass =
+		"absolute z-30 box-border border border-brick bg-paper shadow-sm";
+
 	return (
-		<button
-			type="button"
+		<div
+			role="button"
+			tabIndex={0}
 			data-canvas-item
 			onClick={(e) => {
 				e.stopPropagation();
 				onSelect();
 			}}
-			className={`relative block border-2 p-0 text-left transition-[width,height] duration-150 ${selected ? "border-brick ring-2 ring-brick/30" : "border-ink/80 hover:border-brick"} ${dimmed ? "pointer-events-none opacity-25" : ""} ${visual.surfaceFinish === "哑膜" ? "shadow-inner" : ""} ${darkLabel ? "text-paper" : "text-ink"}`}
+			onKeyDown={(e) => {
+				if (e.key === "Enter" || e.key === " ") {
+					e.preventDefault();
+					onSelect();
+				}
+			}}
+			onPointerDown={startMoveDrag}
+			className={`relative block border-2 p-0 text-left ${selected ? "border-brick ring-2 ring-brick/30" : "border-ink/80 hover:border-brick"} ${dimmed ? "pointer-events-none opacity-25" : ""} ${visual.surfaceFinish === "哑膜" ? "shadow-inner" : ""} ${darkLabel ? "text-paper" : "text-ink"} ${movable ? "cursor-move" : "cursor-pointer"}`}
 			style={{
-				left: mmToPx(xMm),
-				top: mmToPx(offsetToolbar ? 0 : yMm),
 				width: mmToPx(w),
 				height: mmToPx(h),
 				...labelBgStyle,
@@ -771,26 +869,71 @@ function CanvasLabelItem({
 			) : null}
 			{guidesEditable ? (
 				<>
+					{/* Edge midpoints — single axis; corners own diagonal hit targets */}
 					<div
+						data-resize-handle="n"
 						role="separator"
-						aria-label="调整宽度"
-						title="拖拽改宽度"
-						className="absolute top-0 -right-1.5 h-full w-3 cursor-ew-resize"
-						onPointerDown={(e) => startResize(e, "right")}
-					/>
-					<div
-						role="separator"
-						aria-label="调整高度"
+						aria-label="上边调整高度"
 						title="拖拽改高度"
-						className="absolute -bottom-1.5 left-0 h-3 w-full cursor-ns-resize"
-						onPointerDown={(e) => startResize(e, "bottom")}
+						className={`${handleClass} left-1/2 top-0 h-3.5 w-3.5 -translate-x-1/2 -translate-y-1/2 cursor-ns-resize rounded-sm`}
+						onPointerDown={(e) => startResize(e, "n")}
 					/>
 					<div
+						data-resize-handle="s"
 						role="separator"
-						aria-label="调整尺寸"
-						title="拖拽改尺寸"
-						className="absolute -bottom-1.5 -right-1.5 h-4 w-4 cursor-nwse-resize rounded-sm border border-brick bg-paper"
-						onPointerDown={(e) => startResize(e, "corner")}
+						aria-label="下边调整高度"
+						title="拖拽改高度"
+						className={`${handleClass} bottom-0 left-1/2 h-3.5 w-3.5 -translate-x-1/2 translate-y-1/2 cursor-ns-resize rounded-sm`}
+						onPointerDown={(e) => startResize(e, "s")}
+					/>
+					<div
+						data-resize-handle="e"
+						role="separator"
+						aria-label="右边调整宽度"
+						title="拖拽改宽度"
+						className={`${handleClass} top-1/2 right-0 h-3.5 w-3.5 translate-x-1/2 -translate-y-1/2 cursor-ew-resize rounded-sm`}
+						onPointerDown={(e) => startResize(e, "e")}
+					/>
+					<div
+						data-resize-handle="w"
+						role="separator"
+						aria-label="左边调整宽度"
+						title="拖拽改宽度"
+						className={`${handleClass} top-1/2 left-0 h-3.5 w-3.5 -translate-x-1/2 -translate-y-1/2 cursor-ew-resize rounded-sm`}
+						onPointerDown={(e) => startResize(e, "w")}
+					/>
+					{/* Corners — dual-axis width + height */}
+					<div
+						data-resize-handle="nw"
+						role="separator"
+						aria-label="左上角调整宽高"
+						title="拖拽同时改宽高"
+						className={`${handleClass} left-0 top-0 h-3.5 w-3.5 -translate-x-1/2 -translate-y-1/2 cursor-nwse-resize rounded-sm`}
+						onPointerDown={(e) => startResize(e, "nw")}
+					/>
+					<div
+						data-resize-handle="ne"
+						role="separator"
+						aria-label="右上角调整宽高"
+						title="拖拽同时改宽高"
+						className={`${handleClass} top-0 right-0 h-3.5 w-3.5 translate-x-1/2 -translate-y-1/2 cursor-nesw-resize rounded-sm`}
+						onPointerDown={(e) => startResize(e, "ne")}
+					/>
+					<div
+						data-resize-handle="sw"
+						role="separator"
+						aria-label="左下角调整宽高"
+						title="拖拽同时改宽高"
+						className={`${handleClass} bottom-0 left-0 h-3.5 w-3.5 -translate-x-1/2 translate-y-1/2 cursor-nesw-resize rounded-sm`}
+						onPointerDown={(e) => startResize(e, "sw")}
+					/>
+					<div
+						data-resize-handle="se"
+						role="separator"
+						aria-label="右下角调整宽高"
+						title="拖拽同时改宽高"
+						className={`${handleClass} right-0 bottom-0 h-3.5 w-3.5 translate-x-1/2 translate-y-1/2 cursor-nwse-resize rounded-sm`}
+						onPointerDown={(e) => startResize(e, "se")}
 					/>
 				</>
 			) : null}
@@ -804,7 +947,7 @@ function CanvasLabelItem({
 				darkSurface={darkLabel}
 				onContentChange={onContentChange}
 			/>
-		</button>
+		</div>
 	);
 }
 
