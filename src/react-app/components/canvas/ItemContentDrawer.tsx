@@ -1,8 +1,15 @@
 import type { MaterialType } from "../../../shared/catalog";
 import type { ItemContent } from "../../../shared/item-content";
 import { CARE_SYMBOL_LABELS } from "../../../shared/item-content";
+import {
+	resolveFontOption,
+	resolveTextStyle,
+	type TextStyle,
+	type TextStyleField,
+} from "../../../shared/text-styles";
 import { UploadSourcePanel } from "../UploadSourcePanel";
 import { ParamImagesPanel } from "./ParamImagesPanel";
+import { TextStyleControls } from "./TextStyleControls";
 import type { ProductTypeSpec } from "../../../shared/product-types";
 
 const CARE_OPTIONS = Object.keys(CARE_SYMBOL_LABELS);
@@ -16,6 +23,70 @@ interface ItemContentDrawerProps {
 	projectId?: string;
 	itemId?: string;
 	onUploadFlowComplete?: () => void;
+}
+
+function FieldWithStyle({
+	field,
+	label,
+	content,
+	onChange,
+	multiline = false,
+}: {
+	field: TextStyleField;
+	label: string;
+	content: ItemContent;
+	onChange: (patch: Partial<ItemContent>) => void;
+	multiline?: boolean;
+}) {
+	const value = content[field];
+	const style = resolveTextStyle(
+		content.textStyles,
+		content.companyPresetContent?.textStyles,
+		field,
+	);
+	const previewCss = {
+		fontFamily: resolveFontOption(style.fontFamily).cssFamily,
+		fontWeight: style.bold ? 700 : 400,
+		color: style.color,
+	} as const;
+
+	function patchStyle(patch: TextStyle) {
+		onChange({
+			textStyles: {
+				[field]: patch,
+			},
+		});
+	}
+
+	return (
+		<div className="space-y-1.5 border-b border-line/70 pb-2">
+			<label className="block">
+				<span className="text-brown">{label}</span>
+				{multiline ? (
+					<textarea
+						rows={3}
+						className="mt-0.5 w-full border border-line bg-paper px-2 py-1 text-ink"
+						style={previewCss}
+						value={typeof value === "string" ? value : ""}
+						onChange={(e) => onChange({ [field]: e.target.value })}
+					/>
+				) : (
+					<input
+						className="mt-0.5 w-full border border-line bg-paper px-2 py-1 text-ink"
+						style={previewCss}
+						value={typeof value === "string" ? value : ""}
+						onChange={(e) => onChange({ [field]: e.target.value })}
+					/>
+				)}
+			</label>
+			<TextStyleControls
+				field={field}
+				style={style}
+				onChange={patchStyle}
+				compact
+			/>
+		</div>
+	);
 }
 
 export function ItemContentDrawer({
@@ -35,53 +106,45 @@ export function ItemContentDrawer({
 	return (
 		<div className="flex flex-col gap-3 text-[length:var(--text-mark)]">
 			<p className="text-brown">
-				补充编辑（优先在画板点击标签改字/符号） {saving ? "· 保存中…" : ""}
+				优先在画板点选文字改样式；此处为补充编辑 {saving ? "· 保存中…" : ""}
 			</p>
 
-			<label className="block">
-				<span className="text-brown">Logo 文字 / 占位</span>
-				<input
-					className="mt-0.5 w-full border border-line bg-paper px-2 py-1 text-ink"
-					value={content.logoText}
-					onChange={(e) => onChange({ logoText: e.target.value })}
+			<FieldWithStyle
+				field="logoText"
+				label="Logo 文字 / 占位"
+				content={content}
+				onChange={onChange}
+			/>
+			<FieldWithStyle
+				field="logoNote"
+				label="Logo 备注"
+				content={content}
+				onChange={onChange}
+			/>
+			{materialType !== "size_label" ? (
+				<FieldWithStyle
+					field="brandName"
+					label="品牌名"
+					content={content}
+					onChange={onChange}
 				/>
-			</label>
-			<label className="block">
-				<span className="text-brown">Logo 备注</span>
-				<input
-					className="mt-0.5 w-full border border-line bg-paper px-2 py-1 text-ink"
-					value={content.logoNote}
-					onChange={(e) => onChange({ logoNote: e.target.value })}
-				/>
-			</label>
-			<label className="block">
-				<span className="text-brown">品牌名</span>
-				<input
-					className="mt-0.5 w-full border border-line bg-paper px-2 py-1 text-ink"
-					value={content.brandName}
-					onChange={(e) => onChange({ brandName: e.target.value })}
-				/>
-			</label>
+			) : null}
 			{showComposition ? (
-				<label className="block">
-					<span className="text-brown">成分</span>
-					<textarea
-						rows={3}
-						className="mt-0.5 w-full border border-line bg-paper px-2 py-1 text-ink"
-						value={content.composition}
-						onChange={(e) => onChange({ composition: e.target.value })}
-					/>
-				</label>
+				<FieldWithStyle
+					field="composition"
+					label="成分"
+					content={content}
+					onChange={onChange}
+					multiline
+				/>
 			) : null}
 			{showSize ? (
-				<label className="block">
-					<span className="text-brown">尺码 / 尺码标文字</span>
-					<input
-						className="mt-0.5 w-full border border-line bg-paper px-2 py-1 text-ink"
-						value={content.sizeLabel}
-						onChange={(e) => onChange({ sizeLabel: e.target.value })}
-					/>
-				</label>
+				<FieldWithStyle
+					field="sizeLabel"
+					label="尺码 / 尺码标文字"
+					content={content}
+					onChange={onChange}
+				/>
 			) : null}
 			<label className="block">
 				<span className="text-brown">语言（逗号分隔）</span>

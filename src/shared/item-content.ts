@@ -3,6 +3,10 @@
 import type { MaterialType } from "./catalog";
 import type { ItemUploadSource } from "./upload-source";
 import type { ParamImageAsset } from "./param-images";
+import {
+	mergeTextStylesMap,
+	type TextStylesMap,
+} from "./text-styles";
 
 /** 画布视觉选项（product-parameters 画布项；非全部进工单硬字段） */
 export interface ItemCanvasVisual {
@@ -22,6 +26,11 @@ export interface ItemContent {
 	careSymbols: string[];
 	layoutHint: "stacked" | "compact" | "bilingual";
 	canvasVisual?: ItemCanvasVisual;
+	/**
+	 * 客户侧文字排版（字体/字号/加粗/颜色），按字段键存。
+	 * 不写入 companyPresetContent；合并时深合并单字段。
+	 */
+	textStyles?: TextStylesMap;
 	/** Phase 8：上传识别与确认状态（非可生产源文件） */
 	uploadSource?: ItemUploadSource;
 	/** 按产品参数键存 R2 参考图 / 必传图 */
@@ -36,6 +45,7 @@ export interface ItemContent {
 			| "composition"
 			| "sizeLabel"
 			| "careSymbols"
+			| "textStyles"
 		>
 	>;
 }
@@ -76,12 +86,20 @@ export function mergeItemContent(
 	current: ItemContent,
 	patch: Partial<ItemContent>,
 ): ItemContent {
-	const { companyPresetContent: _dropped, ...customerPatch } = patch;
-	return {
+	const {
+		companyPresetContent: _dropped,
+		textStyles: textStylesPatch,
+		...customerPatch
+	} = patch;
+	const next: ItemContent = {
 		...current,
 		...customerPatch,
 		companyPresetContent: current.companyPresetContent,
 	};
+	if (textStylesPatch !== undefined) {
+		next.textStyles = mergeTextStylesMap(current.textStyles, textStylesPatch);
+	}
+	return next;
 }
 
 export function blankCustomerContentFields(): Pick<

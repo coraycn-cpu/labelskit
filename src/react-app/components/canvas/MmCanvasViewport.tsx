@@ -34,7 +34,14 @@ import {
 import { resolveCanvasPreviewImages } from "../../../shared/param-images";
 import type { ProductTypeSpec } from "../../../shared/product-types";
 import { getProductTypeSpec } from "../../../shared/product-types";
+import {
+	resolveTextStyle,
+	textStyleToCss,
+	type TextStyle,
+	type TextStyleField,
+} from "../../../shared/text-styles";
 import { suiteLayoutOffsetMm } from "../../lib/canvas-ui-storage";
+import { TextStyleControls } from "./TextStyleControls";
 
 interface ViewportProps {
 	items: DesignItemRecord[];
@@ -615,6 +622,8 @@ function CanvasLabelItem({
 	onParamsChange: (patch: Partial<DesignItemParams>) => void;
 	onContentChange: (patch: Partial<ItemContent>) => void;
 }) {
+	const [selectedTextField, setSelectedTextField] =
+		useState<TextStyleField | null>(null);
 	const p = withParamDefaults(item.params);
 	const bounds = productSpec.dimensionBounds;
 	const w = p.finishedWidthMm;
@@ -623,6 +632,10 @@ function CanvasLabelItem({
 	const visual = item.content.canvasVisual ?? {};
 	const hangtagRadius = visual.cornerRadiusMm ?? 0;
 	const holeEdge = visual.holeEdgeMm ?? 4;
+
+	useEffect(() => {
+		if (!selected || !guidesEditable) setSelectedTextField(null);
+	}, [selected, guidesEditable]);
 	const previewImages = resolveCanvasPreviewImages(item.content, productSpec, {
 		material: p.material,
 		baseColorHex: visual.baseColor,
@@ -768,6 +781,7 @@ function CanvasLabelItem({
 		if (target.closest("[data-resize-handle]")) return;
 		if (target.closest("[data-guide-handle]")) return;
 		if (target.closest("input, textarea, select, button")) return;
+		if (target.closest("[data-text-style-toolbar]")) return;
 		e.stopPropagation();
 		e.preventDefault();
 		onSelect();
@@ -800,7 +814,43 @@ function CanvasLabelItem({
 	const handleClass =
 		"absolute z-30 box-border border border-brick bg-paper shadow-sm";
 
+	const activeTextStyle =
+		selectedTextField != null
+			? resolveTextStyle(
+					item.content.textStyles,
+					item.content.companyPresetContent?.textStyles,
+					selectedTextField,
+				)
+			: null;
+
+	function patchTextStyle(field: TextStyleField, patch: TextStyle) {
+		onContentChange({
+			textStyles: {
+				[field]: patch,
+			},
+		});
+	}
+
 	return (
+		<div className="relative">
+			{guidesEditable && selectedTextField && activeTextStyle ? (
+				<div
+					data-text-style-toolbar
+					className="absolute top-full left-0 z-40 mt-1 min-w-[min(260px,90vw)] rounded-[var(--radius-sm)] border border-line bg-paper p-2 shadow-sm"
+					onClick={(e) => e.stopPropagation()}
+					onPointerDown={(e) => e.stopPropagation()}
+				>
+					<TextStyleControls
+						field={selectedTextField}
+						style={activeTextStyle}
+						onChange={(patch) =>
+							patchTextStyle(selectedTextField, patch)
+						}
+						compact
+						showFieldLabel
+					/>
+				</div>
+			) : null}
 		<div
 			role="button"
 			tabIndex={0}
@@ -808,6 +858,7 @@ function CanvasLabelItem({
 			onClick={(e) => {
 				e.stopPropagation();
 				onSelect();
+				setSelectedTextField(null);
 			}}
 			onKeyDown={(e) => {
 				if (e.key === "Enter" || e.key === " ") {
@@ -945,8 +996,11 @@ function CanvasLabelItem({
 				editable={guidesEditable}
 				logoImageUrl={previewImages.logoUrl}
 				darkSurface={darkLabel}
+				selectedTextField={selectedTextField}
+				onSelectTextField={setSelectedTextField}
 				onContentChange={onContentChange}
 			/>
+		</div>
 		</div>
 	);
 }
@@ -962,10 +1016,12 @@ function missingRing(missing: boolean): string {
 function LabelContentPreview({
 	item,
 	productSpec,
-	widthMm,
+	widthMm: _widthMm,
 	editable,
 	logoImageUrl,
 	darkSurface = false,
+	selectedTextField,
+	onSelectTextField,
 	onContentChange,
 }: {
 	item: DesignItemRecord;
@@ -975,6 +1031,8 @@ function LabelContentPreview({
 	editable: boolean;
 	logoImageUrl?: string;
 	darkSurface?: boolean;
+	selectedTextField: TextStyleField | null;
+	onSelectTextField: (field: TextStyleField | null) => void;
 	onContentChange: (patch: Partial<ItemContent>) => void;
 }) {
 	const c = item.content;
@@ -993,13 +1051,29 @@ function LabelContentPreview({
 	const care = careSymbols
 		.map((s) => CARE_SYMBOL_LABELS[s] ?? s)
 		.join(" ");
-	const fontSize = widthMm < 30 ? 7 : widthMm < 40 ? 8 : 9;
 	const muted = darkSurface ? "text-paper/70" : "text-brown/60";
 	const secondary = darkSurface ? "text-paper/85" : "text-brown";
 	const primary = darkSurface ? "text-paper" : "text-ink";
 	const presetHint = (usingPreset: boolean) => (usingPreset ? muted : "");
 
+	function fieldCss(field: TextStyleField): CSSProperties {
+		const resolved = resolveTextStyle(
+			c.textStyles,
+			c.companyPresetContent?.textStyles,
+			field,
+		);
+		const css = textStyleToCss(resolved, CANVAS_PX_PER_MM);
+		const hasOwnColor =
+			Boolean(c.textStyles?.[field]?.color) ||
+			Boolean(c.companyPresetContent?.textStyles?.[field]?.color);
+		if (darkSurface && !hasOwnColor) {
+			css.color = "#f5f2eb";
+		}
+		return css;
+	}
+
 	function inlineField(
+		field: TextStyleField,
 		displayValue: string,
 		storedValue: string,
 		onSave: (v: string) => void,
@@ -1010,10 +1084,16 @@ function LabelContentPreview({
 		placeholder?: string,
 	) {
 		const value = editable ? storedValue : displayValue;
+		const selected = selectedTextField === field;
+		const style = fieldCss(field);
+		const selectedRing = selected
+			? "ring-1 ring-brick/70 bg-brick/5"
+			: "";
 		if (!editable) {
 			return (
 				<span
-					className={`${className} ${presetHint(usingPreset)} ${missingRing(isMissing)}`}
+					className={`${className} ${presetHint(usingPreset)} ${missingRing(isMissing)} ${selectedRing}`}
+					style={style}
 				>
 					{displayValue || placeholder}
 				</span>
@@ -1022,11 +1102,16 @@ function LabelContentPreview({
 		const Tag = multiline ? "textarea" : "input";
 		return (
 			<Tag
-				className={`${className} ${missingRing(isMissing)} w-full border-0 bg-transparent p-0 text-center text-inherit outline-none focus:ring-1 focus:ring-brick/50 ${presetHint(usingPreset && !storedValue.trim())}`}
+				className={`${className} ${missingRing(isMissing)} ${selectedRing} w-full border-0 bg-transparent p-0 text-center outline-none focus:ring-1 focus:ring-brick/50 ${presetHint(usingPreset && !storedValue.trim())}`}
+				style={style}
 				value={value}
 				placeholder={placeholder ?? displayValue}
 				rows={multiline ? 2 : undefined}
-				onClick={(e) => e.stopPropagation()}
+				onClick={(e) => {
+					e.stopPropagation();
+					onSelectTextField(field);
+				}}
+				onFocus={() => onSelectTextField(field)}
 				onPointerDown={(e) => e.stopPropagation()}
 				onChange={(e) => onSave(e.target.value)}
 			/>
@@ -1036,7 +1121,6 @@ function LabelContentPreview({
 	return (
 		<span
 			className={`flex h-full w-full flex-col justify-center gap-0.5 overflow-hidden px-0.5 py-0.5 text-center leading-tight ${primary} ${editable ? "" : "pointer-events-none"}`}
-			style={{ fontSize }}
 		>
 			{logoImageUrl ? (
 				<img
@@ -1053,10 +1137,11 @@ function LabelContentPreview({
 				</span>
 			) : null}
 			{inlineField(
+				"logoText",
 				displayLogoText,
 				c.logoText,
 				(v) => onContentChange({ logoText: v }),
-				"truncate font-display tracking-wide",
+				"truncate tracking-wide",
 				false,
 				false,
 				!c.logoText.trim(),
@@ -1064,10 +1149,11 @@ function LabelContentPreview({
 			)}
 			{mt !== "size_label"
 				? inlineField(
+						"brandName",
 						displayBrand,
 						c.brandName,
 						(v) => onContentChange({ brandName: v }),
-						`truncate ${secondary}`,
+						"truncate",
 						false,
 						missing.has("brand_name") || missing.has("brand_logo_text"),
 						!c.brandName.trim(),
@@ -1076,10 +1162,11 @@ function LabelContentPreview({
 				: null}
 			{mt === "care_label"
 				? inlineField(
+						"composition",
 						displayComposition,
 						c.composition,
 						(v) => onContentChange({ composition: v }),
-						`line-clamp-3 break-words ${secondary}`,
+						"line-clamp-3 break-words",
 						true,
 						missing.has("composition"),
 						!c.composition.trim(),
@@ -1088,12 +1175,11 @@ function LabelContentPreview({
 				: null}
 			{mt === "care_label" || mt === "size_label"
 				? inlineField(
+						"sizeLabel",
 						displaySize,
 						c.sizeLabel,
 						(v) => onContentChange({ sizeLabel: v }),
-						mt === "size_label"
-							? `truncate font-display text-lg ${primary}`
-							: `truncate ${secondary}`,
+						"truncate",
 						false,
 						missing.has("size_label"),
 						!c.sizeLabel.trim(),
@@ -1134,10 +1220,11 @@ function LabelContentPreview({
 			) : null}
 			{mt === "hangtag"
 				? inlineField(
+						"logoNote",
 						displayNote,
 						c.logoNote,
 						(v) => onContentChange({ logoNote: v }),
-						`line-clamp-2 ${secondary}`,
+						"line-clamp-2",
 						true,
 						false,
 						!c.logoNote.trim(),
