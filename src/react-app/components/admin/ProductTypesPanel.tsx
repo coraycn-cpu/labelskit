@@ -15,6 +15,7 @@ import {
 	patchAdminProductType,
 	resetAdminProductTypeFromCode,
 } from "../../lib/admin-api";
+import { ProductTypePresetImages } from "./ProductTypePresetImages";
 
 export function ProductTypesPanel() {
 	const [types, setTypes] = useState<ProductTypeApiRecord[]>([]);
@@ -285,6 +286,19 @@ export function ProductTypesPanel() {
 								}
 							/>
 						</label>
+						<div>
+							<h3 className="font-display text-base text-ink">预设参考图</h3>
+							<div className="mt-2">
+								<ProductTypePresetImages
+									materialType={active.id}
+									draft={draft}
+									onDraftImagesChange={(presetParamImages) => {
+										patchDraft({ presetParamImages });
+										void refresh();
+									}}
+								/>
+							</div>
+						</div>
 						<div>
 							<h3 className="font-display text-base text-ink">
 								参数定义（{draft.params.length}）

@@ -32,6 +32,16 @@ export interface ProductDimensionBounds {
 	finishedHeightMm: { min: number; max: number };
 }
 
+/** 产品类型级预设参考图（后台上传，存 R2，按参数键 + 取值绑定） */
+export interface PresetParamImage {
+	paramKey: string;
+	value: string;
+	fileName: string;
+	mimeType: string;
+	assetKey: string;
+	uploadedAt: string;
+}
+
 export interface ProductTypeSpec {
 	id: MaterialType;
 	label: string;
@@ -39,6 +49,7 @@ export interface ProductTypeSpec {
 	params: ProductParamSpec[];
 	dimensionBounds: ProductDimensionBounds;
 	materialPresets: string[];
+	presetParamImages?: PresetParamImage[];
 }
 
 function param(
@@ -280,6 +291,7 @@ export interface ProductTypeEditableBody {
 	params: ProductParamSpec[];
 	dimensionBounds: ProductDimensionBounds;
 	materialPresets: string[];
+	presetParamImages?: PresetParamImage[];
 }
 
 export type ProductTypeSource = "code" | "database";
@@ -298,6 +310,7 @@ export function editableBodyFromSpec(spec: ProductTypeSpec): ProductTypeEditable
 		params: spec.params,
 		dimensionBounds: spec.dimensionBounds,
 		materialPresets: spec.materialPresets,
+		presetParamImages: spec.presetParamImages,
 	};
 }
 

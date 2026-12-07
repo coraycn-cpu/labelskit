@@ -9,6 +9,7 @@ import type { ItemContent } from "../../../shared/item-content";
 import { CARE_SYMBOL_LABELS } from "../../../shared/item-content";
 import { recalcExpandedDimensions, withParamDefaults } from "../../../shared/item-params";
 import { defaultSchemaFor } from "../../../shared/parameter-schemas";
+import { CANVAS_BASE_COLOR_SWATCHES } from "../../../shared/canvas-color-swatches";
 import { resolveCanvasPreviewImages } from "../../../shared/param-images";
 import type { ProductTypeSpec } from "../../../shared/product-types";
 import { getProductTypeSpec } from "../../../shared/product-types";
@@ -39,13 +40,6 @@ interface ViewportProps {
 	) => void;
 	resolveProductTypeSpec?: (materialType: DesignItemRecord["materialType"]) => ProductTypeSpec;
 }
-
-const BASE_COLOR_SWATCHES = [
-	{ value: "#f5f2eb", label: "本白" },
-	{ value: "#1a1a1a", label: "黑" },
-	{ value: "#1e3a5f", label: "藏青" },
-	{ value: "#fafafa", label: "漂白" },
-];
 
 const HANGTAG_FINISH = ["哑膜", "光膜", "不覆膜"];
 
@@ -463,7 +457,7 @@ function CanvasItemToolbar({
 			{mt === "main_label" || mt === "size_label" ? (
 				<div className="flex flex-wrap items-center gap-1">
 					<span>底色</span>
-					{BASE_COLOR_SWATCHES.map((s) => (
+					{CANVAS_BASE_COLOR_SWATCHES.map((s) => (
 						<button
 							key={s.value}
 							type="button"
@@ -553,7 +547,10 @@ function CanvasLabelItem({
 	const visual = item.content.canvasVisual ?? {};
 	const hangtagRadius = visual.cornerRadiusMm ?? 0;
 	const holeEdge = visual.holeEdgeMm ?? 4;
-	const previewImages = resolveCanvasPreviewImages(item.content, productSpec);
+	const previewImages = resolveCanvasPreviewImages(item.content, productSpec, {
+		material: p.material,
+		baseColorHex: visual.baseColor,
+	});
 	const labelBg =
 		visual.baseColor ??
 		(item.materialType === "care_label" ? "#fafafa" : "#f5f2eb");

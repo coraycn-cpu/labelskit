@@ -1,6 +1,10 @@
 import type { ItemContent } from "./item-content";
 import type { MaterialType } from "./catalog";
 import {
+	findPresetParamImage,
+	paramValueForPresetLookup,
+} from "./preset-param-images";
+import {
 	getCodeProductTypeSpec,
 	type ParamImageRule,
 	type ProductParamSpec,
@@ -95,6 +99,10 @@ export function previewRoleForParamKey(paramKey: string): ParamImagePreviewRole 
 export function resolveCanvasPreviewImages(
 	content: ItemContent,
 	spec: ProductTypeSpec,
+	item?: {
+		material?: string;
+		baseColorHex?: string;
+	},
 ): {
 	logoUrl?: string;
 	materialTextureUrl?: string;
@@ -106,17 +114,28 @@ export function resolveCanvasPreviewImages(
 		colorSwatchUrl?: string;
 	} = {};
 
-	for (const p of spec.params) {
-		if (p.imageRule === "none") continue;
-		const asset = findParamImage(content, p.key);
-		if (!asset) continue;
-		const url = paramImageFileUrl(asset.assetKey);
-		const role = previewRoleForParamKey(p.key);
+	const apply = (paramKey: string, assetKey: string) => {
+		const url = paramImageFileUrl(assetKey);
+		const role = previewRoleForParamKey(paramKey);
 		if (role === "logo" && !out.logoUrl) out.logoUrl = url;
 		if (role === "material" && !out.materialTextureUrl) {
 			out.materialTextureUrl = url;
 		}
 		if (role === "color" && !out.colorSwatchUrl) out.colorSwatchUrl = url;
+	};
+
+	for (const p of spec.params) {
+		if (p.imageRule === "none") continue;
+		const uploaded = findParamImage(content, p.key);
+		if (uploaded) {
+			apply(p.key, uploaded.assetKey);
+			continue;
+		}
+		if (!item) continue;
+		const value = paramValueForPresetLookup(p, item);
+		if (!value) continue;
+		const preset = findPresetParamImage(spec, p.key, value);
+		if (preset) apply(p.key, preset.assetKey);
 	}
 
 	return out;
