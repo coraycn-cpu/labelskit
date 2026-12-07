@@ -1,9 +1,16 @@
 import { eq, sql } from "drizzle-orm";
 import type { MaterialType } from "../../shared/catalog";
 import {
+	isAllowedPresetImageValue,
+	prunePresetParamImages,
+	removePresetParamImage,
+	upsertPresetParamImage,
+} from "../../shared/preset-param-images";
+import {
 	ALL_PRODUCT_TYPES,
 	buildCodeFallbackProductTypesPayload,
 	buildProductTypesApiPayloadFromSpecs,
+	type PresetParamImage,
 	type ProductTypeEditableBody,
 	type ProductTypeSpec,
 	editableBodyFromSpec,
@@ -172,7 +179,17 @@ export async function updateProductTypeDefinition(
 		materialPresets: Array.isArray(body.materialPresets)
 			? body.materialPresets.filter(Boolean)
 			: code.materialPresets,
+		presetParamImages: Array.isArray(body.presetParamImages)
+			? body.presetParamImages
+			: undefined,
 	};
+	const interim = productTypeSpecFromEditable(materialType, normalized);
+	const presetParamImages = prunePresetParamImages(
+		interim,
+		normalized.presetParamImages,
+	);
+	normalized.presetParamImages =
+		presetParamImages.length > 0 ? presetParamImages : undefined;
 	await db
 		.update(schema.productTypeDefinitions)
 		.set({
@@ -222,4 +239,74 @@ export function productTypeUpdatedAt(db: Db, materialType: MaterialType) {
 		.where(eq(schema.productTypeDefinitions.materialType, materialType))
 		.get()
 		.then((row) => (row ? msToIso(row.updatedAt) : null));
+}
+
+async function readEditableBody(
+	db: Db,
+	materialType: MaterialType,
+): Promise<ProductTypeEditableBody> {
+	const spec = await readProductTypeSpecFromDb(db, materialType);
+	return editableBodyFromSpec(spec);
+}
+
+function sanitizePresetFileName(name: string): string {
+	return name.replace(/[^\w.\-()+\u4e00-\u9fff]/g, "_").slice(0, 120);
+}
+
+export async function uploadProductTypePresetParamImage(
+	db: Db,
+	env: Env,
+	materialType: MaterialType,
+	paramKey: string,
+	value: string,
+	file: File,
+): Promise<ProductTypeSpec> {
+	const storageOk = await ensureProductTypeDefinitions(db);
+	if (!storageOk) throw new ProductTypeDefinitionsStorageError();
+	const spec = await readProductTypeSpecFromDb(db, materialType);
+	const paramDef = spec.params.find((p) => p.key === paramKey);
+	if (!paramDef || paramDef.imageRule === "none") {
+		throw new Error("param_image_not_allowed");
+	}
+	const trimmedValue = value.trim();
+	if (!isAllowedPresetImageValue(spec, paramKey, trimmedValue)) {
+		throw new Error("preset_value_not_allowed");
+	}
+	if (!env.FILES) throw new Error("files_binding_missing");
+
+	const safeName = sanitizePresetFileName(file.name || "preset.png");
+	const assetKey = `product-types/${materialType}/preset-images/${paramKey}/${encodeURIComponent(trimmedValue)}/${crypto.randomUUID()}-${safeName}`;
+	await env.FILES.put(assetKey, file.stream(), {
+		httpMetadata: { contentType: file.type },
+	});
+
+	const body = await readEditableBody(db, materialType);
+	const asset: PresetParamImage = {
+		paramKey,
+		value: trimmedValue,
+		fileName: safeName,
+		mimeType: file.type,
+		assetKey,
+		uploadedAt: new Date().toISOString(),
+	};
+	body.presetParamImages = upsertPresetParamImage(body.presetParamImages, asset);
+	return updateProductTypeDefinition(db, materialType, body);
+}
+
+export async function deleteProductTypePresetParamImage(
+	db: Db,
+	materialType: MaterialType,
+	paramKey: string,
+	value: string,
+): Promise<ProductTypeSpec> {
+	const body = await readEditableBody(db, materialType);
+	body.presetParamImages = removePresetParamImage(
+		body.presetParamImages,
+		paramKey,
+		value.trim(),
+	);
+	if (body.presetParamImages?.length === 0) {
+		body.presetParamImages = undefined;
+	}
+	return updateProductTypeDefinition(db, materialType, body);
 }

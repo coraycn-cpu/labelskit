@@ -189,6 +189,48 @@ export function resetAdminProductTypeFromCode(
 	);
 }
 
+export async function uploadAdminPresetParamImage(
+	materialType: import("../../shared/catalog").MaterialType,
+	paramKey: string,
+	value: string,
+	file: File,
+): Promise<{ productType: import("../../shared/product-types").ProductTypeApiRecord }> {
+	const token = getAdminToken();
+	const form = new FormData();
+	form.append("file", file);
+	form.append("paramKey", paramKey);
+	form.append("value", value);
+	const res = await fetch(
+		`/api/admin/product-types/${encodeURIComponent(materialType)}/preset-images`,
+		{
+			method: "POST",
+			headers: token ? { "X-Admin-Token": token } : {},
+			body: form,
+		},
+	);
+	if (!res.ok) {
+		const body = (await res.json().catch(() => ({}))) as { error?: string };
+		throw new Error(body.error ?? `admin_request_failed:${res.status}`);
+	}
+	return res.json() as Promise<{
+		productType: import("../../shared/product-types").ProductTypeApiRecord;
+	}>;
+}
+
+export function deleteAdminPresetParamImage(
+	materialType: import("../../shared/catalog").MaterialType,
+	paramKey: string,
+	value: string,
+): Promise<{ productType: import("../../shared/product-types").ProductTypeApiRecord }> {
+	return json(
+		`/api/admin/product-types/${encodeURIComponent(materialType)}/preset-images`,
+		{
+			method: "DELETE",
+			body: JSON.stringify({ paramKey, value }),
+		},
+	);
+}
+
 export function listAdminSuites(): Promise<{ suites: StyleSuiteRecord[] }> {
 	return json("/api/admin/suites");
 }

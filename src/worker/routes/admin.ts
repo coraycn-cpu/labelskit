@@ -9,8 +9,10 @@ import type {
 import type { DesignItemParams } from "../../shared/design";
 import {
 	buildProductTypesApiPayload,
+	deleteProductTypePresetParamImage,
 	ProductTypeDefinitionsStorageError,
 	updateProductTypeDefinition,
+	uploadProductTypePresetParamImage,
 	validateProductTypePatch,
 	resetProductTypeToCode,
 } from "../catalog/product-types-store";
@@ -569,6 +571,96 @@ adminRoutes.patch("/product-types/:materialType", async (c) => {
 		throw err;
 	}
 });
+
+adminRoutes.post(
+	"/product-types/:materialType/preset-images",
+	async (c) => {
+		const materialType = c.req.param("materialType");
+		if (
+			!["care_label", "main_label", "size_label", "hangtag"].includes(
+				materialType,
+			)
+		) {
+			return c.json({ error: "product_type_not_allowed" }, 400);
+		}
+		const form = await c.req.formData();
+		const paramKey = String(form.get("paramKey") ?? "").trim();
+		const value = String(form.get("value") ?? "").trim();
+		const file = form.get("file");
+		if (!paramKey || !value) {
+			return c.json({ error: "param_key_value_required" }, 400);
+		}
+		if (!(file instanceof File)) {
+			return c.json({ error: "file_required" }, 400);
+		}
+		if (!file.type.startsWith("image/")) {
+			return c.json({ error: "image_required" }, 400);
+		}
+		const db = createDb(c.env.DB);
+		try {
+			await uploadProductTypePresetParamImage(
+				db,
+				c.env,
+				materialType as MaterialType,
+				paramKey,
+				value,
+				file,
+			);
+			const payload = await buildProductTypesApiPayload(db);
+			const record = payload.productTypes.find((t) => t.id === materialType);
+			return c.json({ productType: record });
+		} catch (err) {
+			if (err instanceof ProductTypeDefinitionsStorageError) {
+				return c.json({ error: err.message }, 503);
+			}
+			const msg = err instanceof Error ? err.message : "upload_failed";
+			if (msg === "files_binding_missing") {
+				return c.json({ error: msg }, 503);
+			}
+			if (msg === "param_image_not_allowed" || msg === "preset_value_not_allowed") {
+				return c.json({ error: msg }, 400);
+			}
+			throw err;
+		}
+	},
+);
+
+adminRoutes.delete(
+	"/product-types/:materialType/preset-images",
+	async (c) => {
+		const materialType = c.req.param("materialType");
+		if (
+			!["care_label", "main_label", "size_label", "hangtag"].includes(
+				materialType,
+			)
+		) {
+			return c.json({ error: "product_type_not_allowed" }, 400);
+		}
+		const body = await c.req.json<{ paramKey?: string; value?: string }>();
+		const paramKey = body.paramKey?.trim();
+		const value = body.value?.trim();
+		if (!paramKey || !value) {
+			return c.json({ error: "param_key_value_required" }, 400);
+		}
+		const db = createDb(c.env.DB);
+		try {
+			await deleteProductTypePresetParamImage(
+				db,
+				materialType as MaterialType,
+				paramKey,
+				value,
+			);
+			const payload = await buildProductTypesApiPayload(db);
+			const record = payload.productTypes.find((t) => t.id === materialType);
+			return c.json({ productType: record });
+		} catch (err) {
+			if (err instanceof ProductTypeDefinitionsStorageError) {
+				return c.json({ error: err.message }, 503);
+			}
+			throw err;
+		}
+	},
+);
 
 adminRoutes.post(
 	"/product-types/:materialType/reset-from-code",
