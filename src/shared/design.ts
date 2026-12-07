@@ -153,6 +153,8 @@ export interface RegisterUploadBody {
 	fileName: string;
 	mimeType: string;
 	kind: UploadFileKind;
+	/** 可选：小图 base64，Worker 写入 R2 FILES */
+	fileBase64?: string;
 }
 
 export interface ConfirmUploadBody {

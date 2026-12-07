@@ -5,6 +5,7 @@ import { aiRoutes } from "./routes/ai";
 import { projectRoutes } from "./routes/projects";
 import { adminRoutes } from "./routes/admin";
 import { productTypeRoutes } from "./routes/product-types";
+import { fileRoutes } from "./routes/files";
 
 const app = new Hono<{ Bindings: Env }>();
 
@@ -67,6 +68,8 @@ app.get("/api/meta", (c) =>
 			"/api/projects/:projectId/items",
 			"/api/projects/:projectId/items/:itemId/upload",
 			"/api/projects/:projectId/items/:itemId/upload/confirm",
+			"/api/projects/:projectId/items/:itemId/param-images/:paramKey",
+			"/api/files/*",
 			"/api/projects/:projectId/items/:itemId/content",
 			"/api/projects/:projectId/items/:itemId",
 			"/api/projects/:projectId/quote",
@@ -107,5 +110,6 @@ app.route("/api/projects", projectRoutes);
 app.route("/api/ai", aiRoutes);
 app.route("/api/admin", adminRoutes);
 app.route("/api/product-types", productTypeRoutes);
+app.route("/api/files", fileRoutes);
 
 export default app;

@@ -5,7 +5,7 @@ import {
 	registerItemUpload,
 } from "../lib/projects-api";
 import type { UploadFileKind } from "../../shared/upload-source";
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 interface UploadSourcePanelProps {
 	projectId: string;
@@ -20,24 +20,31 @@ export function UploadSourcePanel({
 	content,
 	onUpdated,
 }: UploadSourcePanelProps) {
-	const [fileName, setFileName] = useState("brand-logo.pdf");
+	const [fileName, setFileName] = useState("");
 	const [kind, setKind] = useState<UploadFileKind>("legacy_label");
 	const [busy, setBusy] = useState(false);
 	const [error, setError] = useState<string | null>(null);
+	const fileInputRef = useRef<HTMLInputElement>(null);
 
 	const upload = content.uploadSource;
 
-	async function runMockUpload() {
+	async function runUpload(file: File) {
 		setBusy(true);
 		setError(null);
 		try {
+			const buf = await file.arrayBuffer();
+			const bytes = new Uint8Array(buf);
+			let binary = "";
+			for (let i = 0; i < bytes.length; i++) {
+				binary += String.fromCharCode(bytes[i]!);
+			}
 			await registerItemUpload(projectId, itemId, {
-				fileName,
-				mimeType: fileName.toLowerCase().endsWith(".pdf")
-					? "application/pdf"
-					: "image/png",
+				fileName: file.name,
+				mimeType: file.type || "application/octet-stream",
 				kind,
+				fileBase64: btoa(binary),
 			});
+			setFileName(file.name);
 			onUpdated();
 		} catch (e) {
 			setError(e instanceof Error ? e.message : "upload_failed");
@@ -64,18 +71,29 @@ export function UploadSourcePanel({
 
 	return (
 		<fieldset className="space-y-2 border border-line p-3">
-			<legend className="px-1 text-brown">上传 Logo / 已有标签（mock）</legend>
+			<legend className="px-1 text-brown">上传 Logo / 已有标签</legend>
 			<p className="text-[length:var(--text-meta)] text-brown">
 				{UPLOAD_PRODUCTION_DISCLAIMER}
 			</p>
 
 			<label className="block">
-				<span className="text-brown">文件名（模拟选择）</span>
+				<span className="text-brown">文件</span>
 				<input
-					className="mt-0.5 w-full border border-line bg-paper px-2 py-1 text-ink"
-					value={fileName}
-					onChange={(e) => setFileName(e.target.value)}
+					ref={fileInputRef}
+					type="file"
+					accept="image/*,.pdf"
+					disabled={busy}
+					className="mt-0.5 w-full border border-line bg-paper px-2 py-1 text-ink disabled:opacity-50"
+					onChange={(e) => {
+						const f = e.target.files?.[0];
+						if (f) void runUpload(f);
+					}}
 				/>
+				{fileName ? (
+					<p className="mt-0.5 text-[length:var(--text-meta)] text-brown">
+						已选：{fileName}
+					</p>
+				) : null}
 			</label>
 			<label className="block">
 				<span className="text-brown">类型</span>
@@ -89,14 +107,13 @@ export function UploadSourcePanel({
 					<option value="legacy_label">旧标签 / PDF</option>
 				</select>
 			</label>
-			<button
-				type="button"
-				disabled={busy || !fileName.trim()}
-				className="rounded-[var(--radius-sm)] border border-line bg-paper px-3 py-1.5 text-ink disabled:opacity-50"
-				onClick={() => void runMockUpload()}
-			>
-				上传并运行结构化识别
-			</button>
+			{upload?.assetKey && upload.mimeType.startsWith("image/") ? (
+				<img
+					src={`/api/files/${upload.assetKey.split("/").map(encodeURIComponent).join("/")}`}
+					alt=""
+					className="max-h-24 max-w-full border border-line object-contain"
+				/>
+			) : null}
 
 			{upload ? (
 				<div className="space-y-2 rounded-[var(--radius-sm)] bg-linen/40 p-2 text-[length:var(--text-mark)]">

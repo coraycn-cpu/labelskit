@@ -2,6 +2,7 @@
 
 import type { MaterialType } from "./catalog";
 import type { ItemUploadSource } from "./upload-source";
+import type { ParamImageAsset } from "./param-images";
 
 /** 画布视觉选项（product-parameters 画布项；非全部进工单硬字段） */
 export interface ItemCanvasVisual {
@@ -23,6 +24,8 @@ export interface ItemContent {
 	canvasVisual?: ItemCanvasVisual;
 	/** Phase 8：上传识别与确认状态（非可生产源文件） */
 	uploadSource?: ItemUploadSource;
+	/** 按产品参数键存 R2 参考图 / 必传图 */
+	paramImages?: ParamImageAsset[];
 }
 
 export const DEFAULT_ITEM_CONTENT: ItemContent = {

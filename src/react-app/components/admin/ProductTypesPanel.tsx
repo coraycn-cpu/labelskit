@@ -5,7 +5,11 @@ import type {
 	ProductTypeApiRecord,
 	ProductTypeEditableBody,
 } from "../../../shared/product-types";
-import { editableBodyFromSpec } from "../../../shared/product-types";
+import {
+	editableBodyFromSpec,
+	PARAM_IMAGE_RULE_LABELS,
+	type ParamImageRule,
+} from "../../../shared/product-types";
 import {
 	listAdminProductTypes,
 	patchAdminProductType,
@@ -293,6 +297,7 @@ export function ProductTypesPanel() {
 											<th className="px-2 py-1 font-normal">名称</th>
 											<th className="px-2 py-1 font-normal">常见取值</th>
 											<th className="px-2 py-1 font-normal">改法</th>
+											<th className="px-2 py-1 font-normal">图片</th>
 											<th className="px-2 py-1 font-normal">备注</th>
 										</tr>
 									</thead>
@@ -335,6 +340,26 @@ export function ProductTypesPanel() {
 													>
 														<option value="canvas">画布上改</option>
 														<option value="form">必须表单</option>
+													</select>
+												</td>
+												<td className="px-2 py-1">
+													<select
+														className="border border-line px-1 py-0.5"
+														value={p.imageRule ?? "none"}
+														onChange={(e) =>
+															patchParam(index, {
+																imageRule: e.target
+																	.value as ParamImageRule,
+															})
+														}
+													>
+														{(Object.keys(
+															PARAM_IMAGE_RULE_LABELS,
+														) as ParamImageRule[]).map((k) => (
+															<option key={k} value={k}>
+																{PARAM_IMAGE_RULE_LABELS[k]}
+															</option>
+														))}
 													</select>
 												</td>
 												<td className="px-2 py-1">
