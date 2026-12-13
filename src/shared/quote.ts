@@ -116,14 +116,14 @@ function plateAndSampleFees(materialType: MaterialType): {
 	sample: number;
 } {
 	switch (materialType) {
-		case "care_label":
+		case "single_end_care_label":
 			return { plate: 8500, sample: 4500 };
-		case "main_label":
+		case "double_end_main_label":
 			return { plate: 12000, sample: 5500 };
-		case "size_label":
+		case "single_end_main_label":
+			return { plate: 11000, sample: 5200 };
+		case "single_end_size_label":
 			return { plate: 6500, sample: 3500 };
-		case "hangtag":
-			return { plate: 15000, sample: 6000 };
 		default:
 			return { plate: 8000, sample: 4000 };
 	}

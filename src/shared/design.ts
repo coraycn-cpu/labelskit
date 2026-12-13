@@ -32,6 +32,8 @@ export interface DesignItemParams {
 	templateId: string;
 	templateSlug: string;
 	templateName: string;
+	/** 材料主数据 id（可空：仅有 material 文案） */
+	materialId?: string | null;
 	material: string;
 	finishedWidthMm: number;
 	finishedHeightMm: number;
@@ -42,6 +44,10 @@ export interface DesignItemParams {
 	sewPlacement: string;
 	sewEdge: string;
 	seamAllowanceMm: number;
+	/** 两端/单端 Fold Back（mm） */
+	foldBackMm?: number;
+	/** 码标 Size Pip 可见高（mm） */
+	sizePipMm?: number;
 	quantity: number;
 	/** Canvas-synced fold line (0–1 from top); optional until Phase 4+. */
 	foldLineRatio?: number;

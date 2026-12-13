@@ -66,10 +66,10 @@ import { MmCanvasViewport } from "./MmCanvasViewport";
 type RightPanelTab = "params" | "content";
 
 const MATERIAL_LABELS: Record<MaterialType, string> = {
-	care_label: "洗水标",
-	main_label: "主唛",
-	size_label: "码标",
-	hangtag: "吊牌",
+	double_end_main_label: "两端缝主唛",
+	single_end_main_label: "单端缝主唛",
+	single_end_size_label: "单端缝码标",
+	single_end_care_label: "单端缝洗水标",
 };
 
 interface CanvasWorkbenchProps {
@@ -550,7 +550,7 @@ export function CanvasWorkbench({
 		}
 	}
 
-	const missingTypes = (["main_label", "size_label", "care_label", "hangtag"] as const).filter(
+	const missingTypes = (["double_end_main_label", "single_end_size_label", "single_end_care_label", "single_end_main_label"] as const).filter(
 		(mt) => !bundle.items.some((i) => i.materialType === mt),
 	);
 

@@ -168,7 +168,7 @@ function GarmentPreview({
 					strokeWidth="1.5"
 					strokeDasharray="4 4"
 				/>
-				{isNeck && materialType !== "care_label" ? (
+				{isNeck && materialType !== "single_end_care_label" ? (
 					<rect
 						x={100 - labelW / 4}
 						y={38}
@@ -179,7 +179,7 @@ function GarmentPreview({
 						stroke="var(--color-brick)"
 					/>
 				) : null}
-				{isSide || materialType === "care_label" ? (
+				{isSide || materialType === "single_end_care_label" ? (
 					<rect
 						x={isSide ? 158 : 155}
 						y={110}

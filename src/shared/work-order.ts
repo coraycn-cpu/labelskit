@@ -84,10 +84,10 @@ export interface DesignExportPackage {
 }
 
 const MATERIAL_TITLES: Record<MaterialType, string> = {
-	care_label: "洗水标工单",
-	main_label: "主唛工单",
-	size_label: "码标工单",
-	hangtag: "吊牌工单",
+	double_end_main_label: "两端缝主唛工单",
+	single_end_main_label: "单端缝主唛工单",
+	single_end_size_label: "单端缝码标工单",
+	single_end_care_label: "单端缝洗水标工单",
 };
 
 function contentSummary(content: ItemContent): string[] {

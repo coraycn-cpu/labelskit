@@ -70,7 +70,38 @@ export const parameterSchemas = sqliteTable(
 	],
 );
 
-/** Published catalog templates (display + defaults). */
+/**
+ * 材料（材质）主数据 — 图、可选颜色、成分等说明；可跨同类型复用。
+ * 与产品类型并列；后台「材料」菜单维护。
+ */
+export const materials = sqliteTable(
+	"materials",
+	{
+		id: text("id").primaryKey(),
+		slug: text("slug").notNull(),
+		name: text("name").notNull(),
+		imageAssetKey: text("image_asset_key"),
+		colorsJson: text("colors_json").notNull().default("[]"),
+		composition: text("composition").notNull().default(""),
+		description: text("description").notNull().default(""),
+		compatibleProductTypesJson: text("compatible_product_types_json")
+			.notNull()
+			.default("[]"),
+		status: text("status").notNull().default("draft"),
+		createdAt: integer("created_at", { mode: "timestamp_ms" })
+			.notNull()
+			.default(sql`(unixepoch() * 1000)`),
+		updatedAt: integer("updated_at", { mode: "timestamp_ms" })
+			.notNull()
+			.default(sql`(unixepoch() * 1000)`),
+	},
+	(table) => [uniqueIndex("materials_slug_uidx").on(table.slug)],
+);
+
+/**
+ * 实物参考 / 模板（展示给前台客户）。
+ * 绑定材料 + 产品类型 + 规格数值（sewing_spec_json）。
+ */
 export const productTemplates = sqliteTable(
 	"product_templates",
 	{
@@ -78,6 +109,8 @@ export const productTemplates = sqliteTable(
 		slug: text("slug").notNull(),
 		name: text("name").notNull(),
 		materialType: text("material_type").notNull(),
+		/** FK → materials.id；可空兼容旧行 */
+		materialId: text("material_id"),
 		styleTagsJson: text("style_tags_json").notNull().default("[]"),
 		garmentTypesJson: text("garment_types_json").notNull().default("[]"),
 		previewJson: text("preview_json").notNull().default("{}"),
@@ -85,6 +118,8 @@ export const productTemplates = sqliteTable(
 		defaultSize: text("default_size").notNull().default(""),
 		defaultFold: text("default_fold").notNull().default(""),
 		defaultSewPlacement: text("default_sew_placement").notNull().default(""),
+		/** TemplateSewingSpecValues JSON：成品尺寸、折/缝分段、车缝位、示意图 keys */
+		sewingSpecJson: text("sewing_spec_json").notNull().default("{}"),
 		moq: integer("moq").notNull().default(50),
 		referencePriceCents: integer("reference_price_cents").notNull().default(0),
 		supportsSuite: integer("supports_suite", { mode: "boolean" })

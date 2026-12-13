@@ -60,15 +60,15 @@ export function runMockAiAssist(req: AiAssistRequest): AiAssistResponse {
 				touchesProductionParams: true,
 				sewingProposal: {
 					summary:
-						req.params.materialType === "care_label"
+						req.params.materialType === "single_end_care_label"
 							? "洗水标建议侧缝折入，上缘留 2mm 缝份区"
 							: "主唛/码标建议后领中间上缘车缝",
 					sewPlacement:
-						req.params.materialType === "care_label"
+						req.params.materialType === "single_end_care_label"
 							? "侧缝 · 折入侧缝（AI 建议）"
 							: "后领中间 · 上缘车缝（AI 建议）",
 					sewGuideOffsetMm:
-						req.params.materialType === "care_label" ? 2 : 1.5,
+						req.params.materialType === "single_end_care_label" ? 2 : 1.5,
 				},
 			};
 	}

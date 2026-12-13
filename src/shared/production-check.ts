@@ -46,7 +46,7 @@ export function checkSeamPlacement(
 	const careZoneBottom = p.finishedHeightMm * CARE_SYMBOL_ZONE_RATIO;
 
 	if (
-		p.materialType === "care_label" &&
+		p.materialType === "single_end_care_label" &&
 		sewLineY < careZoneBottom &&
 		sewLineY > 0
 	) {

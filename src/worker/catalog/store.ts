@@ -1,11 +1,12 @@
 import { and, desc, eq, or, sql } from "drizzle-orm";
-import type {
-	GarmentType,
-	MaterialType,
-	StyleCard,
-	StylePreview,
-	StyleTag,
-	SuiteCard,
+import {
+	migrateLegacyMaterialType,
+	type GarmentType,
+	type MaterialType,
+	type StyleCard,
+	type StylePreview,
+	type StyleTag,
+	type SuiteCard,
 } from "../../shared/catalog";
 import type { StyleDetailPayload } from "../../shared/design";
 import { buildStyleDetail } from "./detail";
@@ -17,6 +18,10 @@ import type {
 	TemplateRelationRecord,
 	TemplateVersionRecord,
 } from "../../shared/template-admin";
+import {
+	defaultTemplateSewingSpec,
+	type TemplateSewingSpecValues,
+} from "../../shared/sewing-spec";
 import type { Db } from "../db";
 import { schema } from "../db";
 import { DEFAULT_PARAMETER_SCHEMAS } from "./parameter-schemas";
@@ -28,6 +33,7 @@ import {
 	ensureProductTypeDefinitions,
 	getResolvedProductTypeSpec,
 } from "./product-types-store";
+import { seedMaterialsIfEmpty } from "./materials-store";
 import { styleSeed, suiteSeed } from "./seed";
 
 function newId(prefix: string): string {
@@ -48,12 +54,33 @@ function msToIso(ms: number | Date | null | undefined): string {
 	return new Date(n).toISOString();
 }
 
+function parseSewingSpec(
+	raw: string | null | undefined,
+	materialType: MaterialType,
+	row: {
+		defaultSize: string;
+		defaultSewPlacement: string;
+	},
+): TemplateSewingSpecValues {
+	const parsed = parseJson<Partial<TemplateSewingSpecValues>>(raw ?? "{}", {});
+	const fallback = defaultTemplateSewingSpec(materialType);
+	return {
+		...fallback,
+		...parsed,
+		finishedWidthMm: parsed.finishedWidthMm ?? fallback.finishedWidthMm,
+		finishedHeightMm: parsed.finishedHeightMm ?? fallback.finishedHeightMm,
+		sewPlacement: parsed.sewPlacement || row.defaultSewPlacement || fallback.sewPlacement,
+	};
+}
+
 export function rowToStyleCard(row: typeof schema.productTemplates.$inferSelect): StyleCard {
+	const materialType = migrateLegacyMaterialType(row.materialType);
 	return {
 		id: row.id,
 		slug: row.slug,
 		name: row.name,
-		materialType: row.materialType as MaterialType,
+		materialType,
+		materialId: row.materialId ?? null,
 		styleTags: parseJson<StyleTag[]>(row.styleTagsJson, []),
 		garmentTypes: parseJson<GarmentType[]>(row.garmentTypesJson, []),
 		preview: parseJson<StylePreview>(row.previewJson, {
@@ -67,7 +94,9 @@ export function rowToStyleCard(row: typeof schema.productTemplates.$inferSelect)
 		moq: row.moq,
 		referencePriceCents: row.referencePriceCents,
 		supportsSuite: row.supportsSuite,
-		suiteMaterials: parseJson<MaterialType[]>(row.suiteMaterialsJson, []),
+		suiteMaterials: parseJson<string[]>(row.suiteMaterialsJson, []).map(
+			migrateLegacyMaterialType,
+		),
 		isPlaceholder: row.isPlaceholder || undefined,
 		status: row.status === "published" ? "published" : "draft",
 	};
@@ -84,7 +113,9 @@ export function rowToSuiteCard(row: typeof schema.styleSuites.$inferSelect): Sui
 			brandMark: row.name,
 			tone: "paper",
 		}),
-		materials: parseJson<MaterialType[]>(row.materialsJson, []),
+		materials: parseJson<string[]>(row.materialsJson, []).map(
+			migrateLegacyMaterialType,
+		),
 		moq: row.moq,
 		referencePriceLabel: row.referencePriceLabel,
 		referencePriceCents: row.referencePriceCents,
@@ -95,11 +126,13 @@ export function rowToSuiteCard(row: typeof schema.styleSuites.$inferSelect): Sui
 function rowToProductTemplate(
 	row: typeof schema.productTemplates.$inferSelect,
 ): ProductTemplateRecord {
+	const materialType = migrateLegacyMaterialType(row.materialType);
 	return {
 		id: row.id,
 		slug: row.slug,
 		name: row.name,
-		materialType: row.materialType as MaterialType,
+		materialType,
+		materialId: row.materialId ?? null,
 		styleTags: parseJson(row.styleTagsJson, []),
 		garmentTypes: parseJson(row.garmentTypesJson, []),
 		preview: parseJson(row.previewJson, { brandMark: row.name, tone: "paper" }),
@@ -107,10 +140,13 @@ function rowToProductTemplate(
 		defaultSize: row.defaultSize,
 		defaultFold: row.defaultFold,
 		defaultSewPlacement: row.defaultSewPlacement,
+		sewingSpec: parseSewingSpec(row.sewingSpecJson, materialType, row),
 		moq: row.moq,
 		referencePriceCents: row.referencePriceCents,
 		supportsSuite: row.supportsSuite,
-		suiteMaterials: parseJson(row.suiteMaterialsJson, []),
+		suiteMaterials: parseJson<string[]>(row.suiteMaterialsJson, []).map(
+			migrateLegacyMaterialType,
+		),
 		isPlaceholder: row.isPlaceholder || undefined,
 		status: row.status as ProductTemplateRecord["status"],
 		activeVersionId: row.activeVersionId,
@@ -148,11 +184,13 @@ async function seedCatalogFromMock(db: Db): Promise<void> {
 
 	for (const style of styleSeed) {
 		const versionId = newId("tv");
+		const sewingSpec = defaultTemplateSewingSpec(style.materialType);
 		await db.insert(schema.productTemplates).values({
 			id: style.id,
 			slug: style.slug,
 			name: style.name,
 			materialType: style.materialType,
+			materialId: style.materialId ?? null,
 			styleTagsJson: JSON.stringify(style.styleTags),
 			garmentTypesJson: JSON.stringify(style.garmentTypes),
 			previewJson: JSON.stringify(style.preview),
@@ -160,6 +198,10 @@ async function seedCatalogFromMock(db: Db): Promise<void> {
 			defaultSize: style.defaultSize,
 			defaultFold: style.defaultFold,
 			defaultSewPlacement: style.defaultSewPlacement,
+			sewingSpecJson: JSON.stringify({
+				...sewingSpec,
+				sewPlacement: style.defaultSewPlacement || sewingSpec.sewPlacement,
+			}),
 			moq: style.moq,
 			referencePriceCents: style.referencePriceCents,
 			supportsSuite: style.supportsSuite,
@@ -235,10 +277,7 @@ async function seedCatalogFromMock(db: Db): Promise<void> {
 				relatedTemplateId: companion.id,
 				materialType: mt,
 				sortOrder: order++,
-				reason:
-					mt === "hangtag"
-						? "吊牌占位，可与当前系列同步品牌信息"
-						: "同系列默认搭配，品牌视觉一致",
+				reason: "同材料体系配套，品牌视觉一致",
 			});
 		}
 	}
@@ -266,9 +305,65 @@ async function seedCatalogFromMock(db: Db): Promise<void> {
 	}
 }
 
+/** Idempotent columns for staging/production that may lag behind wrangler migrate. */
+export async function ensureProductTemplateSewingColumns(db: Db): Promise<void> {
+	try {
+		await db.run(
+			sql`ALTER TABLE product_templates ADD COLUMN material_id text`,
+		);
+	} catch {
+		/* column exists */
+	}
+	try {
+		await db.run(
+			sql`ALTER TABLE product_templates ADD COLUMN sewing_spec_json text DEFAULT '{}' NOT NULL`,
+		);
+	} catch {
+		/* column exists */
+	}
+}
+
+/** Remap legacy material_type IDs (main_label / hangtag …) → 四类缝制类型 */
+async function migrateLegacyProductTypeIds(db: Db): Promise<void> {
+	const pairs: Array<[string, string]> = [
+		["main_label", "double_end_main_label"],
+		["size_label", "single_end_size_label"],
+		["care_label", "single_end_care_label"],
+		["hangtag", "single_end_main_label"],
+	];
+	for (const [from, to] of pairs) {
+		await db.run(
+			sql`UPDATE product_templates SET material_type = ${to} WHERE material_type = ${from}`,
+		);
+		await db.run(
+			sql`UPDATE templates SET material_type = ${to} WHERE material_type = ${from}`,
+		);
+		await db.run(
+			sql`UPDATE template_relations SET material_type = ${to} WHERE material_type = ${from}`,
+		);
+		await db.run(
+			sql`UPDATE parameter_schemas SET material_type = ${to}, id = ${`schema-${to}`} WHERE material_type = ${from}`,
+		);
+		await db.run(
+			sql`UPDATE design_items SET material_type = ${to} WHERE material_type = ${from}`,
+		);
+	}
+	for (const [from, to] of pairs) {
+		await db.run(
+			sql`UPDATE product_templates SET suite_materials_json = REPLACE(suite_materials_json, ${JSON.stringify(from)}, ${JSON.stringify(to)}) WHERE suite_materials_json LIKE ${"%" + from + "%"}`,
+		);
+		await db.run(
+			sql`UPDATE style_suites SET materials_json = REPLACE(materials_json, ${JSON.stringify(from)}, ${JSON.stringify(to)}) WHERE materials_json LIKE ${"%" + from + "%"}`,
+		);
+	}
+}
+
 export async function ensureCatalogReady(db: Db): Promise<void> {
+	await ensureProductTemplateSewingColumns(db);
+	await migrateLegacyProductTypeIds(db);
 	await ensureParameterSchemas(db);
 	await ensureProductTypeDefinitions(db);
+	await seedMaterialsIfEmpty(db);
 	await seedCatalogFromMock(db);
 }
 

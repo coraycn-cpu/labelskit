@@ -12,6 +12,7 @@ import type {
 	TemplateRelationRecord,
 } from "../../shared/template-admin";
 import { modifiableFieldHints } from "../../shared/product-types";
+import { defaultTemplateSewingSpec } from "../../shared/sewing-spec";
 import type { MaterialType, StyleCard } from "./types";
 import { catalogMeta } from "./seed";
 
@@ -40,7 +41,7 @@ function expandedForFold(
 	if (foldMethod.includes("无折") || foldMethod.includes("平标")) {
 		return { ...finished };
 	}
-	if (materialType === "main_label" && foldMethod.includes("对折")) {
+	if (materialType === "double_end_main_label" && foldMethod.includes("对折")) {
 		return { width: finished.width, height: finished.height * 2 };
 	}
 	if (foldMethod.includes("中折") || foldMethod.includes("对折")) {
@@ -53,12 +54,15 @@ function expandedForFold(
 }
 
 function defaultProcess(materialType: MaterialType, material: string): string {
-	if (materialType === "hangtag") return "四色印刷 · 覆膜（占位）";
-	if (material.includes("织唛") || materialType === "main_label") {
+	if (materialType === "single_end_care_label") {
+		if (material.includes("缎面")) return "缎面转印 · 超声波裁切";
+		if (material.includes("棉带")) return "棉带印刷 · 对折车缝";
+		return "数码转印 · 激光裁切";
+	}
+	if (material.includes("织唛") || materialType.includes("main_label")) {
 		return "高密度织唛 · 锁边";
 	}
 	if (material.includes("缎面")) return "缎面转印 · 超声波裁切";
-	if (material.includes("棉带")) return "棉带印刷 · 对折车缝";
 	return "数码转印 · 激光裁切";
 }
 
@@ -70,10 +74,10 @@ function defaultLanguages(style: StyleCard): string {
 }
 
 function defaultSewEdge(style: StyleCard): string {
-	if (style.materialType === "hangtag") return "—";
+	if (style.defaultSewPlacement.includes("两端夹缝")) return "两端夹缝边";
 	if (style.defaultSewPlacement.includes("侧缝")) return "上缘 / 折入侧缝";
 	if (style.defaultSewPlacement.includes("后领")) return "上缘车缝";
-	return "两端夹缝边";
+	return "上缘车缝";
 }
 
 function leadTimeFor(style: StyleCard): { min: number; max: number; label: string } {
@@ -123,7 +127,7 @@ function buildRecommended(
 			styleName: companion.name,
 			reason:
 				rel.reason ||
-				(rel.materialType === "hangtag"
+				(rel.materialType === "single_end_main_label"
 					? "吊牌占位，可与当前系列同步品牌信息"
 					: "同系列默认搭配，品牌视觉一致"),
 		});
@@ -193,11 +197,14 @@ export function buildStyleDetail(
 		defaultPreset?.itemParams.material ??
 		style.defaultMaterial;
 
+	const sewingDefaults = defaultTemplateSewingSpec(style.materialType);
+
 	let itemDefaults: DesignItemParams = {
 		materialType: style.materialType,
 		templateId: style.id,
 		templateSlug: style.slug,
 		templateName: style.name,
+		materialId: style.materialId ?? null,
 		material,
 		finishedWidthMm: finished.width,
 		finishedHeightMm: finished.height,
@@ -208,7 +215,9 @@ export function buildStyleDetail(
 		sewPlacement:
 			defaultPreset?.itemParams.sewPlacement ?? style.defaultSewPlacement,
 		sewEdge: defaultSewEdge(style),
-		seamAllowanceMm: style.materialType === "hangtag" ? 0 : 3,
+		seamAllowanceMm: sewingDefaults.seamAllowanceMm ?? 3,
+		foldBackMm: sewingDefaults.foldBackMm,
+		sizePipMm: sewingDefaults.sizePipMm,
 		quantity: style.moq,
 		leadTimeDaysMin: lead.min,
 		leadTimeDaysMax: lead.max,

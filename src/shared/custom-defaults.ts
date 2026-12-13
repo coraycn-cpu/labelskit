@@ -1,15 +1,17 @@
-import type { GarmentType, MaterialType } from "./catalog";
+import {
+	PRODUCT_TYPE_IDS,
+	PRODUCT_TYPE_LABELS,
+	type GarmentType,
+	type MaterialType,
+} from "./catalog";
 import type { DesignItemParams, DesignProjectContext } from "./design";
 import { applyItemParamPatch } from "./item-params";
 import { DEFAULT_PARAM_CONFIRMATIONS } from "./param-confirm";
 import { DEFAULT_PARAMETER_SCHEMAS } from "./parameter-schemas";
+import { defaultTemplateSewingSpec } from "./sewing-spec";
 
-export const MATERIAL_TYPE_LABELS: Record<MaterialType, string> = {
-	care_label: "洗水标",
-	main_label: "主唛",
-	size_label: "码标",
-	hangtag: "基本款吊牌",
-};
+export const MATERIAL_TYPE_LABELS: Record<MaterialType, string> =
+	PRODUCT_TYPE_LABELS;
 
 interface MaterialSeed {
 	material: string;
@@ -19,65 +21,68 @@ interface MaterialSeed {
 	process: string;
 	sewPlacement: string;
 	sewEdge: string;
+	foldBackMm?: number;
+	sizePipMm?: number;
+	seamAllowanceMm: number;
 	moq: number;
 	referencePriceCents: number;
 	leadTimeDaysMin: number;
 	leadTimeDaysMax: number;
 }
 
-const SEEDS: Record<MaterialType, MaterialSeed> = {
-	care_label: {
-		material: "涤棉缎面带",
-		finishedWidthMm: 40,
-		finishedHeightMm: 60,
-		foldMethod: "中折",
-		process: "缎面转印 · 超声波裁切",
-		sewPlacement: "侧缝 · 上边车缝",
-		sewEdge: "上缘 / 折入侧缝",
-		moq: 500,
-		referencePriceCents: 18,
+function seedFromSewing(materialType: MaterialType): MaterialSeed {
+	const spec = defaultTemplateSewingSpec(materialType);
+	const foldMethod =
+		materialType === "double_end_main_label"
+			? "两端折"
+			: materialType === "single_end_main_label"
+				? "单端折"
+				: materialType === "single_end_size_label"
+					? "顶缝折"
+					: "中折";
+	const process =
+		materialType === "single_end_care_label"
+			? "缎面转印 · 超声波裁切"
+			: "高密度织唛 · 锁边";
+	const sewEdge =
+		materialType === "double_end_main_label"
+			? "两端夹缝边"
+			: materialType === "single_end_care_label"
+				? "上缘 / 折入侧缝"
+				: "上缘车缝";
+	return {
+		material:
+			materialType === "single_end_care_label"
+				? "涤棉缎面带"
+				: materialType === "single_end_size_label"
+					? "缎面窄幅"
+					: "高密度织唛",
+		finishedWidthMm: spec.finishedWidthMm,
+		finishedHeightMm: spec.finishedHeightMm,
+		foldMethod,
+		process,
+		sewPlacement: spec.sewPlacement,
+		sewEdge,
+		foldBackMm: spec.foldBackMm,
+		sizePipMm: spec.sizePipMm,
+		seamAllowanceMm: spec.seamAllowanceMm ?? 3,
+		moq: materialType === "double_end_main_label" ? 300 : 500,
+		referencePriceCents:
+			materialType === "double_end_main_label"
+				? 28
+				: materialType === "single_end_size_label"
+					? 12
+					: 18,
 		leadTimeDaysMin: 7,
-		leadTimeDaysMax: 10,
-	},
-	main_label: {
-		material: "高密度织唛",
-		finishedWidthMm: 50,
-		finishedHeightMm: 20,
-		foldMethod: "对折",
-		process: "高密度织唛 · 锁边",
-		sewPlacement: "后领中间 · 两端夹缝",
-		sewEdge: "两端夹缝边",
-		moq: 300,
-		referencePriceCents: 28,
-		leadTimeDaysMin: 10,
 		leadTimeDaysMax: 14,
-	},
-	size_label: {
-		material: "缎面窄幅",
-		finishedWidthMm: 25,
-		finishedHeightMm: 15,
-		foldMethod: "无折",
-		process: "缎面转印 · 激光裁切",
-		sewPlacement: "后领 · 上边车缝 / 与主唛叠缝",
-		sewEdge: "上缘车缝",
-		moq: 500,
-		referencePriceCents: 12,
-		leadTimeDaysMin: 7,
-		leadTimeDaysMax: 10,
-	},
-	hangtag: {
-		material: "350g 铜版纸",
-		finishedWidthMm: 45,
-		finishedHeightMm: 80,
-		foldMethod: "无折",
-		process: "四色印刷 · 覆膜（占位）",
-		sewPlacement: "穿绳 / 挂钩（无车缝）",
-		sewEdge: "—",
-		moq: 200,
-		referencePriceCents: 22,
-		leadTimeDaysMin: 8,
-		leadTimeDaysMax: 12,
-	},
+	};
+}
+
+const SEEDS: Record<MaterialType, MaterialSeed> = {
+	double_end_main_label: seedFromSewing("double_end_main_label"),
+	single_end_main_label: seedFromSewing("single_end_main_label"),
+	single_end_size_label: seedFromSewing("single_end_size_label"),
+	single_end_care_label: seedFromSewing("single_end_care_label"),
 };
 
 export type ProjectEntryOrigin =
@@ -114,6 +119,7 @@ export function buildCustomItemParams(
 		templateId: "",
 		templateSlug: "custom",
 		templateName: `自定义 · ${label}`,
+		materialId: null,
 		material: seed.material,
 		finishedWidthMm: seed.finishedWidthMm,
 		finishedHeightMm: seed.finishedHeightMm,
@@ -123,7 +129,9 @@ export function buildCustomItemParams(
 		process: seed.process,
 		sewPlacement: seed.sewPlacement,
 		sewEdge: seed.sewEdge,
-		seamAllowanceMm: materialType === "hangtag" ? 0 : 3,
+		seamAllowanceMm: seed.seamAllowanceMm,
+		foldBackMm: seed.foldBackMm,
+		sizePipMm: seed.sizePipMm,
 		quantity: seed.moq,
 		foldLineRatio: 0.5,
 		safetyInsetMm: 3,
@@ -149,13 +157,8 @@ export function usesCustomItemDefaults(context: DesignProjectContext): boolean {
 	return !context.sourceStyleId;
 }
 
-/** MVP material picker for custom / upload entry (excludes placeholder hangtag from primary flow if needed). */
-export const CUSTOM_START_MATERIALS: MaterialType[] = [
-	"care_label",
-	"main_label",
-	"size_label",
-	"hangtag",
-];
+/** 自定义入口可选的四类缝制产品类型 */
+export const CUSTOM_START_MATERIALS: MaterialType[] = [...PRODUCT_TYPE_IDS];
 
 export function schemaForCustomStart(materialType: MaterialType) {
 	return DEFAULT_PARAMETER_SCHEMAS[materialType];

@@ -44,7 +44,7 @@ assert.equal(mergedField.textStyles?.brandName?.fontFamily, "yahei");
 assert.equal(mergedField.textStyles?.brandName?.fontSizeMm, 3.0);
 assert.equal(mergedField.textStyles?.brandName?.bold, true);
 
-const preset = templateItemContent("main_label", "ACME", ["English"]);
+const preset = templateItemContent("double_end_main_label", "ACME", ["English"]);
 assert.ok(preset.companyPresetContent?.brandName);
 const tryOverwritePreset = mergeItemContent(preset, {
 	companyPresetContent: { brandName: "HACK" },
@@ -92,10 +92,10 @@ const item: DesignItemRecord = {
 	projectId: "p1",
 	templateId: null,
 	source: "template",
-	materialType: "main_label",
+	materialType: "double_end_main_label",
 	name: "主唛",
 	params: {
-		materialType: "main_label",
+		materialType: "double_end_main_label",
 		templateId: "t1",
 		templateSlug: "main",
 		templateName: "Main",

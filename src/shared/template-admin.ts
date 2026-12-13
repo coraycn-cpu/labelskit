@@ -1,5 +1,6 @@
 import type { GarmentType, MaterialType, StylePreview, StyleTag } from "./catalog";
 import type { DesignItemParams } from "./design";
+import type { TemplateSewingSpecValues } from "./sewing-spec";
 
 export type TemplateVersionStatus = "draft" | "published" | "archived";
 
@@ -61,6 +62,8 @@ export interface ProductTemplateRecord {
 	slug: string;
 	name: string;
 	materialType: MaterialType;
+	/** 绑定材料主数据 */
+	materialId: string | null;
 	styleTags: StyleTag[];
 	garmentTypes: GarmentType[];
 	preview: StylePreview;
@@ -68,6 +71,8 @@ export interface ProductTemplateRecord {
 	defaultSize: string;
 	defaultFold: string;
 	defaultSewPlacement: string;
+	/** 规格数值：成品尺寸、折/缝分段、车缝位、示意图 */
+	sewingSpec: TemplateSewingSpecValues;
 	moq: number;
 	referencePriceCents: number;
 	supportsSuite: boolean;

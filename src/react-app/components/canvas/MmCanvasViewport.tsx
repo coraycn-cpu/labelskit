@@ -74,8 +74,6 @@ interface ViewportProps {
 
 type ResizeEdge = "n" | "s" | "e" | "w" | "ne" | "nw" | "se" | "sw";
 
-const HANGTAG_FINISH = ["哑膜", "光膜", "不覆膜"];
-
 function mmToPx(mm: number): number {
 	return mm * CANVAS_PX_PER_MM;
 }
@@ -542,7 +540,10 @@ function CanvasItemToolbar({
 					/>
 				</label>
 			</div>
-			{mt === "main_label" || mt === "size_label" || mt === "care_label" ? (
+			{mt === "double_end_main_label" ||
+			mt === "single_end_main_label" ||
+			mt === "single_end_size_label" ||
+			mt === "single_end_care_label" ? (
 				<div className="flex flex-wrap items-center gap-1">
 					<span>底色</span>
 					{CANVAS_BASE_COLOR_SWATCHES.map((s) => (
@@ -555,45 +556,6 @@ function CanvasItemToolbar({
 							onClick={() => patchVisual({ baseColor: s.value })}
 						/>
 					))}
-				</div>
-			) : null}
-			{mt === "hangtag" ? (
-				<div className="grid grid-cols-2 gap-1">
-					<label className="flex flex-col gap-0.5">
-						<span>表面处理</span>
-						<select
-							className="border border-line bg-linen px-1 py-0.5 text-ink"
-							value={visual.surfaceFinish ?? "哑膜"}
-							onChange={(e) =>
-								patchVisual({ surfaceFinish: e.target.value })
-							}
-						>
-							{HANGTAG_FINISH.map((f) => (
-								<option key={f} value={f}>
-									{f}
-								</option>
-							))}
-						</select>
-					</label>
-					<label className="flex flex-col gap-0.5">
-						<span>圆角 mm</span>
-						<input
-							type="number"
-							min={0}
-							max={6}
-							step={1}
-							className="border border-line bg-linen px-1 py-0.5 text-ink"
-							value={visual.cornerRadiusMm ?? 0}
-							onChange={(e) =>
-								patchVisual({
-									cornerRadiusMm: Math.max(
-										0,
-										Number(e.target.value) || 0,
-									),
-								})
-							}
-						/>
-					</label>
 				</div>
 			) : null}
 		</div>
@@ -637,8 +599,6 @@ function CanvasLabelItem({
 	const h = p.finishedHeightMm;
 	const inset = p.safetyInsetMm;
 	const visual = item.content.canvasVisual ?? {};
-	const hangtagRadius = visual.cornerRadiusMm ?? 0;
-	const holeEdge = visual.holeEdgeMm ?? 4;
 
 	useEffect(() => {
 		if (!selected || !guidesEditable) setSelectedTextField(null);
@@ -650,7 +610,7 @@ function CanvasLabelItem({
 	const labelBg =
 		visual.baseColor ??
 		inferBaseColorFromMaterial(p.material) ??
-		(item.materialType === "care_label" ? "#fafafa" : "#f5f2eb");
+		(item.materialType === "single_end_care_label" ? "#fafafa" : "#f5f2eb");
 	const darkLabel = isDarkBaseColor(labelBg);
 	const labelBgStyle: CSSProperties = {
 		backgroundColor: labelBg,
@@ -884,8 +844,7 @@ function CanvasLabelItem({
 				width: mmToPx(w),
 				height: mmToPx(h),
 				...labelBgStyle,
-				borderRadius:
-					item.materialType === "hangtag" ? mmToPx(hangtagRadius) : 0,
+				borderRadius: 0,
 				color: darkLabel ? "#f5f2eb" : undefined,
 			}}
 		>
@@ -897,13 +856,6 @@ function CanvasLabelItem({
 				>
 					{dimLabel}
 				</span>
-			) : null}
-			{item.materialType === "hangtag" && showGuides ? (
-				<span
-					className="absolute top-0 h-2 w-2 -translate-x-1/2 rounded-full border border-ink/40 bg-linen"
-					style={{ left: mmToPx(holeEdge) }}
-					aria-hidden
-				/>
 			) : null}
 			{showGuides ? (
 				<>
@@ -1067,7 +1019,6 @@ function LabelContentPreview({
 	const displayBrand = effectiveContentText(c, "brandName");
 	const displayComposition = effectiveContentText(c, "composition");
 	const displaySize = effectiveContentText(c, "sizeLabel");
-	const displayNote = effectiveContentText(c, "logoNote");
 	const careSymbols = effectiveCareSymbols(c);
 	const care = careSymbols
 		.map((s) => CARE_SYMBOL_LABELS[s] ?? s)
@@ -1168,7 +1119,7 @@ function LabelContentPreview({
 				!c.logoText.trim(),
 				"Logo 文字",
 			)}
-			{mt !== "size_label"
+			{mt !== "single_end_size_label"
 				? inlineField(
 						"brandName",
 						displayBrand,
@@ -1181,7 +1132,7 @@ function LabelContentPreview({
 						"品牌名",
 					)
 				: null}
-			{mt === "care_label"
+			{mt === "single_end_care_label"
 				? inlineField(
 						"composition",
 						displayComposition,
@@ -1194,7 +1145,7 @@ function LabelContentPreview({
 						"成分文案",
 					)
 				: null}
-			{mt === "care_label" || mt === "size_label"
+			{mt === "single_end_care_label" || mt === "single_end_size_label"
 				? inlineField(
 						"sizeLabel",
 						displaySize,
@@ -1202,19 +1153,19 @@ function LabelContentPreview({
 						(v) => onContentChange({ sizeLabel: v }),
 						"truncate",
 						false,
-						missing.has("size_label"),
+						missing.has("single_end_size_label"),
 						!c.sizeLabel.trim(),
-						mt === "size_label" ? "尺码" : undefined,
+						mt === "single_end_size_label" ? "尺码" : undefined,
 					)
 				: null}
-			{mt === "care_label" && !editable && care ? (
+			{mt === "single_end_care_label" && !editable && care ? (
 				<span
 					className={`truncate ${secondary} ${missingRing(missing.has("care_symbols"))}`}
 				>
 					{care}
 				</span>
 			) : null}
-			{mt === "care_label" && editable ? (
+			{mt === "single_end_care_label" && editable ? (
 				<div
 					className={`flex flex-wrap justify-center gap-0.5 ${missingRing(missing.has("care_symbols"))}`}
 					onClick={(e) => e.stopPropagation()}
@@ -1239,18 +1190,6 @@ function LabelContentPreview({
 					})}
 				</div>
 			) : null}
-			{mt === "hangtag"
-				? inlineField(
-						"logoNote",
-						displayNote,
-						c.logoNote,
-						(v) => onContentChange({ logoNote: v }),
-						"line-clamp-2",
-						true,
-						false,
-						!c.logoNote.trim(),
-					)
-				: null}
 		</span>
 	);
 }

@@ -19,7 +19,7 @@ import { ProductTypePresetImages } from "./ProductTypePresetImages";
 
 export function ProductTypesPanel() {
 	const [types, setTypes] = useState<ProductTypeApiRecord[]>([]);
-	const [selected, setSelected] = useState<MaterialType>("main_label");
+	const [selected, setSelected] = useState<MaterialType>("double_end_main_label");
 	const [draft, setDraft] = useState<ProductTypeEditableBody | null>(null);
 	const [loading, setLoading] = useState(true);
 	const [saving, setSaving] = useState(false);
@@ -120,7 +120,7 @@ export function ProductTypesPanel() {
 	return (
 		<div className="space-y-4">
 			<p className="text-[length:var(--text-body)] text-brown">
-				产品种类固定为四类（不可在后台新建）。可在此修改显示名称与参数定义；新增产品种类仍须在代码中完成。
+				前期四类缝制类型（两端缝主唛 / 单端缝主唛 / 单端缝码标 / 单端缝洗水标）固定，不可在后台新建。可改显示名称与定义；规格含成品尺寸、折/缝分段、车缝位置、示意图位。
 			</p>
 			{message ? (
 				<p className="border border-line bg-ai px-3 py-2 text-brown">{message}</p>
@@ -192,6 +192,27 @@ export function ProductTypesPanel() {
 								/>
 							</label>
 						</div>
+						{active.sewingShape ? (
+							<div className="border border-dashed border-line bg-linen/30 p-3 text-[length:var(--text-meta)] text-brown">
+								<p className="mb-1 font-medium text-ink">工厂规格形态（代码定义）</p>
+								<p>
+									折/缝分段：
+									{active.sewingShape.segments
+										.map((s) => `${s.label}（${s.typicalValues}）`)
+										.join("；")}
+								</p>
+								<p className="mt-1">
+									车缝位置档：
+									{active.sewingShape.sewPlacementOptions
+										.map((o) => o.label)
+										.join("、")}
+								</p>
+								<p className="mt-1">
+									示意图/实物参考位：
+									{active.sewingShape.diagramSlots.map((s) => s.label).join("、")}
+								</p>
+							</div>
+						) : null}
 						<div className="grid gap-2 sm:grid-cols-4 text-[length:var(--text-mark)]">
 							<label className="text-brown">
 								宽 min

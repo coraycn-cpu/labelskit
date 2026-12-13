@@ -100,10 +100,7 @@ function companyPresetGaps(params: DesignItemParams): DefinitionGap[] {
 	if (!p.process?.trim()) {
 		gaps.push({ side: "company", code: "process", label: "工艺" });
 	}
-	if (
-		p.materialType !== "hangtag" &&
-		!p.sewPlacement?.trim()
-	) {
+	if (!p.sewPlacement?.trim()) {
 		gaps.push({ side: "company", code: "sew", label: "车缝位" });
 	}
 	return gaps;
@@ -129,7 +126,8 @@ function customerContentGaps(
 	}
 
 	switch (mt) {
-		case "main_label":
+		case "double_end_main_label":
+		case "single_end_main_label":
 			if (!customerProvidedText(content, "brandName")) {
 				gaps.push({
 					side: "customer",
@@ -138,19 +136,7 @@ function customerContentGaps(
 				});
 			}
 			break;
-		case "hangtag":
-			if (
-				!customerProvidedText(content, "brandName") &&
-				!customerProvidedText(content, "logoText")
-			) {
-				gaps.push({
-					side: "customer",
-					code: "brand_logo_text",
-					label: "品牌名或 Logo 文字",
-				});
-			}
-			break;
-		case "care_label":
+		case "single_end_care_label":
 			if (!customerProvidedText(content, "composition")) {
 				gaps.push({
 					side: "customer",
@@ -166,7 +152,7 @@ function customerContentGaps(
 				});
 			}
 			break;
-		case "size_label":
+		case "single_end_size_label":
 			if (!customerProvidedText(content, "sizeLabel")) {
 				gaps.push({
 					side: "customer",

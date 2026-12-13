@@ -44,7 +44,7 @@ export function ProductParamFields({
 		onChange({ ...draft, ...partial });
 	}
 
-	const showLanguages = materialType === "care_label";
+	const showLanguages = materialType === "single_end_care_label";
 
 	return (
 		<div className="space-y-4">
