@@ -33,7 +33,7 @@ const custom = await postJson<{
 	project: { id: string; context: { entryOrigin?: string } };
 	firstItem: { source: string; params: { expandedHeightMm: number } };
 }>("/api/projects/from-custom", {
-	materialType: "care_label",
+	materialType: "single_end_care_label",
 	itemParams: { quantity: 800, foldMethod: "中折" },
 });
 assert.equal(custom.project.context.entryOrigin, "custom");
@@ -67,7 +67,7 @@ const upload = await postJson<{
 		content: { uploadSource?: { userConfirmedRecognition: boolean } };
 	};
 }>("/api/projects/from-upload", {
-	materialType: "main_label",
+	materialType: "double_end_main_label",
 	fileName: "old-main.pdf",
 	mimeType: "application/pdf",
 	kind: "legacy_label",

@@ -14,7 +14,7 @@ import {
 import { buildWorkOrderBundle } from "../src/shared/work-order";
 
 const baseParams: DesignItemParams = {
-	materialType: "care_label",
+	materialType: "single_end_care_label",
 	templateId: "t1",
 	templateSlug: "care",
 	templateName: "Test",
@@ -42,7 +42,7 @@ const item = {
 	projectId: "p1",
 	templateId: null,
 	source: "template",
-	materialType: "care_label" as const,
+	materialType: "single_end_care_label" as const,
 	name: "洗水标",
 	params: baseParams,
 	content: {
@@ -101,7 +101,7 @@ const risk = computeItemProductionCheck({
 	...baseParams,
 	quantity: 10,
 	sewGuideOffsetMm: 5,
-	materialType: "care_label",
+	materialType: "single_end_care_label",
 });
 assert.equal(risk.status, "risk");
 

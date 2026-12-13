@@ -1,22 +1,19 @@
-import type { MaterialType } from "./catalog";
+import {
+	PRODUCT_TYPE_IDS,
+	PRODUCT_TYPE_LABELS,
+	type MaterialType,
+} from "./catalog";
 import type { ParamFieldDef, ParameterSchemaRecord } from "./template-admin";
 import { getProductTypeSpec, type ProductTypeSpec } from "./product-types";
-
-const FOLD_OPTIONS = [
-	{ value: "平标", label: "平标" },
-	{ value: "中折", label: "中折" },
-	{ value: "对折", label: "对折" },
-	{ value: "无折", label: "无折" },
-	{ value: "端折", label: "端折" },
-];
+import { sewingShapeFor } from "./sewing-spec";
 
 const COMMON_FIELDS: ParamFieldDef[] = [
 	{
 		key: "material",
-		label: "材质",
+		label: "材料名称",
 		type: "text",
 		required: true,
-		editSurface: "canvas",
+		editSurface: "form",
 	},
 	{
 		key: "finishedWidthMm",
@@ -25,7 +22,7 @@ const COMMON_FIELDS: ParamFieldDef[] = [
 		min: 8,
 		max: 120,
 		required: true,
-		editSurface: "canvas",
+		editSurface: "form",
 	},
 	{
 		key: "finishedHeightMm",
@@ -34,15 +31,21 @@ const COMMON_FIELDS: ParamFieldDef[] = [
 		min: 8,
 		max: 150,
 		required: true,
-		editSurface: "canvas",
+		editSurface: "form",
 	},
 	{
 		key: "foldMethod",
-		label: "折法",
+		label: "折法（展示用）",
 		type: "select",
-		options: FOLD_OPTIONS,
+		options: [
+			{ value: "两端折", label: "两端折" },
+			{ value: "单端折", label: "单端折" },
+			{ value: "顶缝折", label: "顶缝折" },
+			{ value: "中折", label: "中折" },
+			{ value: "平标", label: "平标" },
+		],
 		required: true,
-		editSurface: "canvas",
+		editSurface: "form",
 	},
 	{
 		key: "process",
@@ -53,10 +56,37 @@ const COMMON_FIELDS: ParamFieldDef[] = [
 	},
 	{
 		key: "sewPlacement",
-		label: "车缝位",
+		label: "车缝位置",
 		type: "text",
 		required: true,
-		editSurface: "canvas",
+		editSurface: "form",
+	},
+	{
+		key: "foldBackMm",
+		label: "Fold Back (mm)",
+		type: "number",
+		min: 0,
+		max: 30,
+		required: false,
+		editSurface: "form",
+	},
+	{
+		key: "sizePipMm",
+		label: "Size Pip (mm)",
+		type: "number",
+		min: 0,
+		max: 80,
+		required: false,
+		editSurface: "form",
+	},
+	{
+		key: "seamAllowanceMm",
+		label: "Seam Allowance (mm)",
+		type: "number",
+		min: 0,
+		max: 20,
+		required: true,
+		editSurface: "form",
 	},
 	{
 		key: "quantity",
@@ -99,27 +129,6 @@ const FORM_EXTRA_FIELDS: ParamFieldDef[] = [
 	},
 ];
 
-const CARE_SEW_OPTIONS = [
-	{ value: "侧缝 · 上边车缝", label: "侧缝 · 上边车缝" },
-	{ value: "侧缝 · 折入侧缝", label: "侧缝 · 折入侧缝" },
-	{ value: "下摆内侧", label: "下摆内侧" },
-];
-
-const MAIN_SEW_OPTIONS = [
-	{ value: "后领中间 · 两端夹缝", label: "后领中间 · 两端夹缝" },
-	{ value: "后领中间 · 对折夹缝", label: "后领中间 · 对折夹缝" },
-	{ value: "后领 · 上边车缝", label: "后领 · 上边车缝" },
-];
-
-const SIZE_SEW_OPTIONS = [
-	{ value: "后领 · 上边车缝 / 与主唛叠缝", label: "后领 · 与主唛叠缝" },
-	{ value: "后领偏左 · 上边车缝", label: "后领偏左" },
-];
-
-const HANGTAG_SEW_OPTIONS = [
-	{ value: "穿绳 / 挂钩（无车缝）", label: "穿绳 / 挂钩" },
-];
-
 function withSewPlacement(
 	fields: ParamFieldDef[],
 	options: { value: string; label: string }[],
@@ -129,44 +138,27 @@ function withSewPlacement(
 	);
 }
 
+function schemaForType(materialType: MaterialType): Omit<
+	ParameterSchemaRecord,
+	"updatedAt"
+> {
+	const shape = sewingShapeFor(materialType);
+	return {
+		id: `schema-${materialType}`,
+		materialType,
+		label: PRODUCT_TYPE_LABELS[materialType],
+		fields: withSewPlacement([...COMMON_FIELDS], shape.sewPlacementOptions),
+	};
+}
+
 export const DEFAULT_PARAMETER_SCHEMAS: Record<
 	MaterialType,
 	Omit<ParameterSchemaRecord, "updatedAt">
 > = {
-	care_label: {
-		id: "schema-care_label",
-		materialType: "care_label",
-		label: "洗水标",
-		fields: withSewPlacement([...COMMON_FIELDS], CARE_SEW_OPTIONS),
-	},
-	main_label: {
-		id: "schema-main_label",
-		materialType: "main_label",
-		label: "主唛",
-		fields: withSewPlacement([...COMMON_FIELDS], MAIN_SEW_OPTIONS),
-	},
-	size_label: {
-		id: "schema-size_label",
-		materialType: "size_label",
-		label: "码标",
-		fields: withSewPlacement([...COMMON_FIELDS], SIZE_SEW_OPTIONS),
-	},
-	hangtag: {
-		id: "schema-hangtag",
-		materialType: "hangtag",
-		label: "基本款吊牌",
-		fields: withSewPlacement(
-			COMMON_FIELDS.map((f) =>
-				f.key === "foldMethod"
-					? {
-							...f,
-							options: [{ value: "无折", label: "无折" }],
-						}
-					: f,
-			),
-			HANGTAG_SEW_OPTIONS,
-		),
-	},
+	double_end_main_label: schemaForType("double_end_main_label"),
+	single_end_main_label: schemaForType("single_end_main_label"),
+	single_end_size_label: schemaForType("single_end_size_label"),
+	single_end_care_label: schemaForType("single_end_care_label"),
 };
 
 export function defaultSchemaFor(materialType: MaterialType) {
@@ -242,11 +234,5 @@ export function schemaRecordFromCode(
 }
 
 export function allSchemasFromCode(): ParameterSchemaRecord[] {
-	const types: MaterialType[] = [
-		"main_label",
-		"size_label",
-		"care_label",
-		"hangtag",
-	];
-	return types.map((t) => schemaRecordFromCode(t));
+	return PRODUCT_TYPE_IDS.map((t) => schemaRecordFromCode(t));
 }

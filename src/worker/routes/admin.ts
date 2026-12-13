@@ -16,6 +16,16 @@ import {
 	validateProductTypePatch,
 	resetProductTypeToCode,
 } from "../catalog/product-types-store";
+import {
+	createMaterial,
+	deleteMaterial,
+	getMaterial,
+	listMaterials,
+	updateMaterial,
+} from "../catalog/materials-store";
+import type { MaterialWritableBody } from "../../shared/materials";
+import { PRODUCT_TYPE_IDS } from "../../shared/catalog";
+import { defaultTemplateSewingSpec } from "../../shared/sewing-spec";
 import type {
 	ParameterPresetRecord,
 	PublishCheckResult,
@@ -48,6 +58,51 @@ adminRoutes.get("/auth-status", (c) =>
 
 adminRoutes.use("/*", requireAdminToken);
 
+adminRoutes.get("/materials", async (c) => {
+	const db = createDb(c.env.DB);
+	await ensureCatalogReady(db);
+	const materials = await listMaterials(db);
+	return c.json({ materials });
+});
+
+adminRoutes.get("/materials/:id", async (c) => {
+	const db = createDb(c.env.DB);
+	const material = await getMaterial(db, c.req.param("id"));
+	if (!material) return c.json({ error: "material_not_found" }, 404);
+	return c.json({ material });
+});
+
+adminRoutes.post("/materials", async (c) => {
+	const db = createDb(c.env.DB);
+	const body = await c.req.json<MaterialWritableBody>();
+	try {
+		const material = await createMaterial(db, body);
+		return c.json({ material }, 201);
+	} catch (err) {
+		const msg = err instanceof Error ? err.message : "material_create_failed";
+		return c.json({ error: msg }, 400);
+	}
+});
+
+adminRoutes.patch("/materials/:id", async (c) => {
+	const db = createDb(c.env.DB);
+	const body = await c.req.json<MaterialWritableBody>();
+	try {
+		const material = await updateMaterial(db, c.req.param("id"), body);
+		return c.json({ material });
+	} catch (err) {
+		const msg = err instanceof Error ? err.message : "material_update_failed";
+		const status = msg === "material_not_found" ? 404 : 400;
+		return c.json({ error: msg }, status);
+	}
+});
+
+adminRoutes.delete("/materials/:id", async (c) => {
+	const db = createDb(c.env.DB);
+	await deleteMaterial(db, c.req.param("id"));
+	return c.json({ ok: true });
+});
+
 adminRoutes.get("/templates", async (c) => {
 	const db = createDb(c.env.DB);
 	await ensureCatalogReady(db);
@@ -77,6 +132,7 @@ interface TemplateBody {
 	slug?: string;
 	name?: string;
 	materialType?: MaterialType;
+	materialId?: string | null;
 	styleTags?: StyleTag[];
 	garmentTypes?: GarmentType[];
 	preview?: StylePreview;
@@ -84,6 +140,7 @@ interface TemplateBody {
 	defaultSize?: string;
 	defaultFold?: string;
 	defaultSewPlacement?: string;
+	sewingSpec?: import("../../shared/sewing-spec").TemplateSewingSpecValues;
 	moq?: number;
 	referencePriceCents?: number;
 	supportsSuite?: boolean;
@@ -109,11 +166,14 @@ adminRoutes.post("/templates", async (c) => {
 	const versionId = newId("tv");
 	const now = new Date();
 
+	const sewingSpec =
+		body.sewingSpec ?? defaultTemplateSewingSpec(body.materialType);
 	await db.insert(schema.productTemplates).values({
 		id,
 		slug,
 		name: body.name,
 		materialType: body.materialType,
+		materialId: body.materialId ?? null,
 		styleTagsJson: JSON.stringify(body.styleTags ?? ["minimal"]),
 		garmentTypesJson: JSON.stringify(body.garmentTypes ?? ["tee"]),
 		previewJson: JSON.stringify(
@@ -122,7 +182,9 @@ adminRoutes.post("/templates", async (c) => {
 		defaultMaterial: body.defaultMaterial ?? "",
 		defaultSize: body.defaultSize ?? "40×60mm",
 		defaultFold: body.defaultFold ?? "中折",
-		defaultSewPlacement: body.defaultSewPlacement ?? "",
+		defaultSewPlacement:
+			body.defaultSewPlacement ?? sewingSpec.sewPlacement ?? "",
+		sewingSpecJson: JSON.stringify(sewingSpec),
 		moq: body.moq ?? 50,
 		referencePriceCents: body.referencePriceCents ?? 0,
 		supportsSuite: body.supportsSuite ?? false,
@@ -200,6 +262,20 @@ adminRoutes.patch("/templates/:id", async (c) => {
 	if (body.defaultFold != null) patch.defaultFold = body.defaultFold;
 	if (body.defaultSewPlacement != null) {
 		patch.defaultSewPlacement = body.defaultSewPlacement;
+	}
+	if (body.materialId !== undefined) patch.materialId = body.materialId;
+	if (body.sewingSpec != null) {
+		patch.sewingSpecJson = JSON.stringify(body.sewingSpec);
+		if (body.sewingSpec.sewPlacement && body.defaultSewPlacement == null) {
+			patch.defaultSewPlacement = body.sewingSpec.sewPlacement;
+		}
+		if (
+			body.sewingSpec.finishedWidthMm &&
+			body.sewingSpec.finishedHeightMm &&
+			body.defaultSize == null
+		) {
+			patch.defaultSize = `${body.sewingSpec.finishedWidthMm}×${body.sewingSpec.finishedHeightMm}mm`;
+		}
 	}
 	if (body.moq != null) patch.moq = body.moq;
 	if (body.referencePriceCents != null) {
@@ -577,9 +653,7 @@ adminRoutes.post(
 	async (c) => {
 		const materialType = c.req.param("materialType");
 		if (
-			!["care_label", "main_label", "size_label", "hangtag"].includes(
-				materialType,
-			)
+			!PRODUCT_TYPE_IDS.includes(materialType as import("../../shared/catalog").MaterialType)
 		) {
 			return c.json({ error: "product_type_not_allowed" }, 400);
 		}
@@ -630,9 +704,7 @@ adminRoutes.delete(
 	async (c) => {
 		const materialType = c.req.param("materialType");
 		if (
-			!["care_label", "main_label", "size_label", "hangtag"].includes(
-				materialType,
-			)
+			!PRODUCT_TYPE_IDS.includes(materialType as import("../../shared/catalog").MaterialType)
 		) {
 			return c.json({ error: "product_type_not_allowed" }, 400);
 		}
@@ -668,9 +740,7 @@ adminRoutes.post(
 		const db = createDb(c.env.DB);
 		const materialType = c.req.param("materialType");
 		if (
-			!["care_label", "main_label", "size_label", "hangtag"].includes(
-				materialType,
-			)
+			!PRODUCT_TYPE_IDS.includes(materialType as import("../../shared/catalog").MaterialType)
 		) {
 			return c.json({ error: "product_type_not_allowed" }, 400);
 		}

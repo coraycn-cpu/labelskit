@@ -248,3 +248,34 @@ export function updateAdminSuite(
 export function bootstrapAdminSeed(): Promise<{ ok: boolean }> {
 	return json("/api/admin/seed-bootstrap", { method: "POST", body: "{}" });
 }
+
+export function listAdminMaterials(): Promise<{
+	materials: import("../../shared/materials").MaterialRecord[];
+}> {
+	return json("/api/admin/materials");
+}
+
+export function createAdminMaterial(
+	body: import("../../shared/materials").MaterialWritableBody,
+): Promise<{ material: import("../../shared/materials").MaterialRecord }> {
+	return json("/api/admin/materials", {
+		method: "POST",
+		body: JSON.stringify(body),
+	});
+}
+
+export function updateAdminMaterial(
+	id: string,
+	body: import("../../shared/materials").MaterialWritableBody,
+): Promise<{ material: import("../../shared/materials").MaterialRecord }> {
+	return json(`/api/admin/materials/${encodeURIComponent(id)}`, {
+		method: "PATCH",
+		body: JSON.stringify(body),
+	});
+}
+
+export function deleteAdminMaterial(id: string): Promise<{ ok: boolean }> {
+	return json(`/api/admin/materials/${encodeURIComponent(id)}`, {
+		method: "DELETE",
+	});
+}

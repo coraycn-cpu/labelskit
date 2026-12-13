@@ -8,28 +8,28 @@ const PLACEMENTS: {
 	sewHint: string;
 }[] = [
 	{
-		materialType: "main_label",
-		title: "主唛",
-		description: "缝制于后领中间，两端夹在领片与衣身缝份内，Logo 朝外。",
+		materialType: "double_end_main_label",
+		title: "两端缝主唛",
+		description: "缝制于后领中间，两端夹在领片与衣身缝份内，两侧 Fold Back，Logo 朝外。",
 		sewHint: "后领中间 · 两端夹缝",
 	},
 	{
-		materialType: "size_label",
-		title: "码标",
-		description: "通常位于后领内侧或主唛旁，尺码信息朝向穿着者。",
+		materialType: "single_end_main_label",
+		title: "单端缝主唛",
+		description: "后领上边车缝或对折夹缝；单侧 Fold Back。",
+		sewHint: "后领中间 · 上边车缝",
+	},
+	{
+		materialType: "single_end_size_label",
+		title: "单端缝码标",
+		description: "通常位于后领内侧或主唛旁，Size Pip 可见，尺码朝向穿着者。",
 		sewHint: "后领 · 与主唛叠缝",
 	},
 	{
-		materialType: "care_label",
-		title: "洗水标",
-		description: "缝制于侧缝下摆区域，折入内侧，成分与护理符号朝内。",
+		materialType: "single_end_care_label",
+		title: "单端缝洗水标",
+		description: "侧缝顶 Seam Allowance；成分与洗涤符号朝内。",
 		sewHint: "侧缝 · 上边车缝",
-	},
-	{
-		materialType: "hangtag",
-		title: "吊牌（占位）",
-		description: "穿绳挂于领口或袖扣位，无车缝工艺（MVP 占位说明）。",
-		sewHint: "穿绳 / 挂钩",
 	},
 ];
 
@@ -86,10 +86,12 @@ function GarmentPlacementDiagram({
 	materialType: MaterialType;
 	label: string;
 }) {
-	const isSide = materialType === "care_label";
+	const isSide = materialType === "single_end_care_label";
 	const isNeck =
-		materialType === "main_label" || materialType === "size_label";
-	const isTag = materialType === "hangtag";
+		materialType === "double_end_main_label" ||
+		materialType === "single_end_main_label" ||
+		materialType === "single_end_size_label";
+	const isTag = false;
 
 	return (
 		<div className="flex flex-col items-center gap-2 rounded-[var(--radius-sm)] border border-dashed border-line bg-linen/40 p-4">

@@ -26,7 +26,7 @@ interface SwatchPreviewProps {
 
 export function SwatchPreview({
 	preview,
-	kind = "care_label",
+	kind = "single_end_care_label",
 	badge,
 }: SwatchPreviewProps) {
 	const surface = labelTone[preview.tone];
@@ -70,7 +70,7 @@ export function SwatchPreview({
 						<span className="block text-[length:var(--text-mark)]">M</span>
 					</div>
 				</div>
-			) : kind === "main_label" ? (
+			) : kind === "double_end_main_label" ? (
 				<div
 					className={`relative flex min-w-[11rem] max-w-[85%] items-center justify-center border px-5 py-3 ${surface}`}
 				>
@@ -87,7 +87,7 @@ export function SwatchPreview({
 						) : null}
 					</div>
 				</div>
-			) : kind === "size_label" ? (
+			) : kind === "single_end_size_label" ? (
 				<div
 					className={`relative flex w-16 flex-col items-center border px-2 pb-3 pt-4 text-center ${surface}`}
 				>
@@ -101,19 +101,21 @@ export function SwatchPreview({
 						</span>
 					) : null}
 				</div>
-			) : kind === "hangtag" ? (
+			) : kind === "single_end_main_label" ? (
 				<div
-					className={`relative flex w-24 flex-col items-center border px-2.5 pb-4 pt-5 text-center ${surface}`}
+					className={`relative flex min-w-[11rem] max-w-[85%] items-center justify-center border px-5 py-3 ${surface}`}
 				>
-					<span className="mb-2 h-2.5 w-2.5 rounded-full border border-brown/60 bg-linen" />
-					<span className="font-display text-xs tracking-wider">
-						{preview.brandMark}
-					</span>
-					{preview.subtitle ? (
-						<span className="mt-1.5 text-[length:var(--text-mark)] opacity-75">
-							{preview.subtitle}
+					<span className="absolute inset-x-2 top-1.5 border-t border-dashed border-brick/75" />
+					<div className="text-center">
+						<span className="block font-display text-sm tracking-[0.08em]">
+							{preview.brandMark}
 						</span>
-					) : null}
+						{preview.subtitle ? (
+							<span className="mt-0.5 block text-[length:var(--text-mark)] opacity-75">
+								{preview.subtitle}
+							</span>
+						) : null}
+					</div>
 				</div>
 			) : (
 				<div

@@ -35,7 +35,7 @@ export function recalcExpandedDimensions(
 	if (foldMethod.includes("无折") || foldMethod.includes("平标")) {
 		return { expandedWidthMm: finished.width, expandedHeightMm: finished.height };
 	}
-	if (materialType === "main_label" && foldMethod.includes("对折")) {
+	if (materialType === "double_end_main_label" && foldMethod.includes("对折")) {
 		return {
 			expandedWidthMm: finished.width,
 			expandedHeightMm: finished.height * 2,

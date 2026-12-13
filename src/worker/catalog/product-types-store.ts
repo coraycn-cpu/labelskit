@@ -20,6 +20,7 @@ import {
 	mergeParamsWithCodeDefaults,
 	productTypeSpecFromEditable,
 } from "../../shared/product-types";
+import { sewingShapeFor } from "../../shared/sewing-spec";
 import { createDb, schema } from "../db";
 
 type Db = ReturnType<typeof createDb>;
@@ -118,6 +119,7 @@ async function readProductTypeSpecFromDb(
 	const merged = {
 		...body,
 		params: mergeParamsWithCodeDefaults(body.params, code.params),
+		sewingShape: body.sewingShape ?? code.sewingShape ?? sewingShapeFor(materialType),
 	};
 	return productTypeSpecFromEditable(materialType, merged);
 }
@@ -179,6 +181,7 @@ export async function updateProductTypeDefinition(
 		materialPresets: Array.isArray(body.materialPresets)
 			? body.materialPresets.filter(Boolean)
 			: code.materialPresets,
+		sewingShape: body.sewingShape ?? code.sewingShape ?? sewingShapeFor(materialType),
 		presetParamImages: Array.isArray(body.presetParamImages)
 			? body.presetParamImages
 			: undefined,

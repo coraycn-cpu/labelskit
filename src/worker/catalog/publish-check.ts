@@ -7,9 +7,10 @@ import type {
 import type { ProductTemplateRecord } from "../../shared/template-admin";
 
 const MVP_MATERIALS: MaterialType[] = [
-	"care_label",
-	"main_label",
-	"size_label",
+	"double_end_main_label",
+	"single_end_main_label",
+	"single_end_size_label",
+	"single_end_care_label",
 ];
 
 export function runPublishCheck(input: {
@@ -23,7 +24,9 @@ export function runPublishCheck(input: {
 
 	if (!template.name.trim()) errors.push("模板名称不能为空");
 	if (!template.slug.trim()) errors.push("slug 不能为空");
-	if (!template.defaultMaterial.trim()) errors.push("默认材质不能为空");
+	if (!template.materialId && !template.defaultMaterial.trim()) {
+		errors.push("须绑定材料主数据或填写默认材料名称");
+	}
 	if (!template.defaultSize.trim()) errors.push("默认尺寸不能为空");
 	if (!template.preview?.brandMark?.trim()) {
 		errors.push("预览品牌标识不能为空");
@@ -33,8 +36,8 @@ export function runPublishCheck(input: {
 		warnings.push("参考单价为 0，前端将显示异常价格");
 	}
 
-	if (!MVP_MATERIALS.includes(template.materialType) && !template.isPlaceholder) {
-		warnings.push("非 MVP 物料类型，确认是否为吊牌占位");
+	if (!MVP_MATERIALS.includes(template.materialType)) {
+		errors.push("产品类型必须是前期四类缝制类型之一");
 	}
 
 	if (presets.length === 0) {

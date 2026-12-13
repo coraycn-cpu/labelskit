@@ -22,7 +22,7 @@ export function CustomStartPage() {
 	const navigate = useNavigate();
 	const [tab, setTab] = useState<StartTab>("params");
 	const [materialType, setMaterialType] =
-		useState<MaterialType>("care_label");
+		useState<MaterialType>("single_end_care_label");
 	const [brandName, setBrandName] = useState("YOUR BRAND");
 	const [styleCode, setStyleCode] = useState("CUSTOM-001");
 	const [draft, setDraft] = useState<Partial<DesignItemParams>>({});

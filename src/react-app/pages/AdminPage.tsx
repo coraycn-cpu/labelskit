@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { MaterialType } from "../../shared/catalog";
 import type { ProductTemplateRecord } from "../../shared/template-admin";
+import { MaterialsPanel } from "../components/admin/MaterialsPanel";
 import { ProductTypesPanel } from "../components/admin/ProductTypesPanel";
 import {
 	addTemplatePreset,
@@ -19,13 +20,13 @@ import {
 } from "../lib/admin-api";
 
 const MATERIAL_OPTIONS: { id: MaterialType; label: string }[] = [
-	{ id: "care_label", label: "洗水标" },
-	{ id: "main_label", label: "主唛" },
-	{ id: "size_label", label: "码标" },
-	{ id: "hangtag", label: "基本款吊牌" },
+	{ id: "double_end_main_label", label: "两端缝主唛" },
+	{ id: "single_end_main_label", label: "单端缝主唛" },
+	{ id: "single_end_size_label", label: "单端缝码标" },
+	{ id: "single_end_care_label", label: "单端缝洗水标" },
 ];
 
-type AdminSection = "templates" | "product-types";
+type AdminSection = "materials" | "product-types" | "templates";
 
 export function AdminPage() {
 	const [authRequired, setAuthRequired] = useState<boolean | null>(null);
@@ -109,10 +110,13 @@ export function AdminPage() {
 		await updateAdminTemplate(selected.id, {
 			name: selected.name,
 			slug: selected.slug,
+			materialType: selected.materialType,
+			materialId: selected.materialId,
 			defaultMaterial: selected.defaultMaterial,
 			defaultSize: selected.defaultSize,
 			defaultFold: selected.defaultFold,
 			defaultSewPlacement: selected.defaultSewPlacement,
+			sewingSpec: selected.sewingSpec,
 			moq: selected.moq,
 			referencePriceCents: selected.referencePriceCents,
 			supportsSuite: selected.supportsSuite,
@@ -120,7 +124,7 @@ export function AdminPage() {
 		});
 		await refreshList();
 		await loadBundle(selected.id);
-		setMessage("已保存模板基础信息");
+		setMessage("已保存实物参考基础信息");
 	}
 
 	async function handlePublish() {
@@ -154,9 +158,9 @@ export function AdminPage() {
 		if (!name?.trim()) return;
 		const materialType =
 			(window.prompt(
-				"物料类型：care_label / main_label / size_label / hangtag",
-				"care_label",
-			) as MaterialType) || "care_label";
+				"产品类型：double_end_main_label / single_end_main_label / single_end_size_label / single_end_care_label",
+				"double_end_main_label",
+			) as MaterialType) || "double_end_main_label";
 		const { template } = await createAdminTemplate({
 			name: name.trim(),
 			materialType,
@@ -239,10 +243,16 @@ export function AdminPage() {
 				</p>
 			) : null}
 			<p className="text-[length:var(--text-meta)] text-ochre">
-				后台 · 产品类型（只读）与模板中心
+				后台 · 材料 | 产品类型 | 实物参考/模板
 			</p>
 			<div className="flex flex-wrap gap-2">
-				{(["product-types", "templates"] as const).map((id) => (
+				{(
+					[
+						["materials", "材料"],
+						["product-types", "产品类型"],
+						["templates", "实物参考/模板"],
+					] as const
+				).map(([id, label]) => (
 					<button
 						key={id}
 						type="button"
@@ -253,17 +263,19 @@ export function AdminPage() {
 						}`}
 						onClick={() => setSection(id)}
 					>
-						{id === "product-types" ? "产品类型" : "模板管理"}
+						{label}
 					</button>
 				))}
 			</div>
-			{section === "product-types" ? (
+			{section === "materials" ? (
+				<MaterialsPanel />
+			) : section === "product-types" ? (
 				<ProductTypesPanel />
 			) : (
 				<>
 			<div className="flex flex-wrap items-end justify-between gap-3">
 				<h1 className="font-display text-[length:var(--text-hero)]">
-					模板管理
+					实物参考 / 模板
 				</h1>
 				<button
 					type="button"
@@ -382,7 +394,7 @@ export function AdminPage() {
 								/>
 							</label>
 							<label className="block text-[length:var(--text-mark)] text-brown">
-								物料类型
+								产品类型
 								<select
 									className="mt-0.5 w-full border border-line bg-paper px-2 py-1 text-ink"
 									value={selected.materialType}
@@ -400,6 +412,19 @@ export function AdminPage() {
 								</select>
 							</label>
 							<label className="block text-[length:var(--text-mark)] text-brown">
+								材料 ID（主数据）
+								<input
+									className="mt-0.5 w-full border border-line bg-paper px-2 py-1 text-ink"
+									value={selected.materialId ?? ""}
+									placeholder="如 mat-poly-damask"
+									onChange={(e) =>
+										patchSelected({
+											materialId: e.target.value.trim() || null,
+										})
+									}
+								/>
+							</label>
+							<label className="block text-[length:var(--text-mark)] text-brown">
 								参考单价（美分）
 								<input
 									type="number"
@@ -413,7 +438,7 @@ export function AdminPage() {
 								/>
 							</label>
 							<label className="block text-[length:var(--text-mark)] text-brown">
-								默认材质
+								材料名称（展示）
 								<input
 									className="mt-0.5 w-full border border-line bg-paper px-2 py-1 text-ink"
 									value={selected.defaultMaterial}
@@ -431,6 +456,70 @@ export function AdminPage() {
 									value={selected.defaultSize}
 									onChange={(e) =>
 										patchSelected({ defaultSize: e.target.value })
+									}
+								/>
+							</label>
+							<label className="block text-[length:var(--text-mark)] text-brown">
+								车缝位置
+								<input
+									className="mt-0.5 w-full border border-line bg-paper px-2 py-1 text-ink"
+									value={selected.defaultSewPlacement}
+									onChange={(e) =>
+										patchSelected({
+											defaultSewPlacement: e.target.value,
+											sewingSpec: {
+												...selected.sewingSpec,
+												sewPlacement: e.target.value,
+											},
+										})
+									}
+								/>
+							</label>
+							<label className="block text-[length:var(--text-mark)] text-brown">
+								Fold Back (mm)
+								<input
+									type="number"
+									className="mt-0.5 w-full border border-line bg-paper px-2 py-1 text-ink"
+									value={selected.sewingSpec?.foldBackMm ?? ""}
+									onChange={(e) =>
+										patchSelected({
+											sewingSpec: {
+												...selected.sewingSpec,
+												foldBackMm: Number(e.target.value) || 0,
+											},
+										})
+									}
+								/>
+							</label>
+							<label className="block text-[length:var(--text-mark)] text-brown">
+								Size Pip (mm)
+								<input
+									type="number"
+									className="mt-0.5 w-full border border-line bg-paper px-2 py-1 text-ink"
+									value={selected.sewingSpec?.sizePipMm ?? ""}
+									onChange={(e) =>
+										patchSelected({
+											sewingSpec: {
+												...selected.sewingSpec,
+												sizePipMm: Number(e.target.value) || 0,
+											},
+										})
+									}
+								/>
+							</label>
+							<label className="block text-[length:var(--text-mark)] text-brown">
+								Seam Allowance (mm)
+								<input
+									type="number"
+									className="mt-0.5 w-full border border-line bg-paper px-2 py-1 text-ink"
+									value={selected.sewingSpec?.seamAllowanceMm ?? ""}
+									onChange={(e) =>
+										patchSelected({
+											sewingSpec: {
+												...selected.sewingSpec,
+												seamAllowanceMm: Number(e.target.value) || 0,
+											},
+										})
 									}
 								/>
 							</label>

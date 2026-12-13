@@ -132,16 +132,14 @@ export function buildCompanyPresetContent(
 		brandName: mark,
 	};
 	switch (materialType) {
-		case "size_label":
+		case "single_end_size_label":
 			return { ...base, sizeLabel: mark.length <= 4 ? mark : "M" };
-		case "care_label":
+		case "single_end_care_label":
 			return {
 				...base,
 				composition: "面料：棉 80% · 聚酯纤维 20%（模板示例）",
 				careSymbols: ["wash_30", "no_bleach", "tumble_low"],
 			};
-		case "hangtag":
-			return { ...base, logoNote: "模板示例文案" };
 		default:
 			return base;
 	}
@@ -181,7 +179,8 @@ export function defaultContentForMaterial(
 	};
 
 	switch (materialType) {
-		case "main_label":
+		case "double_end_main_label":
+		case "single_end_main_label":
 			return {
 				...base,
 				composition: "",
@@ -190,7 +189,7 @@ export function defaultContentForMaterial(
 				layoutHint: "compact",
 				canvasVisual: { baseColor: "#f5f2eb" },
 			};
-		case "size_label":
+		case "single_end_size_label":
 			return {
 				...base,
 				composition: "",
@@ -198,21 +197,7 @@ export function defaultContentForMaterial(
 				careSymbols: [],
 				layoutHint: "compact",
 			};
-		case "hangtag":
-			return {
-				...base,
-				composition: "",
-				sizeLabel: "",
-				careSymbols: [],
-				layoutHint: "stacked",
-				logoNote: "吊牌 MVP 占位文案",
-				canvasVisual: {
-					surfaceFinish: "哑膜",
-					cornerRadiusMm: 0,
-					holeEdgeMm: 4,
-				},
-			};
-		case "care_label":
+		case "single_end_care_label":
 		default:
 			return {
 				...DEFAULT_ITEM_CONTENT,

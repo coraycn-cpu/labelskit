@@ -28,8 +28,8 @@ export function ItemContentDrawer({
 	itemId,
 	onUploadFlowComplete,
 }: ItemContentDrawerProps) {
-	const showComposition = materialType === "care_label";
-	const showHangtagNote = materialType === "hangtag";
+	const showComposition = materialType === "single_end_care_label";
+	const showHangtagNote = false;
 
 	return (
 		<div className="flex flex-col gap-3 text-[length:var(--text-mark)]">
