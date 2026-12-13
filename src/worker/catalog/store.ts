@@ -1,4 +1,4 @@
-import { and, desc, eq, or, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, or, sql } from "drizzle-orm";
 import {
 	migrateLegacyMaterialType,
 	type GarmentType,
@@ -157,13 +157,10 @@ function rowToProductTemplate(
 }
 
 export async function ensureParameterSchemas(db: Db): Promise<void> {
+	const existingRows = await db.select().from(schema.parameterSchemas);
+	const have = new Set(existingRows.map((row) => row.materialType));
 	for (const def of Object.values(DEFAULT_PARAMETER_SCHEMAS)) {
-		const existing = await db
-			.select()
-			.from(schema.parameterSchemas)
-			.where(eq(schema.parameterSchemas.materialType, def.materialType))
-			.get();
-		if (existing) continue;
+		if (have.has(def.materialType)) continue;
 		await db.insert(schema.parameterSchemas).values({
 			id: def.id,
 			materialType: def.materialType,
@@ -305,8 +302,47 @@ async function seedCatalogFromMock(db: Db): Promise<void> {
 	}
 }
 
+/** Isolate-local flags: avoid repeating DDL / no-op migrations on every request. */
+let sewingColumnsReady = false;
+let legacyMigrationCheckedClean = false;
+let catalogReadyPromise: Promise<void> | null = null;
+
+/** Isolate-local published catalog cards (invalidate on admin publish/edit). */
+let publishedCatalogCache: {
+	styles: StyleCard[];
+	suites: SuiteCard[];
+} | null = null;
+let publishedCatalogLoad: Promise<{
+	styles: StyleCard[];
+	suites: SuiteCard[];
+}> | null = null;
+
+export function invalidatePublishedCatalogCache(): void {
+	publishedCatalogCache = null;
+	publishedCatalogLoad = null;
+}
+
+const LEGACY_PRODUCT_TYPE_PAIRS: Array<[string, string]> = [
+	["main_label", "double_end_main_label"],
+	["size_label", "single_end_size_label"],
+	["care_label", "single_end_care_label"],
+	["hangtag", "single_end_main_label"],
+];
+
+const LEGACY_PRODUCT_TYPE_IDS = LEGACY_PRODUCT_TYPE_PAIRS.map(([from]) => from);
+
 /** Idempotent columns for staging/production that may lag behind wrangler migrate. */
 export async function ensureProductTemplateSewingColumns(db: Db): Promise<void> {
+	if (sewingColumnsReady) return;
+	try {
+		await db.run(
+			sql`SELECT material_id, sewing_spec_json FROM product_templates LIMIT 1`,
+		);
+		sewingColumnsReady = true;
+		return;
+	} catch {
+		/* columns missing — fall through to ALTER */
+	}
 	try {
 		await db.run(
 			sql`ALTER TABLE product_templates ADD COLUMN material_id text`,
@@ -321,17 +357,71 @@ export async function ensureProductTemplateSewingColumns(db: Db): Promise<void> 
 	} catch {
 		/* column exists */
 	}
+	sewingColumnsReady = true;
+}
+
+async function legacyProductTypeIdsPresent(db: Db): Promise<boolean> {
+	const probes = await Promise.all([
+		db
+			.select({ id: schema.productTemplates.id })
+			.from(schema.productTemplates)
+			.where(inArray(schema.productTemplates.materialType, LEGACY_PRODUCT_TYPE_IDS))
+			.limit(1)
+			.get(),
+		db
+			.select({ id: schema.templates.id })
+			.from(schema.templates)
+			.where(inArray(schema.templates.materialType, LEGACY_PRODUCT_TYPE_IDS))
+			.limit(1)
+			.get(),
+		db
+			.select({ id: schema.designItems.id })
+			.from(schema.designItems)
+			.where(inArray(schema.designItems.materialType, LEGACY_PRODUCT_TYPE_IDS))
+			.limit(1)
+			.get(),
+		db
+			.select({ id: schema.productTemplates.id })
+			.from(schema.productTemplates)
+			.where(
+				sql`(${sql.join(
+					LEGACY_PRODUCT_TYPE_IDS.map(
+						(id) =>
+							// Quoted token so "double_end_main_label" does not match "main_label".
+							sql`${schema.productTemplates.suiteMaterialsJson} LIKE ${'%"' + id + '"%'}`,
+					),
+					sql` OR `,
+				)})`,
+			)
+			.limit(1)
+			.get(),
+		db
+			.select({ id: schema.styleSuites.id })
+			.from(schema.styleSuites)
+			.where(
+				sql`(${sql.join(
+					LEGACY_PRODUCT_TYPE_IDS.map(
+						(id) =>
+							sql`${schema.styleSuites.materialsJson} LIKE ${'%"' + id + '"%'}`,
+					),
+					sql` OR `,
+				)})`,
+			)
+			.limit(1)
+			.get(),
+	]);
+	return probes.some(Boolean);
 }
 
 /** Remap legacy material_type IDs (main_label / hangtag …) → 四类缝制类型 */
 async function migrateLegacyProductTypeIds(db: Db): Promise<void> {
-	const pairs: Array<[string, string]> = [
-		["main_label", "double_end_main_label"],
-		["size_label", "single_end_size_label"],
-		["care_label", "single_end_care_label"],
-		["hangtag", "single_end_main_label"],
-	];
-	for (const [from, to] of pairs) {
+	if (legacyMigrationCheckedClean) return;
+	if (!(await legacyProductTypeIdsPresent(db))) {
+		legacyMigrationCheckedClean = true;
+		return;
+	}
+
+	for (const [from, to] of LEGACY_PRODUCT_TYPE_PAIRS) {
 		await db.run(
 			sql`UPDATE product_templates SET material_type = ${to} WHERE material_type = ${from}`,
 		);
@@ -348,7 +438,7 @@ async function migrateLegacyProductTypeIds(db: Db): Promise<void> {
 			sql`UPDATE design_items SET material_type = ${to} WHERE material_type = ${from}`,
 		);
 	}
-	for (const [from, to] of pairs) {
+	for (const [from, to] of LEGACY_PRODUCT_TYPE_PAIRS) {
 		await db.run(
 			sql`UPDATE product_templates SET suite_materials_json = REPLACE(suite_materials_json, ${JSON.stringify(from)}, ${JSON.stringify(to)}) WHERE suite_materials_json LIKE ${"%" + from + "%"}`,
 		);
@@ -356,33 +446,65 @@ async function migrateLegacyProductTypeIds(db: Db): Promise<void> {
 			sql`UPDATE style_suites SET materials_json = REPLACE(materials_json, ${JSON.stringify(from)}, ${JSON.stringify(to)}) WHERE materials_json LIKE ${"%" + from + "%"}`,
 		);
 	}
+	legacyMigrationCheckedClean = true;
 }
 
 export async function ensureCatalogReady(db: Db): Promise<void> {
-	await ensureProductTemplateSewingColumns(db);
-	await migrateLegacyProductTypeIds(db);
-	await ensureParameterSchemas(db);
-	await ensureProductTypeDefinitions(db);
-	await seedMaterialsIfEmpty(db);
-	await seedCatalogFromMock(db);
+	if (catalogReadyPromise) return catalogReadyPromise;
+	catalogReadyPromise = (async () => {
+		await ensureProductTemplateSewingColumns(db);
+		await migrateLegacyProductTypeIds(db);
+		await ensureParameterSchemas(db);
+		await ensureProductTypeDefinitions(db);
+		await seedMaterialsIfEmpty(db);
+		await seedCatalogFromMock(db);
+	})().catch((err) => {
+		catalogReadyPromise = null;
+		throw err;
+	});
+	return catalogReadyPromise;
+}
+
+async function loadPublishedCatalog(db: Db): Promise<{
+	styles: StyleCard[];
+	suites: SuiteCard[];
+}> {
+	if (publishedCatalogCache) return publishedCatalogCache;
+	if (!publishedCatalogLoad) {
+		publishedCatalogLoad = (async () => {
+			await ensureCatalogReady(db);
+			const [styleRows, suiteRows] = await Promise.all([
+				db
+					.select()
+					.from(schema.productTemplates)
+					.where(eq(schema.productTemplates.status, "published")),
+				db
+					.select()
+					.from(schema.styleSuites)
+					.where(eq(schema.styleSuites.status, "published")),
+			]);
+			const result = {
+				styles: styleRows.map(rowToStyleCard),
+				suites: suiteRows.map(rowToSuiteCard),
+			};
+			publishedCatalogCache = result;
+			return result;
+		})().catch((err) => {
+			publishedCatalogLoad = null;
+			throw err;
+		});
+	}
+	return publishedCatalogLoad;
 }
 
 export async function listPublishedStyles(db: Db): Promise<StyleCard[]> {
-	await ensureCatalogReady(db);
-	const rows = await db
-		.select()
-		.from(schema.productTemplates)
-		.where(eq(schema.productTemplates.status, "published"));
-	return rows.map(rowToStyleCard);
+	const { styles } = await loadPublishedCatalog(db);
+	return styles;
 }
 
 export async function listPublishedSuites(db: Db): Promise<SuiteCard[]> {
-	await ensureCatalogReady(db);
-	const rows = await db
-		.select()
-		.from(schema.styleSuites)
-		.where(eq(schema.styleSuites.status, "published"));
-	return rows.map(rowToSuiteCard);
+	const { suites } = await loadPublishedCatalog(db);
+	return suites;
 }
 
 export async function getStyleByIdOrSlug(

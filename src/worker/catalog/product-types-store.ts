@@ -13,6 +13,7 @@ import {
 	type PresetParamImage,
 	type ProductTypeEditableBody,
 	type ProductTypeSpec,
+	type ProductTypesApiPayload,
 	editableBodyFromSpec,
 	getCodeProductTypeSpec,
 	isAllowedProductTypeId,
@@ -24,6 +25,15 @@ import { sewingShapeFor } from "../../shared/sewing-spec";
 import { createDb, schema } from "../db";
 
 type Db = ReturnType<typeof createDb>;
+
+/** Isolate-local read caches for /api/product-types (invalidate on admin writes). */
+let productTypesPayloadCache: ProductTypesApiPayload | null = null;
+let productTypeSpecCache: Map<MaterialType, ProductTypeSpec> | null = null;
+
+export function invalidateProductTypesCache(): void {
+	productTypesPayloadCache = null;
+	productTypeSpecCache = null;
+}
 
 /** Thrown when D1 cannot host product_type_definitions (even after idempotent DDL). */
 export class ProductTypeDefinitionsStorageError extends Error {
@@ -63,13 +73,10 @@ function msToIso(ms: number | Date): string {
 }
 
 async function seedProductTypeDefinitionRows(db: Db): Promise<void> {
+	const existingRows = await db.select().from(schema.productTypeDefinitions);
+	const have = new Set(existingRows.map((row) => row.materialType));
 	for (const materialType of ALL_PRODUCT_TYPES) {
-		const existing = await db
-			.select()
-			.from(schema.productTypeDefinitions)
-			.where(eq(schema.productTypeDefinitions.materialType, materialType))
-			.get();
-		if (existing) continue;
+		if (have.has(materialType)) continue;
 		const code = getCodeProductTypeSpec(materialType);
 		await db.insert(schema.productTypeDefinitions).values({
 			materialType,
@@ -78,40 +85,45 @@ async function seedProductTypeDefinitionRows(db: Db): Promise<void> {
 	}
 }
 
+/** Isolate-local: hot paths must not re-run DDL + per-type SELECTs every request. */
+let productTypeDefinitionsReady: Promise<boolean> | null = null;
+
 /**
  * Ensures table + seed rows. Returns false when storage is unavailable (callers use code defaults).
  */
 export async function ensureProductTypeDefinitions(db: Db): Promise<boolean> {
-	const run = async () => {
-		await ensureProductTypeDefinitionsTable(db);
-		await seedProductTypeDefinitionRows(db);
-	};
-	try {
-		await run();
-		return true;
-	} catch (err) {
-		if (!isMissingProductTypeDefinitionsTable(err)) throw err;
+	if (productTypeDefinitionsReady) return productTypeDefinitionsReady;
+	productTypeDefinitionsReady = (async () => {
+		const run = async () => {
+			await ensureProductTypeDefinitionsTable(db);
+			await seedProductTypeDefinitionRows(db);
+		};
 		try {
 			await run();
 			return true;
-		} catch (retryErr) {
-			if (isMissingProductTypeDefinitionsTable(retryErr)) return false;
-			throw retryErr;
+		} catch (err) {
+			if (!isMissingProductTypeDefinitionsTable(err)) throw err;
+			try {
+				await run();
+				return true;
+			} catch (retryErr) {
+				if (isMissingProductTypeDefinitionsTable(retryErr)) return false;
+				throw retryErr;
+			}
 		}
-	}
+	})().catch((err) => {
+		productTypeDefinitionsReady = null;
+		throw err;
+	});
+	return productTypeDefinitionsReady;
 }
 
-async function readProductTypeSpecFromDb(
-	db: Db,
+function specFromDefinitionRow(
 	materialType: MaterialType,
-): Promise<ProductTypeSpec> {
-	const row = await db
-		.select()
-		.from(schema.productTypeDefinitions)
-		.where(eq(schema.productTypeDefinitions.materialType, materialType))
-		.get();
-	if (!row) return getCodeProductTypeSpec(materialType);
+	row: typeof schema.productTypeDefinitions.$inferSelect | undefined,
+): ProductTypeSpec {
 	const code = getCodeProductTypeSpec(materialType);
+	if (!row) return code;
 	const body = parseJson<ProductTypeEditableBody>(
 		row.definitionJson,
 		editableBodyFromSpec(code),
@@ -124,13 +136,47 @@ async function readProductTypeSpecFromDb(
 	return productTypeSpecFromEditable(materialType, merged);
 }
 
+async function readProductTypeSpecFromDb(
+	db: Db,
+	materialType: MaterialType,
+): Promise<ProductTypeSpec> {
+	const row = await db
+		.select()
+		.from(schema.productTypeDefinitions)
+		.where(eq(schema.productTypeDefinitions.materialType, materialType))
+		.get();
+	return specFromDefinitionRow(materialType, row);
+}
+
+async function loadAllProductTypeSpecs(
+	db: Db,
+): Promise<Map<MaterialType, ProductTypeSpec>> {
+	if (productTypeSpecCache) return productTypeSpecCache;
+	const rows = await db.select().from(schema.productTypeDefinitions);
+	const byType = new Map(
+		rows.map((row) => [row.materialType as MaterialType, row]),
+	);
+	const map = new Map<MaterialType, ProductTypeSpec>();
+	for (const materialType of ALL_PRODUCT_TYPES) {
+		map.set(
+			materialType,
+			specFromDefinitionRow(materialType, byType.get(materialType)),
+		);
+	}
+	productTypeSpecCache = map;
+	return map;
+}
+
 export async function getResolvedProductTypeSpec(
 	db: Db,
 	materialType: MaterialType,
 ): Promise<ProductTypeSpec> {
 	const storageOk = await ensureProductTypeDefinitions(db);
 	if (!storageOk) return getCodeProductTypeSpec(materialType);
-	return readProductTypeSpecFromDb(db, materialType);
+	const cached = productTypeSpecCache?.get(materialType);
+	if (cached) return cached;
+	const map = await loadAllProductTypeSpecs(db);
+	return map.get(materialType) ?? getCodeProductTypeSpec(materialType);
 }
 
 export async function listResolvedProductTypeSpecs(
@@ -138,23 +184,26 @@ export async function listResolvedProductTypeSpecs(
 ): Promise<ProductTypeSpec[]> {
 	const storageOk = await ensureProductTypeDefinitions(db);
 	if (!storageOk) return listCodeProductTypeSpecs();
-	return Promise.all(
-		ALL_PRODUCT_TYPES.map((materialType) =>
-			readProductTypeSpecFromDb(db, materialType),
-		),
+	const map = await loadAllProductTypeSpecs(db);
+	return ALL_PRODUCT_TYPES.map(
+		(materialType) =>
+			map.get(materialType) ?? getCodeProductTypeSpec(materialType),
 	);
 }
 
 export async function buildProductTypesApiPayload(db: Db) {
+	if (productTypesPayloadCache) return productTypesPayloadCache;
 	try {
 		const storageOk = await ensureProductTypeDefinitions(db);
 		if (!storageOk) return buildCodeFallbackProductTypesPayload();
-		const specs = await Promise.all(
-			ALL_PRODUCT_TYPES.map((materialType) =>
-				readProductTypeSpecFromDb(db, materialType),
-			),
+		const map = await loadAllProductTypeSpecs(db);
+		const specs = ALL_PRODUCT_TYPES.map(
+			(materialType) =>
+				map.get(materialType) ?? getCodeProductTypeSpec(materialType),
 		);
-		return buildProductTypesApiPayloadFromSpecs(specs, "database");
+		const payload = buildProductTypesApiPayloadFromSpecs(specs, "database");
+		productTypesPayloadCache = payload;
+		return payload;
 	} catch (err) {
 		if (isMissingProductTypeDefinitionsTable(err)) {
 			return buildCodeFallbackProductTypesPayload();
@@ -200,6 +249,7 @@ export async function updateProductTypeDefinition(
 			updatedAt: new Date(),
 		})
 		.where(eq(schema.productTypeDefinitions.materialType, materialType));
+	invalidateProductTypesCache();
 	return productTypeSpecFromEditable(materialType, normalized);
 }
 
