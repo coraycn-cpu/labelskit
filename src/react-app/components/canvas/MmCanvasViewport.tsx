@@ -10,7 +10,9 @@ import {
 	CANVAS_RULER_PX,
 	type CanvasItemPosition,
 	type CanvasViewMode,
+	type PreviewRenderMode,
 } from "../../../shared/canvas-ui";
+import { SpecAnnotationOverlay } from "./SpecAnnotationOverlay";
 import type { ItemContent } from "../../../shared/item-content";
 import { CARE_SYMBOL_LABELS } from "../../../shared/item-content";
 import {
@@ -52,7 +54,11 @@ interface ViewportProps {
 	zoom: number;
 	panX: number;
 	panY: number;
+	/** CAD 引导线/角点；轻量编辑下应传 false */
 	editableGuides: boolean;
+	/** 轻量编辑：关角点拉伸、自由拖放、折线/车缝拖拽 */
+	liteMode?: boolean;
+	previewMode?: PreviewRenderMode;
 	itemPositions: Record<string, CanvasItemPosition>;
 	onViewportChange: (next: {
 		zoom?: number;
@@ -92,6 +98,8 @@ export function MmCanvasViewport({
 	panX,
 	panY,
 	editableGuides,
+	liteMode = true,
+	previewMode = "sewn",
 	itemPositions,
 	onViewportChange,
 	onSelectItem,
@@ -229,8 +237,12 @@ export function MmCanvasViewport({
 						};
 						const selected = item.id === selectedItemId;
 						const showGuides = viewMode === "item" || selected;
-						const guidesEditable =
-							editableGuides && selected && showGuides;
+						/** 轻量模式永久关闭 CAD 交互 */
+						const cadEditable =
+							!liteMode &&
+							editableGuides &&
+							selected &&
+							showGuides;
 						const dimmed =
 							viewMode === "item" &&
 							!selected &&
@@ -246,7 +258,7 @@ export function MmCanvasViewport({
 									zIndex: selected ? 40 : dimmed ? 10 : 20,
 								}}
 							>
-								{guidesEditable ? (
+								{cadEditable ? (
 									<CanvasItemToolbar
 										item={item}
 										productSpec={specFor(item.materialType)}
@@ -265,7 +277,9 @@ export function MmCanvasViewport({
 									productSpec={specFor(item.materialType)}
 									selected={selected}
 									showGuides={showGuides}
-									guidesEditable={guidesEditable}
+									guidesEditable={cadEditable}
+									liteMode={liteMode}
+									previewMode={previewMode}
 									showDimensions={showDimensions}
 									dimmed={dimmed}
 									onSelect={() => onSelectItem(item.id)}
@@ -570,6 +584,8 @@ function CanvasLabelItem({
 	selected,
 	showGuides,
 	guidesEditable,
+	liteMode,
+	previewMode,
 	showDimensions,
 	dimmed,
 	onSelect,
@@ -584,6 +600,8 @@ function CanvasLabelItem({
 	selected: boolean;
 	showGuides: boolean;
 	guidesEditable: boolean;
+	liteMode: boolean;
+	previewMode: PreviewRenderMode;
 	showDimensions: boolean;
 	dimmed: boolean;
 	onSelect: () => void;
@@ -600,9 +618,11 @@ function CanvasLabelItem({
 	const inset = p.safetyInsetMm;
 	const visual = item.content.canvasVisual ?? {};
 
+	const allowContentEdit = selected && (guidesEditable || liteMode);
+
 	useEffect(() => {
-		if (!selected || !guidesEditable) setSelectedTextField(null);
-	}, [selected, guidesEditable]);
+		if (!allowContentEdit) setSelectedTextField(null);
+	}, [allowContentEdit]);
 	const previewImages = resolveCanvasPreviewImages(item.content, productSpec, {
 		material: p.material,
 		baseColorHex: visual.baseColor,
@@ -612,24 +632,43 @@ function CanvasLabelItem({
 		inferBaseColorFromMaterial(p.material) ??
 		(item.materialType === "single_end_care_label" ? "#fafafa" : "#f5f2eb");
 	const darkLabel = isDarkBaseColor(labelBg);
+	/** 实缝预览：材料色 + 织纹示意填充（无上传图时也有观感） */
+	const weaveFill =
+		previewMode === "sewn"
+			? [
+					`repeating-linear-gradient(90deg, color-mix(in srgb, ${labelBg} 88%, #000) 0 1px, transparent 1px 3px)`,
+					`repeating-linear-gradient(0deg, color-mix(in srgb, ${labelBg} 92%, #fff) 0 1px, transparent 1px 4px)`,
+				].join(", ")
+			: null;
 	const labelBgStyle: CSSProperties = {
 		backgroundColor: labelBg,
 	};
 	if (previewImages.materialTextureUrl) {
-		labelBgStyle.backgroundImage = `url(${previewImages.materialTextureUrl})`;
-		labelBgStyle.backgroundSize = "cover";
+		labelBgStyle.backgroundImage = [
+			weaveFill,
+			`url(${previewImages.materialTextureUrl})`,
+		]
+			.filter(Boolean)
+			.join(", ");
+		labelBgStyle.backgroundSize = "auto, cover";
 		labelBgStyle.backgroundPosition = "center";
+	} else if (weaveFill) {
+		labelBgStyle.backgroundImage = weaveFill;
 	}
 	if (previewImages.colorSwatchUrl) {
 		labelBgStyle.boxShadow = `inset 0 0 0 9999px color-mix(in srgb, ${labelBg} 55%, transparent)`;
 		labelBgStyle.backgroundImage = [
+			weaveFill,
 			previewImages.materialTextureUrl
 				? `url(${previewImages.materialTextureUrl})`
 				: null,
-			`linear-gradient(color-mix(in srgb, transparent 40%, transparent), color-mix(in srgb, transparent 40%, transparent)), url(${previewImages.colorSwatchUrl})`,
+			`url(${previewImages.colorSwatchUrl})`,
 		]
 			.filter(Boolean)
 			.join(", ");
+		labelBgStyle.backgroundSize = previewImages.materialTextureUrl
+			? "auto, cover, cover"
+			: "auto, cover";
 	}
 
 	const pxPerMm = CANVAS_PX_PER_MM * Math.max(zoom, 0.01);
@@ -753,6 +792,8 @@ function CanvasLabelItem({
 		e.stopPropagation();
 		e.preventDefault();
 		onSelect();
+		/** 轻量编辑：禁止自由拖放叠放 */
+		if (liteMode) return;
 		const startX = e.clientX;
 		const startY = e.clientY;
 		const originX = originMm.xMm;
@@ -803,7 +844,7 @@ function CanvasLabelItem({
 
 	return (
 		<div className="relative">
-			{guidesEditable && selectedTextField && activeTextStyle ? (
+			{allowContentEdit && selectedTextField && activeTextStyle ? (
 				<div
 					data-canvas-chrome="text-style"
 					data-text-style-toolbar
@@ -839,7 +880,7 @@ function CanvasLabelItem({
 				}
 			}}
 			onPointerDown={startMoveDrag}
-			className={`relative block cursor-move border-2 p-0 text-left ${selected ? "border-brick ring-2 ring-brick/30" : "border-ink/80 hover:border-brick"} ${dimmed ? "opacity-40" : ""} ${visual.surfaceFinish === "哑膜" ? "shadow-inner" : ""} ${darkLabel ? "text-paper" : "text-ink"}`}
+			className={`relative block border-2 p-0 text-left ${liteMode ? "cursor-pointer" : "cursor-move"} ${selected ? "border-brick ring-2 ring-brick/30" : "border-ink/80 hover:border-brick"} ${dimmed ? "opacity-40" : ""} ${visual.surfaceFinish === "哑膜" ? "shadow-inner" : ""} ${darkLabel ? "text-paper" : "text-ink"}`}
 			style={{
 				width: mmToPx(w),
 				height: mmToPx(h),
@@ -848,6 +889,10 @@ function CanvasLabelItem({
 				color: darkLabel ? "#f5f2eb" : undefined,
 			}}
 		>
+			<SpecAnnotationOverlay
+				params={item.params}
+				visible={selected && previewMode === "spec"}
+			/>
 			{showDimensions ? (
 				<span
 					data-canvas-chrome="dimension"
@@ -857,7 +902,7 @@ function CanvasLabelItem({
 					{dimLabel}
 				</span>
 			) : null}
-			{showGuides ? (
+			{showGuides && previewMode === "sewn" ? (
 				<>
 					<div
 						className="pointer-events-none absolute border border-dashed border-ochre/90"
@@ -966,7 +1011,7 @@ function CanvasLabelItem({
 				productSpec={productSpec}
 				widthMm={w}
 				heightMm={h}
-				editable={guidesEditable}
+				editable={allowContentEdit}
 				logoImageUrl={previewImages.logoUrl}
 				darkSurface={darkLabel}
 				selectedTextField={selectedTextField}

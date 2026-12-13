@@ -32,6 +32,10 @@ export function loadCanvasUi(projectId: string): CanvasUiState {
 			showGrid: parsed.showGrid ?? DEFAULT_CANVAS_UI.showGrid,
 			showDimensions:
 				parsed.showDimensions ?? DEFAULT_CANVAS_UI.showDimensions,
+			previewMode:
+				parsed.previewMode === "spec" || parsed.previewMode === "sewn"
+					? parsed.previewMode
+					: DEFAULT_CANVAS_UI.previewMode,
 			itemPositions: sanitizeItemPositions(parsed.itemPositions),
 			viewport: {
 				...DEFAULT_CANVAS_UI.viewport,
