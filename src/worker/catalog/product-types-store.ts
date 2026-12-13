@@ -63,13 +63,10 @@ function msToIso(ms: number | Date): string {
 }
 
 async function seedProductTypeDefinitionRows(db: Db): Promise<void> {
+	const existingRows = await db.select().from(schema.productTypeDefinitions);
+	const have = new Set(existingRows.map((row) => row.materialType));
 	for (const materialType of ALL_PRODUCT_TYPES) {
-		const existing = await db
-			.select()
-			.from(schema.productTypeDefinitions)
-			.where(eq(schema.productTypeDefinitions.materialType, materialType))
-			.get();
-		if (existing) continue;
+		if (have.has(materialType)) continue;
 		const code = getCodeProductTypeSpec(materialType);
 		await db.insert(schema.productTypeDefinitions).values({
 			materialType,
@@ -78,27 +75,37 @@ async function seedProductTypeDefinitionRows(db: Db): Promise<void> {
 	}
 }
 
+/** Isolate-local: hot paths must not re-run DDL + per-type SELECTs every request. */
+let productTypeDefinitionsReady: Promise<boolean> | null = null;
+
 /**
  * Ensures table + seed rows. Returns false when storage is unavailable (callers use code defaults).
  */
 export async function ensureProductTypeDefinitions(db: Db): Promise<boolean> {
-	const run = async () => {
-		await ensureProductTypeDefinitionsTable(db);
-		await seedProductTypeDefinitionRows(db);
-	};
-	try {
-		await run();
-		return true;
-	} catch (err) {
-		if (!isMissingProductTypeDefinitionsTable(err)) throw err;
+	if (productTypeDefinitionsReady) return productTypeDefinitionsReady;
+	productTypeDefinitionsReady = (async () => {
+		const run = async () => {
+			await ensureProductTypeDefinitionsTable(db);
+			await seedProductTypeDefinitionRows(db);
+		};
 		try {
 			await run();
 			return true;
-		} catch (retryErr) {
-			if (isMissingProductTypeDefinitionsTable(retryErr)) return false;
-			throw retryErr;
+		} catch (err) {
+			if (!isMissingProductTypeDefinitionsTable(err)) throw err;
+			try {
+				await run();
+				return true;
+			} catch (retryErr) {
+				if (isMissingProductTypeDefinitionsTable(retryErr)) return false;
+				throw retryErr;
+			}
 		}
-	}
+	})().catch((err) => {
+		productTypeDefinitionsReady = null;
+		throw err;
+	});
+	return productTypeDefinitionsReady;
 }
 
 async function readProductTypeSpecFromDb(

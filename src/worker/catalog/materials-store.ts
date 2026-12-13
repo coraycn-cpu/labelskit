@@ -57,7 +57,11 @@ export function rowToMaterial(
 	};
 }
 
+/** Isolate-local: skip repeated CREATE TABLE/INDEX on warm requests. */
+let materialsTableReady = false;
+
 export async function ensureMaterialsTable(db: Db): Promise<void> {
+	if (materialsTableReady) return;
 	await db.run(sql`
 		CREATE TABLE IF NOT EXISTS materials (
 			id text PRIMARY KEY NOT NULL,
@@ -76,6 +80,7 @@ export async function ensureMaterialsTable(db: Db): Promise<void> {
 	await db.run(sql`
 		CREATE UNIQUE INDEX IF NOT EXISTS materials_slug_uidx ON materials (slug)
 	`);
+	materialsTableReady = true;
 }
 
 export async function seedMaterialsIfEmpty(db: Db): Promise<void> {

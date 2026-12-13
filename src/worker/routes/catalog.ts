@@ -2,6 +2,7 @@ import { Hono } from "hono";
 import { catalogMeta, filterCatalog } from "../catalog/query";
 import {
 	buildPublishedStyleDetail,
+	ensureCatalogReady,
 	getStyleByIdOrSlug,
 	getSuiteByIdOrSlug,
 	getSuiteMemberStyles,
@@ -21,6 +22,8 @@ catalogRoutes.get("/", async (c) => {
 	const materialType = c.req.query("materialType") ?? null;
 	const garment = c.req.query("garment") ?? null;
 
+	/** One ensure for the request; list* also ensure but share isolate single-flight. */
+	await ensureCatalogReady(db);
 	const [styles, suites] = await Promise.all([
 		listPublishedStyles(db),
 		listPublishedSuites(db),
