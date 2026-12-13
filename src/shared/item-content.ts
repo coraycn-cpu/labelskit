@@ -35,6 +35,8 @@ export interface ItemContent {
 	uploadSource?: ItemUploadSource;
 	/** 按产品参数键存 R2 参考图 / 必传图 */
 	paramImages?: ParamImageAsset[];
+	/** 成衣面料预设 id（洗标轻量编辑；可改内容后仍保留溯源） */
+	garmentFabricPresetId?: string;
 	/** 模板/公司侧展示预设（客户未填写时仅用于画布预览，不计入定义完成） */
 	companyPresetContent?: Partial<
 		Pick<
@@ -63,10 +65,17 @@ export const DEFAULT_ITEM_CONTENT: ItemContent = {
 
 export const CARE_SYMBOL_LABELS: Record<string, string> = {
 	wash_30: "30°",
+	wash_40: "40°",
+	hand_wash: "手洗",
 	no_bleach: "✕漂白",
+	bleach_non_chlorine: "非氯漂",
 	tumble_low: "低温烘干",
+	line_dry: "晾干",
+	lay_flat: "平铺晾干",
 	iron_low: "低温熨烫",
+	iron_medium: "中温熨烫",
 	dry_clean: "干洗",
+	dryclean_P: "干洗 P",
 };
 
 export function contentFromProjectBrand(

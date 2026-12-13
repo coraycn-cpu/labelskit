@@ -56,11 +56,19 @@ import {
 	patchDesignItemContent,
 	patchDesignItemParams,
 } from "../../lib/projects-api";
+import {
+	SUITE_ROLE_LABELS,
+	SUITE_ROLE_ORDER,
+	preferredMaterialTypeForRole,
+	suiteRoleFor,
+	type SuiteRole,
+} from "../../../shared/suite-roles";
 import { ProjectQuotePanel } from "./ProjectQuotePanel";
 import { WorkOrderPreview } from "./WorkOrderPreview";
 import { AiAssistPanel } from "./AiAssistPanel";
 import { ItemContentDrawer } from "./ItemContentDrawer";
 import { ItemParamDrawer } from "./ItemParamDrawer";
+import { LiteEditorBar } from "./LiteEditorBar";
 import { MmCanvasViewport } from "./MmCanvasViewport";
 
 type RightPanelTab = "params" | "content";
@@ -550,9 +558,25 @@ export function CanvasWorkbench({
 		}
 	}
 
-	const missingTypes = (["double_end_main_label", "single_end_size_label", "single_end_care_label", "single_end_main_label"] as const).filter(
-		(mt) => !bundle.items.some((i) => i.materialType === mt),
-	);
+	const missingTypes = (
+		["double_end_main_label", "single_end_size_label", "single_end_care_label"] as const
+	).filter((mt) => !bundle.items.some((i) => i.materialType === mt));
+
+	const activeSuiteRole: SuiteRole = selectedItem
+		? suiteRoleFor(selectedItem.materialType)
+		: "main";
+
+	function selectSuiteRole(role: SuiteRole) {
+		const existing = bundle.items.find((i) => suiteRoleFor(i.materialType) === role);
+		if (existing) {
+			patchUi({
+				selectedItemId: existing.id,
+				viewMode: "item",
+			});
+			return;
+		}
+		void addCompanion(preferredMaterialTypeForRole(role));
+	}
 
 	return (
 		<div className="flex min-h-[calc(100vh-2rem)] flex-col">
@@ -561,11 +585,37 @@ export function CanvasWorkbench({
 					← 样式库
 				</Link>
 				<h1 className="font-display text-lg text-ink">{bundle.project.name}</h1>
-				<p className="text-[length:var(--text-mark)] text-brown">
-					{bundle.items
-						.map((i) => MATERIAL_LABELS[i.materialType])
-						.join(" · ")}
-				</p>
+				<div
+					className="flex rounded-[var(--radius-sm)] border border-line p-0.5"
+					role="tablist"
+					aria-label="成衣三件套"
+				>
+					{SUITE_ROLE_ORDER.map((role) => {
+						const has = bundle.items.some(
+							(i) => suiteRoleFor(i.materialType) === role,
+						);
+						const active = activeSuiteRole === role;
+						return (
+							<button
+								key={role}
+								type="button"
+								role="tab"
+								aria-selected={active}
+								className={`rounded-[var(--radius-sm)] px-3 py-1 text-[length:var(--text-mark)] ${
+									active
+										? "bg-brick text-paper"
+										: has
+											? "text-ink"
+											: "text-brown/60"
+								}`}
+								onClick={() => selectSuiteRole(role)}
+							>
+								{SUITE_ROLE_LABELS[role]}
+								{!has ? " +" : ""}
+							</button>
+						);
+					})}
+				</div>
 				<p className="text-[length:var(--text-mark)] text-ochre">
 					{projectQuoteLabel}
 				</p>
@@ -693,8 +743,30 @@ export function CanvasWorkbench({
 				</SideRail>
 
 				<div className="flex min-w-0 flex-1 flex-col">
+					{selectedItem ? (
+						<LiteEditorBar
+							item={selectedItem}
+							productSpec={
+								productTypeSpecs[selectedItem.materialType]
+							}
+							previewMode={ui.previewMode}
+							onPreviewModeChange={(mode) =>
+								patchUi({ previewMode: mode })
+							}
+							onParamsChange={(patch) =>
+								updateItemParams(selectedItem.id, patch)
+							}
+							onContentChange={(patch) =>
+								updateItemContent(selectedItem.id, patch)
+							}
+						/>
+					) : null}
 					<MmCanvasViewport
-						items={bundle.items}
+						items={
+							ui.viewMode === "item" && selectedItem
+								? [selectedItem]
+								: bundle.items
+						}
 						viewMode={ui.viewMode}
 						selectedItemId={ui.selectedItemId}
 						showGrid={ui.showGrid}
@@ -702,7 +774,9 @@ export function CanvasWorkbench({
 						zoom={ui.viewport.zoom}
 						panX={ui.viewport.panX}
 						panY={ui.viewport.panY}
-						editableGuides={ui.viewMode === "item"}
+						editableGuides={false}
+						liteMode
+						previewMode={ui.previewMode}
 						itemPositions={ui.itemPositions ?? {}}
 						resolveProductTypeSpec={(mt) => productTypeSpecs[mt]}
 						onViewportChange={(next) =>
@@ -726,8 +800,8 @@ export function CanvasWorkbench({
 						/>
 					) : null}
 					<p className="border-t border-line bg-linen/50 px-3 py-1.5 text-[length:var(--text-mark)] text-brown">
-						画布点选拖移 · 角点改宽高 · 顶栏材质/折法/车缝/底色 · 点文字改样式 ·
-						右侧仅长文案/语言与必传图 · 尺寸标注可开关
+						轻量编辑：三件套 Tab 切换 · 尺寸档/车缝下拉 · 材料填充预览 · 规格线稿标注 ·
+						不做角点拉伸与折线/车缝拖拽 · 右侧补长文案与必传图
 					</p>
 				</div>
 

@@ -2,6 +2,9 @@
 
 export type CanvasViewMode = "suite" | "item";
 
+/** 轻量预览：规格线稿 vs 实缝/材料填充效果 */
+export type PreviewRenderMode = "spec" | "sewn";
+
 export interface CanvasViewportState {
 	zoom: number;
 	panX: number;
@@ -23,6 +26,8 @@ export interface CanvasUiState {
 	showGrid: boolean;
 	/** 在每个物料旁显示成品宽×高(mm) 标注 */
 	showDimensions: boolean;
+	/** 轻量编辑预览模式 */
+	previewMode: PreviewRenderMode;
 	viewport: CanvasViewportState;
 	/** Client-only offsets so multi-item layouts do not stack. */
 	itemPositions: Record<string, CanvasItemPosition>;
@@ -36,6 +41,7 @@ export const DEFAULT_CANVAS_UI: CanvasUiState = {
 	rightPanelOpen: true,
 	showGrid: true,
 	showDimensions: true,
+	previewMode: "sewn",
 	viewport: {
 		zoom: 1,
 		panX: 48,

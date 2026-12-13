@@ -1,5 +1,9 @@
-import type { MaterialType } from "../../../shared/catalog";
+import { isCareLabelType, type MaterialType } from "../../../shared/catalog";
 import type { ItemContent } from "../../../shared/item-content";
+import {
+	GARMENT_FABRIC_PRESETS,
+	findGarmentFabricPreset,
+} from "../../../shared/garment-fabric-presets";
 import { ParamImagesPanel } from "./ParamImagesPanel";
 import type { ProductTypeSpec } from "../../../shared/product-types";
 
@@ -28,8 +32,18 @@ export function ItemContentDrawer({
 	itemId,
 	onUploadFlowComplete,
 }: ItemContentDrawerProps) {
-	const showComposition = materialType === "single_end_care_label";
+	const showComposition = isCareLabelType(materialType);
 	const showHangtagNote = false;
+
+	function applyFabricPreset(id: string) {
+		const preset = findGarmentFabricPreset(id);
+		if (!preset) return;
+		onChange({
+			composition: preset.composition,
+			careSymbols: [...preset.careSymbols],
+			garmentFabricPresetId: preset.id,
+		});
+	}
 
 	return (
 		<div className="flex flex-col gap-3 text-[length:var(--text-mark)]">
@@ -42,17 +56,34 @@ export function ItemContentDrawer({
 			<section className="space-y-2">
 				<p className="font-medium text-ink">文案补充</p>
 				{showComposition ? (
-					<label className="block">
-						<span className="text-brown">成分（长文案）</span>
-						<textarea
-							rows={4}
-							className="mt-0.5 w-full border border-line bg-paper px-2 py-1 text-ink"
-							value={content.composition}
-							onChange={(e) =>
-								onChange({ composition: e.target.value })
-							}
-						/>
-					</label>
+					<>
+						<label className="block">
+							<span className="text-brown">成衣面料预设</span>
+							<select
+								className="mt-0.5 w-full border border-line bg-paper px-2 py-1 text-ink"
+								value={content.garmentFabricPresetId ?? ""}
+								onChange={(e) => applyFabricPreset(e.target.value)}
+							>
+								<option value="">选择预设带出成分/洗涤…</option>
+								{GARMENT_FABRIC_PRESETS.map((f) => (
+									<option key={f.id} value={f.id}>
+										{f.label}
+									</option>
+								))}
+							</select>
+						</label>
+						<label className="block">
+							<span className="text-brown">成分（可改）</span>
+							<textarea
+								rows={4}
+								className="mt-0.5 w-full border border-line bg-paper px-2 py-1 text-ink"
+								value={content.composition}
+								onChange={(e) =>
+									onChange({ composition: e.target.value })
+								}
+							/>
+						</label>
+					</>
 				) : null}
 				{showHangtagNote ? (
 					<label className="block">
