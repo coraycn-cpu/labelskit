@@ -36,6 +36,7 @@ import {
 	getAdminTemplate,
 	getActiveVersion,
 	getParameterSchema,
+	invalidatePublishedCatalogCache,
 	listAdminSuites,
 	listAdminTemplates,
 	listAllParameterSchemas,
@@ -292,6 +293,7 @@ adminRoutes.patch("/templates/:id", async (c) => {
 		.set(patch)
 		.where(eq(schema.productTemplates.id, templateId));
 
+	invalidatePublishedCatalogCache();
 	const template = await getAdminTemplate(db, templateId);
 	return c.json({ template });
 });
@@ -507,6 +509,7 @@ adminRoutes.post("/templates/:id/publish", async (c) => {
 		.set({ status: "published", updatedAt: now })
 		.where(eq(schema.templates.id, templateId));
 
+	invalidatePublishedCatalogCache();
 	return c.json({
 		ok: true,
 		warnings: check.warnings,
@@ -526,6 +529,7 @@ adminRoutes.post("/templates/:id/unpublish", async (c) => {
 		.update(schema.templates)
 		.set({ status: "draft", updatedAt: now })
 		.where(eq(schema.templates.id, templateId));
+	invalidatePublishedCatalogCache();
 	return c.json({ ok: true });
 });
 
@@ -784,6 +788,7 @@ adminRoutes.patch("/suites/:id", async (c) => {
 		patch.referencePriceCents = body.referencePriceCents;
 	}
 	await db.update(schema.styleSuites).set(patch).where(eq(schema.styleSuites.id, id));
+	invalidatePublishedCatalogCache();
 	const suites = await listAdminSuites(db);
 	const suite = suites.find((s) => s.id === id);
 	return c.json({ suite });
@@ -793,5 +798,6 @@ adminRoutes.patch("/suites/:id", async (c) => {
 adminRoutes.post("/seed-bootstrap", async (c) => {
 	const db = createDb(c.env.DB);
 	await ensureCatalogReady(db);
+	invalidatePublishedCatalogCache();
 	return c.json({ ok: true });
 });

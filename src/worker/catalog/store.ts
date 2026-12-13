@@ -307,6 +307,21 @@ let sewingColumnsReady = false;
 let legacyMigrationCheckedClean = false;
 let catalogReadyPromise: Promise<void> | null = null;
 
+/** Isolate-local published catalog cards (invalidate on admin publish/edit). */
+let publishedCatalogCache: {
+	styles: StyleCard[];
+	suites: SuiteCard[];
+} | null = null;
+let publishedCatalogLoad: Promise<{
+	styles: StyleCard[];
+	suites: SuiteCard[];
+}> | null = null;
+
+export function invalidatePublishedCatalogCache(): void {
+	publishedCatalogCache = null;
+	publishedCatalogLoad = null;
+}
+
 const LEGACY_PRODUCT_TYPE_PAIRS: Array<[string, string]> = [
 	["main_label", "double_end_main_label"],
 	["size_label", "single_end_size_label"],
@@ -450,22 +465,46 @@ export async function ensureCatalogReady(db: Db): Promise<void> {
 	return catalogReadyPromise;
 }
 
+async function loadPublishedCatalog(db: Db): Promise<{
+	styles: StyleCard[];
+	suites: SuiteCard[];
+}> {
+	if (publishedCatalogCache) return publishedCatalogCache;
+	if (!publishedCatalogLoad) {
+		publishedCatalogLoad = (async () => {
+			await ensureCatalogReady(db);
+			const [styleRows, suiteRows] = await Promise.all([
+				db
+					.select()
+					.from(schema.productTemplates)
+					.where(eq(schema.productTemplates.status, "published")),
+				db
+					.select()
+					.from(schema.styleSuites)
+					.where(eq(schema.styleSuites.status, "published")),
+			]);
+			const result = {
+				styles: styleRows.map(rowToStyleCard),
+				suites: suiteRows.map(rowToSuiteCard),
+			};
+			publishedCatalogCache = result;
+			return result;
+		})().catch((err) => {
+			publishedCatalogLoad = null;
+			throw err;
+		});
+	}
+	return publishedCatalogLoad;
+}
+
 export async function listPublishedStyles(db: Db): Promise<StyleCard[]> {
-	await ensureCatalogReady(db);
-	const rows = await db
-		.select()
-		.from(schema.productTemplates)
-		.where(eq(schema.productTemplates.status, "published"));
-	return rows.map(rowToStyleCard);
+	const { styles } = await loadPublishedCatalog(db);
+	return styles;
 }
 
 export async function listPublishedSuites(db: Db): Promise<SuiteCard[]> {
-	await ensureCatalogReady(db);
-	const rows = await db
-		.select()
-		.from(schema.styleSuites)
-		.where(eq(schema.styleSuites.status, "published"));
-	return rows.map(rowToSuiteCard);
+	const { suites } = await loadPublishedCatalog(db);
+	return suites;
 }
 
 export async function getStyleByIdOrSlug(
