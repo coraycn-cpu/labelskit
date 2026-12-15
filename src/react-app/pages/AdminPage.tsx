@@ -3,21 +3,29 @@ import type { MaterialType } from "../../shared/catalog";
 import type { ProductTemplateRecord } from "../../shared/template-admin";
 import { MaterialsPanel } from "../components/admin/MaterialsPanel";
 import { ProductTypesPanel } from "../components/admin/ProductTypesPanel";
+import { RetailGoodsPanel } from "../components/admin/RetailGoodsPanel";
+import { SuitesPanel } from "../components/admin/SuitesPanel";
+import { WorkOrdersPanel } from "../components/admin/WorkOrdersPanel";
 import {
 	addTemplatePreset,
 	bootstrapAdminSeed,
 	clearAdminToken,
 	createAdminTemplate,
+	deleteAdminTemplate,
+	explainAdminError,
 	fetchAdminAuthStatus,
 	fetchAdminTemplate,
 	getAdminToken,
 	listAdminTemplates,
+	patchAdminTemplatePreset,
 	publishCheckTemplate,
 	publishTemplate,
 	setAdminToken,
 	unpublishTemplate,
 	updateAdminTemplate,
 } from "../lib/admin-api";
+
+const ADMIN_SEED_SESSION = "labelskit:admin-seed-session";
 
 const MATERIAL_OPTIONS: { id: MaterialType; label: string }[] = [
 	{ id: "double_end_main_label", label: "两端缝主唛" },
@@ -26,10 +34,18 @@ const MATERIAL_OPTIONS: { id: MaterialType; label: string }[] = [
 	{ id: "single_end_care_label", label: "单端缝洗水标" },
 ];
 
-type AdminSection = "materials" | "product-types" | "templates";
+type AdminSection =
+	| "materials"
+	| "product-types"
+	| "templates"
+	| "suites"
+	| "retail-goods"
+	| "work-orders";
 
 export function AdminPage() {
 	const [authRequired, setAuthRequired] = useState<boolean | null>(null);
+	const [authConfigured, setAuthConfigured] = useState<boolean | null>(null);
+	const [authEnv, setAuthEnv] = useState<string>("development");
 	const [tokenInput, setTokenInput] = useState(() => getAdminToken());
 	const [adminToken, setAdminTokenState] = useState(() => getAdminToken());
 	const [templates, setTemplates] = useState<ProductTemplateRecord[]>([]);
@@ -40,6 +56,7 @@ export function AdminPage() {
 	const [loading, setLoading] = useState(true);
 	const [message, setMessage] = useState<string | null>(null);
 	const [checkErrors, setCheckErrors] = useState<string[]>([]);
+	const [checkWarnings, setCheckWarnings] = useState<string[]>([]);
 	const [section, setSection] = useState<AdminSection>("templates");
 
 	const refreshList = useCallback(async () => {
@@ -58,7 +75,10 @@ export function AdminPage() {
 		setLoading(true);
 		setMessage(null);
 		try {
-			await bootstrapAdminSeed();
+			if (!sessionStorage.getItem(ADMIN_SEED_SESSION)) {
+				await bootstrapAdminSeed();
+				sessionStorage.setItem(ADMIN_SEED_SESSION, "1");
+			}
 			const list = await refreshList();
 			if (list[0]) {
 				await loadBundle(list[0].id);
@@ -68,8 +88,12 @@ export function AdminPage() {
 			if (msg === "admin_unauthorized") {
 				setMessage("管理口令错误或已过期，请重新输入");
 				clearAdminToken();
+				setAdminTokenState("");
+			} else if (msg === "admin_token_not_configured") {
+				setAuthConfigured(false);
+				setMessage(explainAdminError(msg));
 			} else {
-				setMessage(msg);
+				setMessage(explainAdminError(msg));
 			}
 		} finally {
 			setLoading(false);
@@ -79,7 +103,10 @@ export function AdminPage() {
 	useEffect(() => {
 		let cancelled = false;
 		void fetchAdminAuthStatus().then((status) => {
-			if (!cancelled) setAuthRequired(status.required);
+			if (cancelled) return;
+			setAuthRequired(status.required);
+			setAuthConfigured(status.configured);
+			setAuthEnv(status.env);
 		});
 		return () => {
 			cancelled = true;
@@ -107,50 +134,113 @@ export function AdminPage() {
 	async function handleSaveBasic() {
 		if (!selected) return;
 		setMessage(null);
-		await updateAdminTemplate(selected.id, {
-			name: selected.name,
-			slug: selected.slug,
-			materialType: selected.materialType,
-			materialId: selected.materialId,
-			defaultMaterial: selected.defaultMaterial,
-			defaultSize: selected.defaultSize,
-			defaultFold: selected.defaultFold,
-			defaultSewPlacement: selected.defaultSewPlacement,
-			sewingSpec: selected.sewingSpec,
-			moq: selected.moq,
-			referencePriceCents: selected.referencePriceCents,
-			supportsSuite: selected.supportsSuite,
-			suiteMaterials: selected.suiteMaterials,
-		});
-		await refreshList();
-		await loadBundle(selected.id);
-		setMessage("已保存实物参考基础信息");
+		setCheckErrors([]);
+		setCheckWarnings([]);
+		try {
+			await updateAdminTemplate(selected.id, {
+				name: selected.name,
+				slug: selected.slug,
+				materialType: selected.materialType,
+				materialId: selected.materialId,
+				defaultMaterial: selected.defaultMaterial,
+				defaultSize: selected.defaultSize,
+				defaultFold: selected.defaultFold,
+				defaultSewPlacement: selected.defaultSewPlacement,
+				sewingSpec: selected.sewingSpec,
+				moq: selected.moq,
+				referencePriceCents: selected.referencePriceCents,
+				supportsSuite: selected.supportsSuite,
+				suiteMaterials: selected.suiteMaterials,
+			});
+			await refreshList();
+			await loadBundle(selected.id);
+			setMessage("已保存实物参考基础信息");
+		} catch (err: unknown) {
+			setMessage(explainAdminError(err instanceof Error ? err.message : "save_failed"));
+		}
+	}
+
+	async function handlePublishCheck() {
+		if (!selected) return;
+		setMessage(null);
+		try {
+			const check = await publishCheckTemplate(selected.id);
+			setCheckErrors(check.errors);
+			setCheckWarnings(check.warnings);
+			setMessage(
+				check.ok
+					? check.warnings.length
+						? `发布检查通过（警告：${check.warnings.join("；")}）`
+						: "发布检查通过"
+					: "发布检查未通过",
+			);
+		} catch (err: unknown) {
+			setMessage(explainAdminError(err instanceof Error ? err.message : "check_failed"));
+		}
 	}
 
 	async function handlePublish() {
 		if (!selected) return;
-		const check = await publishCheckTemplate(selected.id);
-		setCheckErrors(check.errors);
-		if (!check.ok) {
-			setMessage("发布检查未通过");
-			return;
+		setMessage(null);
+		try {
+			const check = await publishCheckTemplate(selected.id);
+			setCheckErrors(check.errors);
+			setCheckWarnings(check.warnings);
+			if (!check.ok) {
+				setMessage(
+					check.warnings.length
+						? `发布检查未通过（警告：${check.warnings.join("；")}）`
+						: "发布检查未通过",
+				);
+				return;
+			}
+			const res = await publishTemplate(selected.id);
+			await refreshList();
+			await loadBundle(selected.id);
+			setMessage(
+				res.warnings.length
+					? `已发布（警告：${res.warnings.join("；")}）`
+					: "已发布，前端样式库可见",
+			);
+		} catch (err: unknown) {
+			setMessage(explainAdminError(err instanceof Error ? err.message : "publish_failed"));
 		}
-		const res = await publishTemplate(selected.id);
-		await refreshList();
-		await loadBundle(selected.id);
-		setMessage(
-			res.warnings.length
-				? `已发布（警告：${res.warnings.join("；")}）`
-				: "已发布，前端样式库可见",
-		);
 	}
 
 	async function handleUnpublish() {
 		if (!selected) return;
-		await unpublishTemplate(selected.id);
-		await refreshList();
-		await loadBundle(selected.id);
-		setMessage("已下架为草稿");
+		setMessage(null);
+		try {
+			await unpublishTemplate(selected.id);
+			await refreshList();
+			await loadBundle(selected.id);
+			setMessage("已下架为草稿");
+		} catch (err: unknown) {
+			setMessage(explainAdminError(err instanceof Error ? err.message : "unpublish_failed"));
+		}
+	}
+
+	async function handleDeleteTemplate() {
+		if (!selected || selected.status === "published") return;
+		if (
+			!window.confirm(
+				`删除草稿模板「${selected.name}」？此操作不可恢复。`,
+			)
+		) {
+			return;
+		}
+		setMessage(null);
+		try {
+			const id = selected.id;
+			await deleteAdminTemplate(id);
+			const list = await refreshList();
+			setBundle(null);
+			setSelectedId(null);
+			if (list[0]) await loadBundle(list[0].id);
+			setMessage("已删除模板");
+		} catch (err: unknown) {
+			setMessage(explainAdminError(err instanceof Error ? err.message : "delete_failed"));
+		}
 	}
 
 	async function handleCreate() {
@@ -161,32 +251,42 @@ export function AdminPage() {
 				"产品类型：double_end_main_label / single_end_main_label / single_end_size_label / single_end_care_label",
 				"double_end_main_label",
 			) as MaterialType) || "double_end_main_label";
-		const { template } = await createAdminTemplate({
-			name: name.trim(),
-			materialType,
-		});
-		await refreshList();
-		await loadBundle(template.id);
-		setMessage("已创建草稿模板");
+		setMessage(null);
+		try {
+			const { template } = await createAdminTemplate({
+				name: name.trim(),
+				materialType,
+			});
+			await refreshList();
+			await loadBundle(template.id);
+			setMessage("已创建草稿模板");
+		} catch (err: unknown) {
+			setMessage(explainAdminError(err instanceof Error ? err.message : "create_failed"));
+		}
 	}
 
 	async function handleAddPreset() {
 		if (!selected) return;
 		const name = window.prompt("参数方案名称");
 		if (!name?.trim()) return;
-		await addTemplatePreset(selected.id, {
-			name: name.trim(),
-			kind: "recommended",
-			itemParams: {
-				foldMethod: selected.defaultFold,
-				sewPlacement: selected.defaultSewPlacement,
-				material: selected.defaultMaterial,
-			},
-			displaySize: selected.defaultSize,
-			displayMaterial: selected.defaultMaterial,
-		});
-		await loadBundle(selected.id);
-		setMessage("已添加参数方案");
+		setMessage(null);
+		try {
+			await addTemplatePreset(selected.id, {
+				name: name.trim(),
+				kind: "recommended",
+				itemParams: {
+					foldMethod: selected.defaultFold,
+					sewPlacement: selected.defaultSewPlacement,
+					material: selected.defaultMaterial,
+				},
+				displaySize: selected.defaultSize,
+				displayMaterial: selected.defaultMaterial,
+			});
+			await loadBundle(selected.id);
+			setMessage("已添加参数方案");
+		} catch (err: unknown) {
+			setMessage(explainAdminError(err instanceof Error ? err.message : "preset_failed"));
+		}
 	}
 
 	function patchSelected(partial: Partial<ProductTemplateRecord>) {
@@ -206,12 +306,31 @@ export function AdminPage() {
 		);
 	}
 
+	if (authRequired && authConfigured === false) {
+		return (
+			<section className="mx-auto max-w-lg space-y-4">
+				<h1 className="font-display text-2xl text-ink">后台管理</h1>
+				<p className="border border-brick/40 bg-paper px-4 py-3 text-[length:var(--text-body)] text-brick">
+					当前为 <strong>{authEnv}</strong> 环境，但 Worker 未配置{" "}
+					<code>ADMIN_TOKEN</code> 密钥。所有后台 API（含读写）已拒绝，无法通过浏览器改数据。
+				</p>
+				<p className="text-[length:var(--text-body)] text-brown">
+					请在 Cloudflare 为该 Worker 设置密钥后重新打开本页（口令不要写入仓库或提交到聊天）：
+				</p>
+				<pre className="overflow-x-auto border border-line bg-linen/40 p-3 text-[length:var(--text-meta)] text-ink">
+					{`# 示例（在本地终端，勿把口令贴到聊天）\nnpx wrangler secret put ADMIN_TOKEN --env production\n# 或 staging：--env staging`}
+				</pre>
+			</section>
+		);
+	}
+
 	if (authRequired && !adminToken) {
 		return (
 			<section className="mx-auto max-w-md space-y-4">
 				<h1 className="font-display text-2xl text-ink">后台管理</h1>
 				<p className="text-[length:var(--text-body)] text-brown">
-					请输入环境变量 <code>ADMIN_TOKEN</code> 对应的管理口令以继续。
+					请输入 Cloudflare 上为该环境配置的 <code>ADMIN_TOKEN</code>{" "}
+					管理口令以继续（仅保存在本浏览器会话）。
 				</p>
 				<label className="block">
 					<span className="text-[length:var(--text-mark)] text-brown">
@@ -243,7 +362,7 @@ export function AdminPage() {
 				</p>
 			) : null}
 			<p className="text-[length:var(--text-meta)] text-ochre">
-				后台 · 材料 | 产品类型 | 实物参考/模板
+				后台 · 材料 · 产品类型 · 实物参考 · 套装 · 常规商品 · 工单/订单
 			</p>
 			<div className="flex flex-wrap gap-2">
 				{(
@@ -251,6 +370,9 @@ export function AdminPage() {
 						["materials", "材料"],
 						["product-types", "产品类型"],
 						["templates", "实物参考/模板"],
+						["suites", "品牌套装"],
+						["retail-goods", "常规商品"],
+						["work-orders", "工单/订单"],
 					] as const
 				).map(([id, label]) => (
 					<button
@@ -271,6 +393,12 @@ export function AdminPage() {
 				<MaterialsPanel />
 			) : section === "product-types" ? (
 				<ProductTypesPanel />
+			) : section === "suites" ? (
+				<SuitesPanel />
+			) : section === "retail-goods" ? (
+				<RetailGoodsPanel />
+			) : section === "work-orders" ? (
+				<WorkOrdersPanel />
 			) : (
 				<>
 			<div className="flex flex-wrap items-end justify-between gap-3">
@@ -302,6 +430,13 @@ export function AdminPage() {
 				<ul className="border border-brick/40 bg-paper px-3 py-2 text-brick text-[length:var(--text-meta)]">
 					{checkErrors.map((e) => (
 						<li key={e}>{e}</li>
+					))}
+				</ul>
+			) : null}
+			{checkWarnings.length ? (
+				<ul className="border border-ochre/40 bg-ai px-3 py-2 text-brown text-[length:var(--text-meta)]">
+					{checkWarnings.map((w) => (
+						<li key={w}>警告：{w}</li>
 					))}
 				</ul>
 			) : null}
@@ -347,13 +482,29 @@ export function AdminPage() {
 								保存
 							</button>
 							{selected.status !== "published" ? (
-								<button
-									type="button"
-									className="rounded-[var(--radius-sm)] border border-line px-3 py-1.5 text-ink"
-									onClick={() => void handlePublish()}
-								>
-									发布到样式库
-								</button>
+								<>
+									<button
+										type="button"
+										className="rounded-[var(--radius-sm)] border border-line px-3 py-1.5 text-brown"
+										onClick={() => void handlePublishCheck()}
+									>
+										发布检查
+									</button>
+									<button
+										type="button"
+										className="rounded-[var(--radius-sm)] border border-line px-3 py-1.5 text-ink"
+										onClick={() => void handlePublish()}
+									>
+										发布到样式库
+									</button>
+									<button
+										type="button"
+										className="rounded-[var(--radius-sm)] border border-brick/40 px-3 py-1.5 text-brick"
+										onClick={() => void handleDeleteTemplate()}
+									>
+										删除草稿
+									</button>
+								</>
 							) : (
 								<button
 									type="button"
@@ -529,12 +680,39 @@ export function AdminPage() {
 							<h2 className="font-display text-lg text-ink">
 								参数方案（{bundle.presets.length}）
 							</h2>
-							<ul className="mt-2 space-y-1 text-[length:var(--text-body)] text-brown">
+							<ul className="mt-2 space-y-2 text-[length:var(--text-body)] text-brown">
 								{bundle.presets.map((p) => (
-									<li key={p.id} className="border border-line px-2 py-1">
-										{p.name}
-										{p.isDefault ? " · 默认" : ""}
-										{p.displaySize ? ` · ${p.displaySize}` : ""}
+									<li
+										key={p.id}
+										className="flex flex-wrap items-center gap-2 border border-line px-2 py-1.5"
+									>
+										<input
+											className="min-w-[8rem] flex-1 border border-line px-1 py-0.5 text-ink"
+											defaultValue={p.name}
+											onBlur={(e) => {
+												const name = e.target.value.trim();
+												if (!name || name === p.name || !selected) return;
+												void patchAdminTemplatePreset(selected.id, p.id, {
+													name,
+												}).then(() => loadBundle(selected.id));
+											}}
+										/>
+										<span className="text-[length:var(--text-mark)]">
+											{p.isDefault ? "默认" : ""}
+										</span>
+										<input
+											className="w-28 border border-line px-1 py-0.5"
+											placeholder="展示尺寸"
+											defaultValue={p.displaySize ?? ""}
+											onBlur={(e) => {
+												const displaySize = e.target.value.trim();
+												if (displaySize === (p.displaySize ?? "") || !selected)
+													return;
+												void patchAdminTemplatePreset(selected.id, p.id, {
+													displaySize: displaySize || undefined,
+												}).then(() => loadBundle(selected.id));
+											}}
+										/>
 									</li>
 								))}
 							</ul>

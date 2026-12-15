@@ -188,6 +188,47 @@ export const templateRelations = sqliteTable("template_relations", {
 	reason: text("reason").notNull().default(""),
 });
 
+/** 常规商品：小辅料、包装等，不走画板与设计产品类型。 */
+export const retailGoods = sqliteTable(
+	"retail_goods",
+	{
+		id: text("id").primaryKey(),
+		slug: text("slug").notNull(),
+		name: text("name").notNull(),
+		description: text("description").notNull().default(""),
+		category: text("category").notNull().default("accessory"),
+		unitPriceCents: integer("unit_price_cents").notNull().default(0),
+		moq: integer("moq").notNull().default(1),
+		imageAssetKey: text("image_asset_key"),
+		sortOrder: integer("sort_order").notNull().default(0),
+		status: text("status").notNull().default("draft"),
+		createdAt: integer("created_at", { mode: "timestamp_ms" })
+			.notNull()
+			.default(sql`(unixepoch() * 1000)`),
+		updatedAt: integer("updated_at", { mode: "timestamp_ms" })
+			.notNull()
+			.default(sql`(unixepoch() * 1000)`),
+	},
+	(table) => [uniqueIndex("retail_goods_slug_uidx").on(table.slug)],
+);
+
+/** 常规商品订单 — 人工确认，不接支付。 */
+export const retailOrders = sqliteTable("retail_orders", {
+	id: text("id").primaryKey(),
+	status: text("status").notNull().default("pending_confirm"),
+	linesJson: text("lines_json").notNull().default("[]"),
+	totalCents: integer("total_cents").notNull().default(0),
+	contactName: text("contact_name").notNull().default(""),
+	contactEmail: text("contact_email").notNull().default(""),
+	note: text("note").notNull().default(""),
+	createdAt: integer("created_at", { mode: "timestamp_ms" })
+		.notNull()
+		.default(sql`(unixepoch() * 1000)`),
+	updatedAt: integer("updated_at", { mode: "timestamp_ms" })
+		.notNull()
+		.default(sql`(unixepoch() * 1000)`),
+});
+
 export const styleSuites = sqliteTable(
 	"style_suites",
 	{

@@ -10,7 +10,20 @@ import type {
 	TemplateRelationRecord,
 } from "../../shared/template-admin";
 
+import { userFacingThrownError } from "../../shared/api-errors";
+
 const ADMIN_TOKEN_STORAGE = "labelskit:admin-token";
+
+const ADMIN_ERROR_ALIASES: Record<string, string> = {
+	admin_request_failed: "后台请求失败",
+};
+
+export function explainAdminError(message: string): string {
+	if (message.startsWith("admin_request_failed:")) {
+		return `${ADMIN_ERROR_ALIASES.admin_request_failed}（${message.split(":")[1] ?? ""}）`;
+	}
+	return userFacingThrownError(message);
+}
 
 export function getAdminToken(): string {
 	if (typeof sessionStorage === "undefined") return "";
@@ -49,7 +62,14 @@ async function json<T>(
 	return res.json() as Promise<T>;
 }
 
-export function fetchAdminAuthStatus(): Promise<{ required: boolean }> {
+export interface AdminAuthStatus {
+	required: boolean;
+	/** Worker 是否已绑定 ADMIN_TOKEN 密钥 */
+	configured: boolean;
+	env: string;
+}
+
+export function fetchAdminAuthStatus(): Promise<AdminAuthStatus> {
 	return json("/api/admin/auth-status");
 }
 
@@ -278,4 +298,94 @@ export function deleteAdminMaterial(id: string): Promise<{ ok: boolean }> {
 	return json(`/api/admin/materials/${encodeURIComponent(id)}`, {
 		method: "DELETE",
 	});
+}
+
+export function listAdminRetailGoods(): Promise<{
+	goods: import("../../shared/retail-goods").RetailGoodRecord[];
+}> {
+	return json("/api/admin/retail-goods");
+}
+
+export function createAdminRetailGood(
+	body: import("../../shared/retail-goods").RetailGoodWritableBody,
+): Promise<{ good: import("../../shared/retail-goods").RetailGoodRecord }> {
+	return json("/api/admin/retail-goods", {
+		method: "POST",
+		body: JSON.stringify(body),
+	});
+}
+
+export function updateAdminRetailGood(
+	id: string,
+	body: import("../../shared/retail-goods").RetailGoodWritableBody,
+): Promise<{ good: import("../../shared/retail-goods").RetailGoodRecord }> {
+	return json(`/api/admin/retail-goods/${encodeURIComponent(id)}`, {
+		method: "PATCH",
+		body: JSON.stringify(body),
+	});
+}
+
+export function deleteAdminRetailGood(id: string): Promise<{ ok: boolean }> {
+	return json(`/api/admin/retail-goods/${encodeURIComponent(id)}`, {
+		method: "DELETE",
+	});
+}
+
+export async function uploadAdminRetailGoodImage(
+	id: string,
+	file: File,
+): Promise<{ good: import("../../shared/retail-goods").RetailGoodRecord }> {
+	const form = new FormData();
+	form.append("file", file);
+	const token = getAdminToken();
+	const res = await fetch(
+		`/api/admin/retail-goods/${encodeURIComponent(id)}/image`,
+		{
+			method: "POST",
+			headers: token ? { "X-Admin-Token": token } : undefined,
+			body: form,
+		},
+	);
+	const body = (await res.json().catch(() => ({}))) as {
+		good?: import("../../shared/retail-goods").RetailGoodRecord;
+		error?: string;
+	};
+	if (!res.ok) {
+		throw new Error(body.error ?? `admin_request_failed:${res.status}`);
+	}
+	return { good: body.good! };
+}
+
+export function listAdminRetailOrders(limit = 50): Promise<{
+	orders: import("../../shared/retail-goods").RetailOrderRecord[];
+}> {
+	return json(`/api/admin/retail-orders?limit=${limit}`);
+}
+
+export function patchAdminRetailOrder(
+	id: string,
+	body: { status: import("../../shared/retail-goods").RetailOrderStatus },
+): Promise<{ order: import("../../shared/retail-goods").RetailOrderRecord }> {
+	return json(`/api/admin/retail-orders/${encodeURIComponent(id)}`, {
+		method: "PATCH",
+		body: JSON.stringify(body),
+	});
+}
+
+export function patchAdminTemplatePreset(
+	templateId: string,
+	presetId: string,
+	body: {
+		name?: string;
+		displaySize?: string;
+		displayMaterial?: string;
+	},
+): Promise<{ presets: AdminTemplateBundle["presets"] }> {
+	return json(
+		`/api/admin/templates/${encodeURIComponent(templateId)}/presets/${encodeURIComponent(presetId)}`,
+		{
+			method: "PATCH",
+			body: JSON.stringify(body),
+		},
+	);
 }

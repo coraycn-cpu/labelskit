@@ -16,6 +16,19 @@ export function AppShell() {
 						</Link>
 						<nav aria-label="主导航" className="flex flex-wrap gap-1">
 							<NavLink
+								to="/goods"
+								className={({ isActive }) =>
+									[
+										"rounded-[var(--radius-sm)] px-3 py-1.5 text-[length:var(--text-meta)] no-underline transition-colors",
+										isActive
+											? "bg-ink text-paper hover:text-paper"
+											: "text-brown hover:bg-linen hover:text-ink",
+									].join(" ")
+								}
+							>
+								常规商品
+							</NavLink>
+							<NavLink
 								to="/guide"
 								className={({ isActive }) =>
 									[

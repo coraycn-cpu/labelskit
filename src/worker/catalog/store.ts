@@ -34,6 +34,7 @@ import {
 	getResolvedProductTypeSpec,
 } from "./product-types-store";
 import { seedMaterialsIfEmpty } from "./materials-store";
+import { seedRetailGoodsIfEmpty } from "./retail-goods-store";
 import { styleSeed, suiteSeed } from "./seed";
 
 function newId(prefix: string): string {
@@ -457,6 +458,7 @@ export async function ensureCatalogReady(db: Db): Promise<void> {
 		await ensureParameterSchemas(db);
 		await ensureProductTypeDefinitions(db);
 		await seedMaterialsIfEmpty(db);
+		await seedRetailGoodsIfEmpty(db);
 		await seedCatalogFromMock(db);
 	})().catch((err) => {
 		catalogReadyPromise = null;

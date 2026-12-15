@@ -12,6 +12,7 @@ import type {
 } from "../../../shared/product-types";
 import {
 	deleteAdminPresetParamImage,
+	explainAdminError,
 	uploadAdminPresetParamImage,
 } from "../../lib/admin-api";
 
@@ -107,7 +108,9 @@ function PresetImageRow({
 			);
 			onUpdated(res.productType.presetParamImages);
 		} catch (e) {
-			setError(e instanceof Error ? e.message : "upload_failed");
+			setError(
+				explainAdminError(e instanceof Error ? e.message : "upload_failed"),
+			);
 		} finally {
 			setBusy(false);
 		}
@@ -126,7 +129,9 @@ function PresetImageRow({
 			);
 			onUpdated(res.productType.presetParamImages);
 		} catch (e) {
-			setError(e instanceof Error ? e.message : "delete_failed");
+			setError(
+				explainAdminError(e instanceof Error ? e.message : "delete_failed"),
+			);
 		} finally {
 			setBusy(false);
 		}

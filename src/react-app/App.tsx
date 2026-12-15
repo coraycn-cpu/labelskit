@@ -9,6 +9,8 @@ import { ProjectsHistoryPage } from "./pages/ProjectsHistoryPage";
 import { HomePage } from "./pages/HomePage";
 import { ProductDetailPage } from "./pages/ProductDetailPage";
 import { SewingGuidePage } from "./pages/SewingGuidePage";
+import { GoodsPage } from "./pages/GoodsPage";
+import { GoodDetailPage } from "./pages/GoodDetailPage";
 
 export default function App() {
 	return (
@@ -19,6 +21,8 @@ export default function App() {
 					<Route path="products/:productId" element={<ProductDetailPage />} />
 					<Route path="custom" element={<CustomStartPage />} />
 					<Route path="projects" element={<ProjectsHistoryPage />} />
+					<Route path="goods" element={<GoodsPage />} />
+					<Route path="goods/:slug" element={<GoodDetailPage />} />
 					<Route path="guide" element={<SewingGuidePage />} />
 					<Route path="admin" element={<AdminPage />} />
 					<Route path="*" element={<NotFoundPage />} />
