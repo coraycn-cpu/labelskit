@@ -58,13 +58,18 @@ import {
 import { createDb, schema } from "../db";
 import {
 	adminAuthRequired,
+	adminTokenConfigured,
 	requireAdminToken,
 } from "../middleware/admin-auth";
 
 export const adminRoutes = new Hono<{ Bindings: Env }>();
 
 adminRoutes.get("/auth-status", (c) =>
-	c.json({ required: adminAuthRequired(c) }),
+	c.json({
+		required: adminAuthRequired(c),
+		configured: adminTokenConfigured(c.env),
+		env: c.env.APP_ENV,
+	}),
 );
 
 adminRoutes.use("/*", requireAdminToken);

@@ -44,6 +44,8 @@ type AdminSection =
 
 export function AdminPage() {
 	const [authRequired, setAuthRequired] = useState<boolean | null>(null);
+	const [authConfigured, setAuthConfigured] = useState<boolean | null>(null);
+	const [authEnv, setAuthEnv] = useState<string>("development");
 	const [tokenInput, setTokenInput] = useState(() => getAdminToken());
 	const [adminToken, setAdminTokenState] = useState(() => getAdminToken());
 	const [templates, setTemplates] = useState<ProductTemplateRecord[]>([]);
@@ -86,6 +88,10 @@ export function AdminPage() {
 			if (msg === "admin_unauthorized") {
 				setMessage("管理口令错误或已过期，请重新输入");
 				clearAdminToken();
+				setAdminTokenState("");
+			} else if (msg === "admin_token_not_configured") {
+				setAuthConfigured(false);
+				setMessage(explainAdminError(msg));
 			} else {
 				setMessage(explainAdminError(msg));
 			}
@@ -97,7 +103,10 @@ export function AdminPage() {
 	useEffect(() => {
 		let cancelled = false;
 		void fetchAdminAuthStatus().then((status) => {
-			if (!cancelled) setAuthRequired(status.required);
+			if (cancelled) return;
+			setAuthRequired(status.required);
+			setAuthConfigured(status.configured);
+			setAuthEnv(status.env);
 		});
 		return () => {
 			cancelled = true;
@@ -297,12 +306,31 @@ export function AdminPage() {
 		);
 	}
 
+	if (authRequired && authConfigured === false) {
+		return (
+			<section className="mx-auto max-w-lg space-y-4">
+				<h1 className="font-display text-2xl text-ink">后台管理</h1>
+				<p className="border border-brick/40 bg-paper px-4 py-3 text-[length:var(--text-body)] text-brick">
+					当前为 <strong>{authEnv}</strong> 环境，但 Worker 未配置{" "}
+					<code>ADMIN_TOKEN</code> 密钥。所有后台 API（含读写）已拒绝，无法通过浏览器改数据。
+				</p>
+				<p className="text-[length:var(--text-body)] text-brown">
+					请在 Cloudflare 为该 Worker 设置密钥后重新打开本页（口令不要写入仓库或提交到聊天）：
+				</p>
+				<pre className="overflow-x-auto border border-line bg-linen/40 p-3 text-[length:var(--text-meta)] text-ink">
+					{`# 示例（在本地终端，勿把口令贴到聊天）\nnpx wrangler secret put ADMIN_TOKEN --env production\n# 或 staging：--env staging`}
+				</pre>
+			</section>
+		);
+	}
+
 	if (authRequired && !adminToken) {
 		return (
 			<section className="mx-auto max-w-md space-y-4">
 				<h1 className="font-display text-2xl text-ink">后台管理</h1>
 				<p className="text-[length:var(--text-body)] text-brown">
-					请输入环境变量 <code>ADMIN_TOKEN</code> 对应的管理口令以继续。
+					请输入 Cloudflare 上为该环境配置的 <code>ADMIN_TOKEN</code>{" "}
+					管理口令以继续（仅保存在本浏览器会话）。
 				</p>
 				<label className="block">
 					<span className="text-[length:var(--text-mark)] text-brown">

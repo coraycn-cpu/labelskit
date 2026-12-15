@@ -62,7 +62,14 @@ async function json<T>(
 	return res.json() as Promise<T>;
 }
 
-export function fetchAdminAuthStatus(): Promise<{ required: boolean }> {
+export interface AdminAuthStatus {
+	required: boolean;
+	/** Worker 是否已绑定 ADMIN_TOKEN 密钥 */
+	configured: boolean;
+	env: string;
+}
+
+export function fetchAdminAuthStatus(): Promise<AdminAuthStatus> {
 	return json("/api/admin/auth-status");
 }
 
