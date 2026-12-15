@@ -10,7 +10,20 @@ import type {
 	TemplateRelationRecord,
 } from "../../shared/template-admin";
 
+import { userFacingThrownError } from "../../shared/api-errors";
+
 const ADMIN_TOKEN_STORAGE = "labelskit:admin-token";
+
+const ADMIN_ERROR_ALIASES: Record<string, string> = {
+	admin_request_failed: "后台请求失败",
+};
+
+export function explainAdminError(message: string): string {
+	if (message.startsWith("admin_request_failed:")) {
+		return `${ADMIN_ERROR_ALIASES.admin_request_failed}（${message.split(":")[1] ?? ""}）`;
+	}
+	return userFacingThrownError(message);
+}
 
 export function getAdminToken(): string {
 	if (typeof sessionStorage === "undefined") return "";

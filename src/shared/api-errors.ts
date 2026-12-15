@@ -3,6 +3,10 @@ const ERROR_MESSAGES: Record<string, string> = {
 	suite_not_found: "未找到该套装",
 	project_not_found: "设计项目不存在或已被删除",
 	admin_unauthorized: "管理口令无效，请重新输入",
+	image_required: "请上传图片文件（PNG、JPG 等）",
+	param_image_not_allowed: "该参数不允许上传预设图",
+	preset_value_not_allowed: "预设取值不在允许列表中",
+	files_binding_missing: "文件存储未配置，无法上传",
 	not_found: "未找到对应内容",
 	missing_product_id: "缺少商品标识",
 };
