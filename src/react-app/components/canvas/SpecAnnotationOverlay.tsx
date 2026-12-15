@@ -30,20 +30,29 @@ export function SpecAnnotationOverlay({
 	const isDoubleEnd = p.materialType === "double_end_main_label";
 	const isSize = p.materialType === "single_end_size_label";
 
-	const captions: { key: string; text: string; x: number; y: number }[] = [];
+	const captions: {
+		key: string;
+		text: string;
+		x: number;
+		y: number;
+		anchor: "start" | "middle" | "end";
+	}[] = [];
 	if (foldBack > 0 && isDoubleEnd) {
+		const narrow = w < foldBack * 2 + 10;
 		captions.push(
 			{
 				key: "fb-l",
 				text: `Fold Back ${foldBack}mm`,
-				x: mm(foldBack / 2),
+				x: narrow ? 3 : mm(foldBack / 2),
 				y: mm(h) + 12,
+				anchor: narrow ? "start" : "middle",
 			},
 			{
 				key: "fb-r",
 				text: `Fold Back ${foldBack}mm`,
-				x: mm(w - foldBack / 2),
+				x: narrow ? mm(w) - 3 : mm(w - foldBack / 2),
 				y: mm(h) + 12,
+				anchor: narrow ? "end" : "middle",
 			},
 		);
 	} else if (foldBack > 0) {
@@ -52,6 +61,7 @@ export function SpecAnnotationOverlay({
 			text: `折回 ${foldBack}mm`,
 			x: mm(w / 2),
 			y: -8,
+			anchor: "middle",
 		});
 	}
 	if (sizePip > 0 && isSize) {
@@ -60,6 +70,7 @@ export function SpecAnnotationOverlay({
 			text: `Size Pip ${sizePip}mm`,
 			x: mm(w / 2),
 			y: mm(Math.min(sizePip, h)) + 12,
+			anchor: "middle",
 		});
 	}
 	if (seam > 0) {
@@ -68,6 +79,7 @@ export function SpecAnnotationOverlay({
 			text: `Seam ${seam}mm`,
 			x: mm(w) + 4,
 			y: mm(Math.min(seam, h * 0.4)) + 3,
+			anchor: "start",
 		});
 	}
 
@@ -168,7 +180,7 @@ export function SpecAnnotationOverlay({
 					key={l.key}
 					x={l.x}
 					y={l.y}
-					textAnchor="middle"
+					textAnchor={l.anchor}
 					fill="#b54a3a"
 					style={{ fontSize: 8 }}
 				>

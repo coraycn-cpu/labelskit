@@ -54,9 +54,9 @@ interface ViewportProps {
 	zoom: number;
 	panX: number;
 	panY: number;
-	/** CAD 引导线/角点；轻量编辑下应传 false */
+	/** CAD：可拖折线/车缝引导线（轻量编辑保持 false） */
 	editableGuides: boolean;
-	/** 轻量编辑：关角点拉伸、自由拖放、折线/车缝拖拽 */
+	/** 轻量编辑：允许拖移物料与角点改成品尺寸；折线/车缝引导线仍只读 */
 	liteMode?: boolean;
 	previewMode?: PreviewRenderMode;
 	itemPositions: Record<string, CanvasItemPosition>;
@@ -85,7 +85,17 @@ function mmToPx(mm: number): number {
 }
 
 function hasFoldLine(foldMethod: string): boolean {
-	return /中折|对折/.test(foldMethod);
+	return /中折|对折/.test(foldMethod) && !/两端折|端折/.test(foldMethod);
+}
+
+function hasEndFoldZones(
+	foldMethod: string,
+	materialType: DesignItemRecord["materialType"],
+): boolean {
+	return (
+		materialType === "double_end_main_label" &&
+		/两端折|端折/.test(foldMethod)
+	);
 }
 
 export function MmCanvasViewport({
@@ -237,12 +247,15 @@ export function MmCanvasViewport({
 						};
 						const selected = item.id === selectedItemId;
 						const showGuides = viewMode === "item" || selected;
-						/** 轻量模式永久关闭 CAD 交互 */
 						const cadEditable =
 							!liteMode &&
 							editableGuides &&
 							selected &&
 							showGuides;
+						const frameEditable =
+							selected &&
+							showGuides &&
+							(liteMode || cadEditable);
 						const dimmed =
 							viewMode === "item" &&
 							!selected &&
@@ -278,6 +291,7 @@ export function MmCanvasViewport({
 									selected={selected}
 									showGuides={showGuides}
 									guidesEditable={cadEditable}
+									frameEditable={frameEditable}
 									liteMode={liteMode}
 									previewMode={previewMode}
 									showDimensions={showDimensions}
@@ -584,6 +598,7 @@ function CanvasLabelItem({
 	selected,
 	showGuides,
 	guidesEditable,
+	frameEditable,
 	liteMode,
 	previewMode,
 	showDimensions,
@@ -600,6 +615,7 @@ function CanvasLabelItem({
 	selected: boolean;
 	showGuides: boolean;
 	guidesEditable: boolean;
+	frameEditable: boolean;
 	liteMode: boolean;
 	previewMode: PreviewRenderMode;
 	showDimensions: boolean;
@@ -707,7 +723,7 @@ function CanvasLabelItem({
 	};
 
 	const startResize = (e: React.PointerEvent, edge: ResizeEdge) => {
-		if (!guidesEditable) return;
+		if (!frameEditable) return;
 		e.stopPropagation();
 		e.preventDefault();
 		const startX = e.clientX;
@@ -792,8 +808,7 @@ function CanvasLabelItem({
 		e.stopPropagation();
 		e.preventDefault();
 		onSelect();
-		/** 轻量编辑：禁止自由拖放叠放 */
-		if (liteMode) return;
+		if (!frameEditable) return;
 		const startX = e.clientX;
 		const startY = e.clientY;
 		const originX = originMm.xMm;
@@ -848,7 +863,7 @@ function CanvasLabelItem({
 				<div
 					data-canvas-chrome="text-style"
 					data-text-style-toolbar
-					className="pointer-events-none absolute top-full left-0 z-40 mt-1 min-w-[min(260px,90vw)] rounded-[var(--radius-sm)] border border-line bg-paper p-2 shadow-sm [&_button]:pointer-events-auto [&_input]:pointer-events-auto [&_label]:pointer-events-auto [&_select]:pointer-events-auto"
+					className="pointer-events-none absolute bottom-full left-0 z-40 mb-1 min-w-[min(260px,90vw)] rounded-[var(--radius-sm)] border border-line bg-paper p-2 shadow-sm [&_button]:pointer-events-auto [&_input]:pointer-events-auto [&_label]:pointer-events-auto [&_select]:pointer-events-auto"
 					onClick={(e) => e.stopPropagation()}
 					onPointerDown={(e) => e.stopPropagation()}
 				>
@@ -874,13 +889,15 @@ function CanvasLabelItem({
 				setSelectedTextField(null);
 			}}
 			onKeyDown={(e) => {
+				const target = e.target as HTMLElement;
+				if (target.closest("input, textarea, select, button")) return;
 				if (e.key === "Enter" || e.key === " ") {
 					e.preventDefault();
 					onSelect();
 				}
 			}}
 			onPointerDown={startMoveDrag}
-			className={`relative block border-2 p-0 text-left ${liteMode ? "cursor-pointer" : "cursor-move"} ${selected ? "border-brick ring-2 ring-brick/30" : "border-ink/80 hover:border-brick"} ${dimmed ? "opacity-40" : ""} ${visual.surfaceFinish === "哑膜" ? "shadow-inner" : ""} ${darkLabel ? "text-paper" : "text-ink"}`}
+			className={`relative block border-2 p-0 text-left ${frameEditable ? "cursor-move" : "cursor-pointer"} ${selected ? "border-brick ring-2 ring-brick/30" : "border-ink/80 hover:border-brick"} ${dimmed ? "opacity-40" : ""} ${visual.surfaceFinish === "哑膜" ? "shadow-inner" : ""} ${darkLabel ? "text-paper" : "text-ink"}`}
 			style={{
 				width: mmToPx(w),
 				height: mmToPx(h),
@@ -914,6 +931,25 @@ function CanvasLabelItem({
 						}}
 						aria-hidden
 					/>
+					{hasEndFoldZones(p.foldMethod, item.materialType) &&
+					(p.foldBackMm ?? 0) > 0 ? (
+						<>
+							<div
+								className="pointer-events-none absolute bottom-0 top-0 border-r-2 border-dashed border-line/90"
+								style={{
+									left: mmToPx(p.foldBackMm ?? 0),
+								}}
+								aria-hidden
+							/>
+							<div
+								className="pointer-events-none absolute bottom-0 top-0 border-l-2 border-dashed border-line/90"
+								style={{
+									right: mmToPx(p.foldBackMm ?? 0),
+								}}
+								aria-hidden
+							/>
+						</>
+					) : null}
 					{hasFoldLine(p.foldMethod) ? (
 						<div
 							data-guide-handle={guidesEditable ? "fold" : undefined}
@@ -936,7 +972,7 @@ function CanvasLabelItem({
 					/>
 				</>
 			) : null}
-			{guidesEditable ? (
+			{frameEditable ? (
 				<>
 					{/* Edge midpoints — single axis; corners own diagonal hit targets */}
 					<div
@@ -1135,10 +1171,56 @@ function LabelContentPreview({
 		);
 	}
 
+	const careLayout = mt === "single_end_care_label";
+
 	return (
 		<span
-			className={`flex h-full w-full flex-col justify-center gap-0.5 overflow-hidden px-0.5 py-0.5 text-center leading-tight ${primary} ${editable ? "" : "pointer-events-none"}`}
+			className={`relative flex h-full w-full flex-col overflow-hidden px-0.5 py-0.5 text-center leading-tight ${primary} ${editable ? "" : "pointer-events-none"} ${
+				careLayout
+					? "grid grid-rows-[minmax(0,1.1fr)_minmax(0,1.6fr)_minmax(0,1fr)] gap-0.5"
+					: "justify-center gap-0.5"
+			}`}
 		>
+			{careLayout ? (
+				<>
+					<div
+						className="pointer-events-none absolute inset-x-1 border-t border-dashed border-brown/35"
+						style={{ top: "30%" }}
+						aria-hidden
+					/>
+					<div
+						className="pointer-events-none absolute inset-x-1 border-t border-dashed border-brown/35"
+						style={{ top: "62%" }}
+						aria-hidden
+					/>
+					<span
+						className={`pointer-events-none absolute left-0.5 top-0 text-[7px] tracking-wide ${muted}`}
+						aria-hidden
+					>
+						品牌区
+					</span>
+					<span
+						className={`pointer-events-none absolute left-0.5 text-[7px] tracking-wide ${muted}`}
+						style={{ top: "31%" }}
+						aria-hidden
+					>
+						成分区
+					</span>
+					<span
+						className={`pointer-events-none absolute bottom-0.5 left-0.5 text-[7px] tracking-wide ${muted}`}
+						aria-hidden
+					>
+						护理/尺码
+					</span>
+				</>
+			) : null}
+			<div
+				className={
+					careLayout
+						? "flex min-h-0 flex-col items-center justify-center gap-0.5"
+						: "contents"
+				}
+			>
 			{logoImageUrl ? (
 				<img
 					src={logoImageUrl}
@@ -1177,20 +1259,23 @@ function LabelContentPreview({
 						"品牌名",
 					)
 				: null}
-			{mt === "single_end_care_label"
-				? inlineField(
+			</div>
+			{mt === "single_end_care_label" ? (
+				<div className="flex min-h-0 flex-col justify-center px-0.5">
+					{inlineField(
 						"composition",
 						displayComposition,
 						c.composition,
 						(v) => onContentChange({ composition: v }),
-						"line-clamp-3 break-words",
+						"line-clamp-4 break-words text-[9px] leading-snug",
 						true,
 						missing.has("composition"),
 						!c.composition.trim(),
 						"成分文案",
-					)
-				: null}
-			{mt === "single_end_care_label" || mt === "single_end_size_label"
+					)}
+				</div>
+			) : null}
+			{mt === "single_end_size_label"
 				? inlineField(
 						"sizeLabel",
 						displaySize,
@@ -1200,39 +1285,53 @@ function LabelContentPreview({
 						false,
 						missing.has("single_end_size_label"),
 						!c.sizeLabel.trim(),
-						mt === "single_end_size_label" ? "尺码" : undefined,
+						"尺码",
 					)
 				: null}
-			{mt === "single_end_care_label" && !editable && care ? (
-				<span
-					className={`truncate ${secondary} ${missingRing(missing.has("care_symbols"))}`}
-				>
-					{care}
-				</span>
-			) : null}
-			{mt === "single_end_care_label" && editable ? (
-				<div
-					className={`flex flex-wrap justify-center gap-0.5 ${missingRing(missing.has("care_symbols"))}`}
-					onClick={(e) => e.stopPropagation()}
-				>
-					{CARE_OPTIONS.map((key) => {
-						const on = c.careSymbols.includes(key);
-						return (
-							<button
-								key={key}
-								type="button"
-								className={`rounded border px-0.5 text-[8px] ${on ? "border-brick bg-brick/15 text-ink" : darkSurface ? "border-paper/40 text-paper/80" : "border-line text-brown/70"}`}
-								onClick={() => {
-									const next = on
-										? c.careSymbols.filter((s) => s !== key)
-										: [...c.careSymbols, key];
-									onContentChange({ careSymbols: next });
-								}}
-							>
-								{CARE_SYMBOL_LABELS[key]}
-							</button>
-						);
-					})}
+			{mt === "single_end_care_label" ? (
+				<div className="flex min-h-0 flex-col items-center justify-end gap-0.5 pb-0.5">
+					{!editable && care ? (
+						<span
+							className={`truncate ${secondary} ${missingRing(missing.has("care_symbols"))}`}
+						>
+							{care}
+						</span>
+					) : null}
+					{editable ? (
+						<div
+							className={`flex flex-wrap justify-center gap-0.5 ${missingRing(missing.has("care_symbols"))}`}
+							onClick={(e) => e.stopPropagation()}
+						>
+							{CARE_OPTIONS.map((key) => {
+								const on = c.careSymbols.includes(key);
+								return (
+									<button
+										key={key}
+										type="button"
+										className={`rounded border px-0.5 text-[8px] ${on ? "border-brick bg-brick/15 text-ink" : darkSurface ? "border-paper/40 text-paper/80" : "border-line text-brown/70"}`}
+										onClick={() => {
+											const next = on
+												? c.careSymbols.filter((s) => s !== key)
+												: [...c.careSymbols, key];
+											onContentChange({ careSymbols: next });
+										}}
+									>
+										{CARE_SYMBOL_LABELS[key]}
+									</button>
+								);
+							})}
+						</div>
+					) : null}
+					{inlineField(
+						"sizeLabel",
+						displaySize,
+						c.sizeLabel,
+						(v) => onContentChange({ sizeLabel: v }),
+						"truncate text-[9px]",
+						false,
+						missing.has("single_end_size_label"),
+						!c.sizeLabel.trim(),
+					)}
 				</div>
 			) : null}
 		</span>
