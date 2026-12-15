@@ -31,6 +31,7 @@ import {
 	resolveSewOptionValue,
 	sewPlacementFromGuide,
 } from "../../../shared/item-params";
+import { mergeProjectBundleAfterSave } from "../../../shared/merge-project-bundle";
 import {
 	buildProjectQuotePayload,
 	quoteSummaryForHeader,
@@ -40,6 +41,7 @@ import {
 	ensureItemPositions,
 	loadCanvasUi,
 	saveCanvasUi,
+	suiteLayoutOffsetMm,
 } from "../../lib/canvas-ui-storage";
 import type {
 	AiAssistAction,
@@ -229,14 +231,21 @@ export function CanvasWorkbench({
 		if (!item) return;
 		setSavingItemId(itemId);
 		setSaveNotice("保存中…");
+		const paramsSnapshot = item.params;
 		try {
 			const updated = await patchDesignItemParams(
 				projectId,
 				itemId,
-				item.params,
+				paramsSnapshot,
 			);
-			setBundle(updated);
-			onBundleChange(updated);
+			const merged = mergeProjectBundleAfterSave(
+				bundleRef.current,
+				updated,
+				itemId,
+				{ params: paramsSnapshot },
+			);
+			setBundle(merged);
+			onBundleChange(merged);
 			flashSaved();
 		} catch {
 			setSaveNotice("保存失败，请重试");
@@ -265,14 +274,21 @@ export function CanvasWorkbench({
 		if (!item) return;
 		setSavingContentItemId(itemId);
 		setSaveNotice("保存中…");
+		const contentSnapshot = item.content;
 		try {
 			const updated = await patchDesignItemContent(
 				projectId,
 				itemId,
-				item.content,
+				contentSnapshot,
 			);
-			setBundle(updated);
-			onBundleChange(updated);
+			const merged = mergeProjectBundleAfterSave(
+				bundleRef.current,
+				updated,
+				itemId,
+				{ content: contentSnapshot },
+			);
+			setBundle(merged);
+			onBundleChange(merged);
 			flashSaved();
 		} catch {
 			setSaveNotice("保存失败，请重试");
@@ -331,7 +347,10 @@ export function CanvasWorkbench({
 	const updateItemParams = useCallback(
 		(itemId: string, patch: Partial<DesignItemParams>) => {
 			let mergedPatch = { ...patch };
-			if (patch.sewGuideOffsetMm !== undefined) {
+			if (
+				patch.sewGuideOffsetMm !== undefined &&
+				patch.sewPlacement === undefined
+			) {
 				const item = bundle.items.find((i) => i.id === itemId);
 				if (item) {
 					const sewOptions =
@@ -456,13 +475,7 @@ export function CanvasWorkbench({
 	const zoomPercent = Math.round(ui.viewport.zoom * 100);
 
 	const fitCanvas = useCallback(() => {
-		const item =
-			bundle.items.find((i) => i.id === ui.selectedItemId) ??
-			bundle.items[0];
-		if (!item) return;
-		const p = item.params;
-		const labelW = p.finishedWidthMm * CANVAS_PX_PER_MM;
-		const labelH = p.finishedHeightMm * CANVAS_PX_PER_MM;
+		if (!bundle.items.length) return;
 		const narrow =
 			typeof window !== "undefined" && window.innerWidth < 768;
 		const leftRail =
@@ -485,8 +498,51 @@ export function CanvasWorkbench({
 			180,
 			winH - headerH - footerH - CANVAS_RULER_PX - 12,
 		);
+
+		const suiteOverview =
+			ui.viewMode === "suite" && bundle.items.length > 1;
+		let originXMm: number;
+		let originYMm: number;
+		let bboxWMm: number;
+		let bboxHMm: number;
+		let extraToolbar = toolbarH;
+
+		if (suiteOverview) {
+			let minX = Infinity;
+			let minY = Infinity;
+			let maxX = -Infinity;
+			let maxY = -Infinity;
+			bundle.items.forEach((item, index) => {
+				const fallback = suiteLayoutOffsetMm(index);
+				const stored = ui.itemPositions[item.id];
+				const pos = stored ?? { xMm: fallback.x, yMm: fallback.y };
+				const w = item.params.finishedWidthMm;
+				const h = item.params.finishedHeightMm;
+				minX = Math.min(minX, pos.xMm);
+				minY = Math.min(minY, pos.yMm);
+				maxX = Math.max(maxX, pos.xMm + w);
+				maxY = Math.max(maxY, pos.yMm + h);
+			});
+			originXMm = minX;
+			originYMm = minY;
+			bboxWMm = maxX - minX;
+			bboxHMm = maxY - minY;
+			extraToolbar = 24;
+		} else {
+			const item =
+				bundle.items.find((i) => i.id === ui.selectedItemId) ??
+				bundle.items[0];
+			const p = item.params;
+			originXMm = 70;
+			originYMm = 50;
+			bboxWMm = p.finishedWidthMm;
+			bboxHMm = p.finishedHeightMm;
+		}
+
+		const labelW = bboxWMm * CANVAS_PX_PER_MM;
+		const labelH = bboxHMm * CANVAS_PX_PER_MM;
 		const contentW = Math.max(labelW, 80);
-		const contentH = Math.max(labelH + toolbarH, 120);
+		const contentH = Math.max(labelH + extraToolbar, 120);
 		const zoom = Math.min(
 			1.55,
 			Math.max(
@@ -497,9 +553,9 @@ export function CanvasWorkbench({
 				),
 			),
 		);
-		const labelOriginX = 70 * CANVAS_PX_PER_MM;
-		const labelOriginY = 50 * CANVAS_PX_PER_MM;
-		const contentTop = labelOriginY - toolbarH;
+		const labelOriginX = originXMm * CANVAS_PX_PER_MM;
+		const labelOriginY = originYMm * CANVAS_PX_PER_MM;
+		const contentTop = labelOriginY - extraToolbar;
 		const contentCenterX = labelOriginX + labelW / 2;
 		const contentCenterY = contentTop + contentH / 2;
 		const panX = Math.round(availW / 2 - contentCenterX * zoom);
@@ -518,16 +574,22 @@ export function CanvasWorkbench({
 	}, [
 		bundle.items,
 		patchUi,
+		ui.itemPositions,
 		ui.leftPanelOpen,
 		ui.rightPanelOpen,
 		ui.selectedItemId,
+		ui.viewMode,
 		ui.viewport,
 	]);
 
+	const initialFitRef = useRef<string | null>(null);
 	useEffect(() => {
-		if (typeof window === "undefined" || window.innerWidth >= 768) return;
-		fitCanvas();
-	}, [projectId, fitCanvas]);
+		if (initialFitRef.current === projectId) return;
+		if (!bundle.items.length) return;
+		initialFitRef.current = projectId;
+		const id = requestAnimationFrame(() => fitCanvas());
+		return () => cancelAnimationFrame(id);
+	}, [projectId, bundle.items.length, fitCanvas]);
 
 	async function addCompanion(materialType: MaterialType) {
 		setAdding(true);
