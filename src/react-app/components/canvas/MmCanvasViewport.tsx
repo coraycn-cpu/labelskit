@@ -54,9 +54,9 @@ interface ViewportProps {
 	zoom: number;
 	panX: number;
 	panY: number;
-	/** CAD 引导线/角点；轻量编辑下应传 false */
+	/** CAD：可拖折线/车缝引导线（轻量编辑保持 false） */
 	editableGuides: boolean;
-	/** 轻量编辑：关角点拉伸、自由拖放、折线/车缝拖拽 */
+	/** 轻量编辑：允许拖移物料与角点改成品尺寸；折线/车缝引导线仍只读 */
 	liteMode?: boolean;
 	previewMode?: PreviewRenderMode;
 	itemPositions: Record<string, CanvasItemPosition>;
@@ -247,12 +247,15 @@ export function MmCanvasViewport({
 						};
 						const selected = item.id === selectedItemId;
 						const showGuides = viewMode === "item" || selected;
-						/** 轻量模式永久关闭 CAD 交互 */
 						const cadEditable =
 							!liteMode &&
 							editableGuides &&
 							selected &&
 							showGuides;
+						const frameEditable =
+							selected &&
+							showGuides &&
+							(liteMode || cadEditable);
 						const dimmed =
 							viewMode === "item" &&
 							!selected &&
@@ -288,6 +291,7 @@ export function MmCanvasViewport({
 									selected={selected}
 									showGuides={showGuides}
 									guidesEditable={cadEditable}
+									frameEditable={frameEditable}
 									liteMode={liteMode}
 									previewMode={previewMode}
 									showDimensions={showDimensions}
@@ -594,6 +598,7 @@ function CanvasLabelItem({
 	selected,
 	showGuides,
 	guidesEditable,
+	frameEditable,
 	liteMode,
 	previewMode,
 	showDimensions,
@@ -610,6 +615,7 @@ function CanvasLabelItem({
 	selected: boolean;
 	showGuides: boolean;
 	guidesEditable: boolean;
+	frameEditable: boolean;
 	liteMode: boolean;
 	previewMode: PreviewRenderMode;
 	showDimensions: boolean;
@@ -717,7 +723,7 @@ function CanvasLabelItem({
 	};
 
 	const startResize = (e: React.PointerEvent, edge: ResizeEdge) => {
-		if (!guidesEditable) return;
+		if (!frameEditable) return;
 		e.stopPropagation();
 		e.preventDefault();
 		const startX = e.clientX;
@@ -802,8 +808,7 @@ function CanvasLabelItem({
 		e.stopPropagation();
 		e.preventDefault();
 		onSelect();
-		/** 轻量编辑：禁止自由拖放叠放 */
-		if (liteMode) return;
+		if (!frameEditable) return;
 		const startX = e.clientX;
 		const startY = e.clientY;
 		const originX = originMm.xMm;
@@ -892,7 +897,7 @@ function CanvasLabelItem({
 				}
 			}}
 			onPointerDown={startMoveDrag}
-			className={`relative block border-2 p-0 text-left ${liteMode ? "cursor-pointer" : "cursor-move"} ${selected ? "border-brick ring-2 ring-brick/30" : "border-ink/80 hover:border-brick"} ${dimmed ? "opacity-40" : ""} ${visual.surfaceFinish === "哑膜" ? "shadow-inner" : ""} ${darkLabel ? "text-paper" : "text-ink"}`}
+			className={`relative block border-2 p-0 text-left ${frameEditable ? "cursor-move" : "cursor-pointer"} ${selected ? "border-brick ring-2 ring-brick/30" : "border-ink/80 hover:border-brick"} ${dimmed ? "opacity-40" : ""} ${visual.surfaceFinish === "哑膜" ? "shadow-inner" : ""} ${darkLabel ? "text-paper" : "text-ink"}`}
 			style={{
 				width: mmToPx(w),
 				height: mmToPx(h),
@@ -967,7 +972,7 @@ function CanvasLabelItem({
 					/>
 				</>
 			) : null}
-			{guidesEditable ? (
+			{frameEditable ? (
 				<>
 					{/* Edge midpoints — single axis; corners own diagonal hit targets */}
 					<div

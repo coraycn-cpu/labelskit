@@ -1,6 +1,6 @@
 /**
  * 轻量编辑条：尺寸档、车缝位、材料观感、洗标面料预设。
- * 非 CAD：无角点拉伸 / 无引导线拖拽。
+ * 非 CAD：可拖移与角点改尺寸；引导线拖拽仍关闭。
  */
 
 import { useMemo } from "react";
@@ -237,7 +237,7 @@ export function LiteEditorBar({
 			) : null}
 
 			<p className="ml-auto max-w-xs text-brown/80">
-				轻量编辑：下拉改尺寸/车缝；预览填充材料；不做角点拉伸与引导线拖拽。
+				轻量编辑：画布拖移与角点改尺寸；下拉改尺寸档/车缝；折线/车缝线只读。
 			</p>
 		</div>
 	);

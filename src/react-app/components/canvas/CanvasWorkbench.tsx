@@ -862,8 +862,8 @@ export function CanvasWorkbench({
 						/>
 					) : null}
 					<p className="border-t border-line bg-linen/50 px-3 py-1.5 text-[length:var(--text-mark)] text-brown">
-						轻量编辑：三件套 Tab 切换 · 尺寸档/车缝下拉 · 材料填充预览 · 规格线稿标注 ·
-						不做角点拉伸与折线/车缝拖拽 · 右侧补长文案与必传图
+						轻量编辑：拖动物料调位置 · 角点/边拉手改成品尺寸 · 尺寸档/车缝下拉 ·
+						材料填充与规格线稿 · 折线/车缝引导线只读（不可拖）· 右侧补长文案与必传图
 					</p>
 				</div>
 
