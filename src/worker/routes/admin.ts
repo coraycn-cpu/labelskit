@@ -23,6 +23,16 @@ import {
 	listMaterials,
 	updateMaterial,
 } from "../catalog/materials-store";
+import {
+	createRetailGood,
+	deleteRetailGood,
+	listRetailGoods,
+	listRetailOrders,
+	patchRetailOrderStatus,
+	updateRetailGood,
+	uploadRetailGoodImage,
+} from "../catalog/retail-goods-store";
+import type { RetailOrderStatus } from "../../shared/retail-goods";
 import type { MaterialWritableBody } from "../../shared/materials";
 import { PRODUCT_TYPE_IDS } from "../../shared/catalog";
 import { defaultTemplateSewingSpec } from "../../shared/sewing-spec";
@@ -762,6 +772,81 @@ adminRoutes.post(
 		}
 	},
 );
+
+adminRoutes.get("/retail-goods", async (c) => {
+	const db = createDb(c.env.DB);
+	await ensureCatalogReady(db);
+	const goods = await listRetailGoods(db);
+	return c.json({ goods });
+});
+
+adminRoutes.post("/retail-goods", async (c) => {
+	const db = createDb(c.env.DB);
+	const body = await c.req.json<import("../../shared/retail-goods").RetailGoodWritableBody>();
+	if (!body.name?.trim()) return c.json({ error: "name_required" }, 400);
+	await ensureCatalogReady(db);
+	const good = await createRetailGood(db, body);
+	return c.json({ good });
+});
+
+adminRoutes.patch("/retail-goods/:id", async (c) => {
+	const db = createDb(c.env.DB);
+	const id = c.req.param("id");
+	const body = await c.req.json<import("../../shared/retail-goods").RetailGoodWritableBody>();
+	await ensureCatalogReady(db);
+	const good = await updateRetailGood(db, id, body);
+	if (!good) return c.json({ error: "goods_not_found" }, 404);
+	return c.json({ good });
+});
+
+adminRoutes.delete("/retail-goods/:id", async (c) => {
+	const db = createDb(c.env.DB);
+	const id = c.req.param("id");
+	await ensureCatalogReady(db);
+	const ok = await deleteRetailGood(db, id);
+	if (!ok) return c.json({ error: "goods_not_found" }, 404);
+	return c.json({ ok: true });
+});
+
+adminRoutes.post("/retail-goods/:id/image", async (c) => {
+	const db = createDb(c.env.DB);
+	const id = c.req.param("id");
+	const form = await c.req.parseBody();
+	const file = form.file;
+	if (!(file instanceof File)) {
+		return c.json({ error: "file_required" }, 400);
+	}
+	try {
+		await ensureCatalogReady(db);
+		const good = await uploadRetailGoodImage(db, c.env, id, file);
+		return c.json({ good });
+	} catch (err) {
+		const msg = err instanceof Error ? err.message : "upload_failed";
+		if (msg === "files_binding_missing") return c.json({ error: msg }, 503);
+		if (msg === "goods_not_found") return c.json({ error: msg }, 404);
+		if (msg === "image_required") return c.json({ error: msg }, 400);
+		throw err;
+	}
+});
+
+adminRoutes.get("/retail-orders", async (c) => {
+	const db = createDb(c.env.DB);
+	await ensureCatalogReady(db);
+	const limit = Number(c.req.query("limit") ?? "50") || 50;
+	const orders = await listRetailOrders(db, limit);
+	return c.json({ orders });
+});
+
+adminRoutes.patch("/retail-orders/:id", async (c) => {
+	const db = createDb(c.env.DB);
+	const id = c.req.param("id");
+	const body = await c.req.json<{ status?: RetailOrderStatus }>();
+	if (!body.status) return c.json({ error: "status_required" }, 400);
+	await ensureCatalogReady(db);
+	const order = await patchRetailOrderStatus(db, id, body.status);
+	if (!order) return c.json({ error: "order_not_found" }, 404);
+	return c.json({ order });
+});
 
 adminRoutes.get("/suites", async (c) => {
 	const db = createDb(c.env.DB);

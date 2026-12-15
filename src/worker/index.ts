@@ -6,6 +6,7 @@ import { projectRoutes } from "./routes/projects";
 import { adminRoutes } from "./routes/admin";
 import { productTypeRoutes } from "./routes/product-types";
 import { fileRoutes } from "./routes/files";
+import { retailRoutes } from "./routes/retail";
 
 const app = new Hono<{ Bindings: Env }>();
 
@@ -111,5 +112,6 @@ app.route("/api/ai", aiRoutes);
 app.route("/api/admin", adminRoutes);
 app.route("/api/product-types", productTypeRoutes);
 app.route("/api/files", fileRoutes);
+app.route("/api/retail", retailRoutes);
 
 export default app;

@@ -3,6 +3,9 @@ import type { MaterialType } from "../../shared/catalog";
 import type { ProductTemplateRecord } from "../../shared/template-admin";
 import { MaterialsPanel } from "../components/admin/MaterialsPanel";
 import { ProductTypesPanel } from "../components/admin/ProductTypesPanel";
+import { RetailGoodsPanel } from "../components/admin/RetailGoodsPanel";
+import { SuitesPanel } from "../components/admin/SuitesPanel";
+import { WorkOrdersPanel } from "../components/admin/WorkOrdersPanel";
 import {
 	addTemplatePreset,
 	bootstrapAdminSeed,
@@ -12,6 +15,7 @@ import {
 	fetchAdminTemplate,
 	getAdminToken,
 	listAdminTemplates,
+	patchAdminTemplatePreset,
 	publishCheckTemplate,
 	publishTemplate,
 	setAdminToken,
@@ -26,7 +30,13 @@ const MATERIAL_OPTIONS: { id: MaterialType; label: string }[] = [
 	{ id: "single_end_care_label", label: "单端缝洗水标" },
 ];
 
-type AdminSection = "materials" | "product-types" | "templates";
+type AdminSection =
+	| "materials"
+	| "product-types"
+	| "templates"
+	| "suites"
+	| "retail-goods"
+	| "work-orders";
 
 export function AdminPage() {
 	const [authRequired, setAuthRequired] = useState<boolean | null>(null);
@@ -243,7 +253,7 @@ export function AdminPage() {
 				</p>
 			) : null}
 			<p className="text-[length:var(--text-meta)] text-ochre">
-				后台 · 材料 | 产品类型 | 实物参考/模板
+				后台 · 材料 · 产品类型 · 实物参考 · 套装 · 常规商品 · 工单/订单
 			</p>
 			<div className="flex flex-wrap gap-2">
 				{(
@@ -251,6 +261,9 @@ export function AdminPage() {
 						["materials", "材料"],
 						["product-types", "产品类型"],
 						["templates", "实物参考/模板"],
+						["suites", "品牌套装"],
+						["retail-goods", "常规商品"],
+						["work-orders", "工单/订单"],
 					] as const
 				).map(([id, label]) => (
 					<button
@@ -271,6 +284,12 @@ export function AdminPage() {
 				<MaterialsPanel />
 			) : section === "product-types" ? (
 				<ProductTypesPanel />
+			) : section === "suites" ? (
+				<SuitesPanel />
+			) : section === "retail-goods" ? (
+				<RetailGoodsPanel />
+			) : section === "work-orders" ? (
+				<WorkOrdersPanel />
 			) : (
 				<>
 			<div className="flex flex-wrap items-end justify-between gap-3">
@@ -529,12 +548,39 @@ export function AdminPage() {
 							<h2 className="font-display text-lg text-ink">
 								参数方案（{bundle.presets.length}）
 							</h2>
-							<ul className="mt-2 space-y-1 text-[length:var(--text-body)] text-brown">
+							<ul className="mt-2 space-y-2 text-[length:var(--text-body)] text-brown">
 								{bundle.presets.map((p) => (
-									<li key={p.id} className="border border-line px-2 py-1">
-										{p.name}
-										{p.isDefault ? " · 默认" : ""}
-										{p.displaySize ? ` · ${p.displaySize}` : ""}
+									<li
+										key={p.id}
+										className="flex flex-wrap items-center gap-2 border border-line px-2 py-1.5"
+									>
+										<input
+											className="min-w-[8rem] flex-1 border border-line px-1 py-0.5 text-ink"
+											defaultValue={p.name}
+											onBlur={(e) => {
+												const name = e.target.value.trim();
+												if (!name || name === p.name || !selected) return;
+												void patchAdminTemplatePreset(selected.id, p.id, {
+													name,
+												}).then(() => loadBundle(selected.id));
+											}}
+										/>
+										<span className="text-[length:var(--text-mark)]">
+											{p.isDefault ? "默认" : ""}
+										</span>
+										<input
+											className="w-28 border border-line px-1 py-0.5"
+											placeholder="展示尺寸"
+											defaultValue={p.displaySize ?? ""}
+											onBlur={(e) => {
+												const displaySize = e.target.value.trim();
+												if (displaySize === (p.displaySize ?? "") || !selected)
+													return;
+												void patchAdminTemplatePreset(selected.id, p.id, {
+													displaySize: displaySize || undefined,
+												}).then(() => loadBundle(selected.id));
+											}}
+										/>
 									</li>
 								))}
 							</ul>
