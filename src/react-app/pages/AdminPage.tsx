@@ -2,7 +2,6 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import type { MaterialType } from "../../shared/catalog";
 import type { ProductTemplateRecord } from "../../shared/template-admin";
 import { MaterialsPanel } from "../components/admin/MaterialsPanel";
-import { ProductTypesPanel } from "../components/admin/ProductTypesPanel";
 import { RetailGoodsPanel } from "../components/admin/RetailGoodsPanel";
 import { SuitesPanel } from "../components/admin/SuitesPanel";
 import { WorkOrdersPanel } from "../components/admin/WorkOrdersPanel";
@@ -33,6 +32,9 @@ import {
 	updateAdminTemplate,
 	uploadAdminBlankLabelPhysicalCaseImage,
 } from "../lib/admin-api";
+import { fetchProductTypes } from "../lib/product-types-api";
+import type { ProductTypeSpec } from "../../shared/product-types";
+import { getCodeProductTypeSpec } from "../../shared/product-types";
 
 const ADMIN_SEED_SESSION = "labelskit:admin-seed-session";
 
@@ -45,7 +47,6 @@ const MATERIAL_OPTIONS: { id: MaterialType; label: string }[] = [
 
 type AdminSection =
 	| "materials"
-	| "product-types"
 	| "templates"
 	| "suites"
 	| "retail-goods"
@@ -67,6 +68,9 @@ export function AdminPage() {
 	const [checkErrors, setCheckErrors] = useState<string[]>([]);
 	const [checkWarnings, setCheckWarnings] = useState<string[]>([]);
 	const [section, setSection] = useState<AdminSection>("templates");
+	const [stitchTypeSpecs, setStitchTypeSpecs] = useState<
+		Partial<Record<MaterialType, ProductTypeSpec>>
+	>({});
 	const [materialOptions, setMaterialOptions] = useState<
 		{ id: string; name: string }[]
 	>([]);
@@ -143,7 +147,24 @@ export function AdminPage() {
 		void listAdminMaterials().then((res) =>
 			setMaterialOptions(res.materials.map((m) => ({ id: m.id, name: m.name }))),
 		);
+		void fetchProductTypes()
+			.then((payload) => {
+				const map: Partial<Record<MaterialType, ProductTypeSpec>> = {};
+				for (const t of payload.productTypes) {
+					map[t.id] = t;
+				}
+				setStitchTypeSpecs(map);
+			})
+			.catch(() => {
+				setStitchTypeSpecs({});
+			});
 	}, [section, authRequired, adminToken]);
+
+	const resolvedStitchSpec = useCallback(
+		(materialType: MaterialType): ProductTypeSpec =>
+			stitchTypeSpecs[materialType] ?? getCodeProductTypeSpec(materialType),
+		[stitchTypeSpecs],
+	);
 
 	function submitAdminToken() {
 		const next = tokenInput.trim();
@@ -156,6 +177,11 @@ export function AdminPage() {
 		() => templates.find((t) => t.id === selectedId) ?? bundle?.template,
 		[templates, selectedId, bundle],
 	);
+
+	const activeStitchSpec = useMemo(() => {
+		if (!selected?.materialType) return null;
+		return resolvedStitchSpec(selected.materialType);
+	}, [selected?.materialType, resolvedStitchSpec]);
 
 	async function handleUploadPhysicalCase(file: File) {
 		if (!selected) return;
@@ -305,11 +331,18 @@ export function AdminPage() {
 	async function handleCreate() {
 		const name = window.prompt("新空白标名称");
 		if (!name?.trim()) return;
+		const choiceLines = MATERIAL_OPTIONS.map(
+			(m, i) =>
+				`${i + 1}) ${resolvedStitchSpec(m.id).label} — ${resolvedStitchSpec(m.id).summary}`,
+		).join("\n");
+		const pick = window.prompt(
+			`选择缝法类型（输入序号 1–4）：\n${choiceLines}`,
+			"1",
+		);
+		const index = Math.max(0, (Number(pick) || 1) - 1);
 		const materialType =
-			(window.prompt(
-				"产品类型：double_end_main_label / single_end_main_label / single_end_size_label / single_end_care_label",
-				"double_end_main_label",
-			) as MaterialType) || "double_end_main_label";
+			MATERIAL_OPTIONS[Math.min(index, MATERIAL_OPTIONS.length - 1)]?.id ??
+			"double_end_main_label";
 		setMessage(null);
 		try {
 			const { template } = await createAdminTemplate({
@@ -421,13 +454,12 @@ export function AdminPage() {
 				</p>
 			) : null}
 			<p className="text-[length:var(--text-meta)] text-ochre">
-				后台 · 材料 · 缝制类型（只读四类）· 空白标 · 套装 · 常规商品 · 工单/订单
+				后台 · 材料 · 空白标 · 套装 · 常规商品 · 工单/订单
 			</p>
 			<div className="flex flex-wrap gap-2">
 				{(
 					[
 						["materials", "材料"],
-						["product-types", "产品类型"],
 						["templates", BLANK_LABEL_ADMIN_SECTION],
 						["suites", "品牌套装"],
 						["retail-goods", "常规商品"],
@@ -450,8 +482,6 @@ export function AdminPage() {
 			</div>
 			{section === "materials" ? (
 				<MaterialsPanel />
-			) : section === "product-types" ? (
-				<ProductTypesPanel />
 			) : section === "suites" ? (
 				<SuitesPanel />
 			) : section === "retail-goods" ? (
@@ -606,24 +636,43 @@ export function AdminPage() {
 									}
 								/>
 							</label>
-							<label className="block text-[length:var(--text-mark)] text-brown">
-								缝法类型（四类之一，不可新建）
-								<select
-									className="mt-0.5 w-full border border-line bg-paper px-2 py-1 text-ink"
-									value={selected.materialType}
-									onChange={(e) =>
-										patchSelected({
-											materialType: e.target.value as MaterialType,
-										})
-									}
-								>
-									{MATERIAL_OPTIONS.map((m) => (
-										<option key={m.id} value={m.id}>
-											{m.label}
-										</option>
-									))}
-								</select>
-							</label>
+							<div className="sm:col-span-2 space-y-1">
+								<label className="block text-[length:var(--text-mark)] text-brown">
+									缝法类型（四类之一，不可新建）
+									<select
+										className="mt-0.5 w-full border border-line bg-paper px-2 py-1 text-ink"
+										value={selected.materialType}
+										onChange={(e) =>
+											patchSelected({
+												materialType: e.target.value as MaterialType,
+											})
+										}
+									>
+										{MATERIAL_OPTIONS.map((m) => {
+											const spec = resolvedStitchSpec(m.id);
+											return (
+												<option key={m.id} value={m.id}>
+													{spec.label}
+												</option>
+											);
+										})}
+									</select>
+								</label>
+								{activeStitchSpec ? (
+									<div className="rounded-[var(--radius-sm)] border border-line bg-linen/40 px-3 py-2 text-[length:var(--text-meta)] text-brown">
+										<p className="text-ink">{activeStitchSpec.summary}</p>
+										<p className="mt-1 text-[length:var(--text-mark)]">
+											成品宽{" "}
+											{activeStitchSpec.dimensionBounds.finishedWidthMm.min}–
+											{activeStitchSpec.dimensionBounds.finishedWidthMm.max}{" "}
+											mm · 高{" "}
+											{activeStitchSpec.dimensionBounds.finishedHeightMm.min}–
+											{activeStitchSpec.dimensionBounds.finishedHeightMm.max}{" "}
+											mm（由代码缝制类型定义，只读）
+										</p>
+									</div>
+								) : null}
+							</div>
 							<label className="block text-[length:var(--text-mark)] text-brown">
 								材料（主数据）
 								<select
