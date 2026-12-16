@@ -300,6 +300,10 @@ export function ProductDetailPage() {
 								{styleItem.name}
 							</h1>
 
+							<p className="text-[length:var(--text-body)] text-ink">
+								{styleDetail.extras.wovenSpecSummary}
+							</p>
+
 							<p className="text-[length:var(--text-body)] text-brown">
 								适合：{styleDetail.extras.applicableGarmentLabel}
 							</p>

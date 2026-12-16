@@ -35,15 +35,9 @@ import {
 import { fetchProductTypes } from "../lib/product-types-api";
 import type { ProductTypeSpec } from "../../shared/product-types";
 import { getCodeProductTypeSpec } from "../../shared/product-types";
+import { BlankLabelTaxonomyFields } from "../components/admin/BlankLabelTaxonomyFields";
 
 const ADMIN_SEED_SESSION = "labelskit:admin-seed-session";
-
-const MATERIAL_OPTIONS: { id: MaterialType; label: string }[] = [
-	{ id: "double_end_main_label", label: "两端缝主唛" },
-	{ id: "single_end_main_label", label: "单端缝主唛" },
-	{ id: "single_end_size_label", label: "单端缝码标" },
-	{ id: "single_end_care_label", label: "单端缝洗水标" },
-];
 
 type AdminSection =
 	| "materials"
@@ -331,23 +325,13 @@ export function AdminPage() {
 	async function handleCreate() {
 		const name = window.prompt("新空白标名称");
 		if (!name?.trim()) return;
-		const choiceLines = MATERIAL_OPTIONS.map(
-			(m, i) =>
-				`${i + 1}) ${resolvedStitchSpec(m.id).label} — ${resolvedStitchSpec(m.id).summary}`,
-		).join("\n");
-		const pick = window.prompt(
-			`选择缝法类型（输入序号 1–4）：\n${choiceLines}`,
-			"1",
-		);
-		const index = Math.max(0, (Number(pick) || 1) - 1);
-		const materialType =
-			MATERIAL_OPTIONS[Math.min(index, MATERIAL_OPTIONS.length - 1)]?.id ??
-			"double_end_main_label";
 		setMessage(null);
 		try {
 			const { template } = await createAdminTemplate({
 				name: name.trim(),
-				materialType,
+				materialType: "double_end_main_label",
+				materialId: "mat-damask-woven",
+				defaultMaterial: "Damask缎纹织唛",
 			});
 			await refreshList();
 			await loadBundle(template.id);
@@ -636,65 +620,25 @@ export function AdminPage() {
 									}
 								/>
 							</label>
-							<div className="sm:col-span-2 space-y-1">
-								<label className="block text-[length:var(--text-mark)] text-brown">
-									缝法类型（四类之一，不可新建）
-									<select
-										className="mt-0.5 w-full border border-line bg-paper px-2 py-1 text-ink"
-										value={selected.materialType}
-										onChange={(e) =>
-											patchSelected({
-												materialType: e.target.value as MaterialType,
-											})
-										}
-									>
-										{MATERIAL_OPTIONS.map((m) => {
-											const spec = resolvedStitchSpec(m.id);
-											return (
-												<option key={m.id} value={m.id}>
-													{spec.label}
-												</option>
-											);
-										})}
-									</select>
-								</label>
-								{activeStitchSpec ? (
-									<div className="rounded-[var(--radius-sm)] border border-line bg-linen/40 px-3 py-2 text-[length:var(--text-meta)] text-brown">
-										<p className="text-ink">{activeStitchSpec.summary}</p>
-										<p className="mt-1 text-[length:var(--text-mark)]">
-											成品宽{" "}
-											{activeStitchSpec.dimensionBounds.finishedWidthMm.min}–
-											{activeStitchSpec.dimensionBounds.finishedWidthMm.max}{" "}
-											mm · 高{" "}
-											{activeStitchSpec.dimensionBounds.finishedHeightMm.min}–
-											{activeStitchSpec.dimensionBounds.finishedHeightMm.max}{" "}
-											mm（由代码缝制类型定义，只读）
-										</p>
-									</div>
-								) : null}
-							</div>
-							<label className="block text-[length:var(--text-mark)] text-brown">
-								材料（主数据）
-								<select
-									className="mt-0.5 w-full border border-line bg-paper px-2 py-1 text-ink"
-									value={selected.materialId ?? ""}
-									onChange={(e) => {
-										const id = e.target.value.trim();
-										const mat = materialOptions.find((m) => m.id === id);
-										patchSelected({
-											materialId: id || null,
-											defaultMaterial: mat?.name ?? selected.defaultMaterial,
-										});
-									}}
-								>
-									<option value="">选择材料…</option>
-									{materialOptions.map((m) => (
-										<option key={m.id} value={m.id}>
-											{m.name}
-										</option>
-									))}
-								</select>
-							</label>
+							<BlankLabelTaxonomyFields
+								selected={selected}
+								materialOptions={materialOptions}
+								patchSelected={patchSelected}
+							/>
+							{activeStitchSpec ? (
+								<div className="sm:col-span-2 rounded-[var(--radius-sm)] border border-line bg-linen/40 px-3 py-2 text-[length:var(--text-meta)] text-brown">
+									<p className="text-ink">{activeStitchSpec.summary}</p>
+									<p className="mt-1 text-[length:var(--text-mark)]">
+										成品宽{" "}
+										{activeStitchSpec.dimensionBounds.finishedWidthMm.min}–
+										{activeStitchSpec.dimensionBounds.finishedWidthMm.max}{" "}
+										mm · 高{" "}
+										{activeStitchSpec.dimensionBounds.finishedHeightMm.min}–
+										{activeStitchSpec.dimensionBounds.finishedHeightMm.max}{" "}
+										mm（画板路由仍按缝制类型上限，只读）
+									</p>
+								</div>
+							) : null}
 							<label className="block text-[length:var(--text-mark)] text-brown">
 								成品宽 (mm)
 								<input
@@ -766,8 +710,8 @@ export function AdminPage() {
 									}
 								/>
 							</label>
-							<label className="block text-[length:var(--text-mark)] text-brown">
-								车缝位置（前台只展示示意）
+							<label className="block text-[length:var(--text-mark)] text-brown sm:col-span-2">
+								夹缝 / 工艺备注（可选，工厂补充）
 								<input
 									className="mt-0.5 w-full border border-line bg-paper px-2 py-1 text-ink"
 									value={selected.defaultSewPlacement}
@@ -777,22 +721,6 @@ export function AdminPage() {
 											sewingSpec: {
 												...selected.sewingSpec,
 												sewPlacement: e.target.value,
-											},
-										})
-									}
-								/>
-							</label>
-							<label className="block text-[length:var(--text-mark)] text-brown">
-								Fold Back (mm)
-								<input
-									type="number"
-									className="mt-0.5 w-full border border-line bg-paper px-2 py-1 text-ink"
-									value={selected.sewingSpec?.foldBackMm ?? ""}
-									onChange={(e) =>
-										patchSelected({
-											sewingSpec: {
-												...selected.sewingSpec,
-												foldBackMm: Number(e.target.value) || 0,
 											},
 										})
 									}

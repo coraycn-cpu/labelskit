@@ -20,6 +20,11 @@ function filtersFromParams(params: URLSearchParams): ActiveFilters {
 		category: params.get("category") || "all",
 		style: params.get("style"),
 		materialType: params.get("materialType"),
+		labelKind: params.get("labelKind"),
+		foldMethod: params.get("foldMethod"),
+		fixMethod: params.get("fixMethod"),
+		installPlacement: params.get("installPlacement"),
+		materialId: params.get("materialId"),
 		garment: params.get("garment"),
 	};
 }
@@ -31,6 +36,13 @@ function paramsFromFilters(filters: ActiveFilters): URLSearchParams {
 	}
 	if (filters.style) next.set("style", filters.style);
 	if (filters.materialType) next.set("materialType", filters.materialType);
+	if (filters.labelKind) next.set("labelKind", filters.labelKind);
+	if (filters.foldMethod) next.set("foldMethod", filters.foldMethod);
+	if (filters.fixMethod) next.set("fixMethod", filters.fixMethod);
+	if (filters.installPlacement) {
+		next.set("installPlacement", filters.installPlacement);
+	}
+	if (filters.materialId) next.set("materialId", filters.materialId);
 	if (filters.garment) next.set("garment", filters.garment);
 	return next;
 }
@@ -94,7 +106,9 @@ export function HomePage() {
 
 	const materialLabels = useMemo(() => {
 		const map: Record<string, string> = {};
-		for (const m of meta?.materialTypes ?? []) map[m.id] = m.label;
+		for (const m of meta?.labelKinds ?? meta?.materialTypes ?? []) {
+			map[m.id] = m.label;
+		}
 		return map;
 	}, [meta]);
 
@@ -167,8 +181,8 @@ export function HomePage() {
 												key={style.id}
 												style={style}
 												materialLabel={
-													materialLabels[style.materialType] ??
-													style.materialType
+													materialLabels[style.wovenTaxonomy.labelKind] ??
+													style.wovenTaxonomy.labelKind
 												}
 												styleLabels={styleLabels}
 												materialLabels={materialLabels}

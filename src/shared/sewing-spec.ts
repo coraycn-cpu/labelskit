@@ -4,6 +4,16 @@
  */
 
 import type { MaterialType } from "./catalog";
+import {
+	foldDisplayFromTaxonomy,
+	legacyMaterialTypeFromTaxonomy,
+	mergeTaxonomy,
+	type FixMethod,
+	type InstallPlacement,
+	type LabelKind,
+	type WovenFoldMethod,
+	type WovenTaxonomyFields,
+} from "./woven-taxonomy";
 
 /** 折/缝分段键（按类型选用） */
 export type SewingSegmentKey = "foldBackMm" | "sizePipMm" | "seamAllowanceMm";
@@ -39,6 +49,14 @@ export interface ProductSewingShape {
 
 /** 实物参考（模板）上填入的具体规格数值 */
 export interface TemplateSewingSpecValues {
+	/** 标种 */
+	labelKind?: LabelKind;
+	/** 折叠方式（指南六档） */
+	wovenFoldMethod?: WovenFoldMethod;
+	/** 固定方式（指南四档） */
+	fixMethod?: FixMethod;
+	/** 成衣安装位置（指南五档） */
+	installPlacement?: InstallPlacement;
 	finishedWidthMm: number;
 	finishedHeightMm: number;
 	/** 两端折回（主唛常见） */
@@ -266,11 +284,56 @@ export function blankLabelSizeConstraints(
 	};
 }
 
+export function resolveWovenTaxonomyFromSpec(
+	materialType: MaterialType,
+	spec: TemplateSewingSpecValues,
+): WovenTaxonomyFields {
+	return mergeTaxonomy(materialType, spec);
+}
+
+export function normalizeTemplateSewingSpec(
+	materialType: MaterialType,
+	parsed: Partial<TemplateSewingSpecValues>,
+	row?: { defaultSewPlacement: string },
+): TemplateSewingSpecValues {
+	const fallback = defaultTemplateSewingSpec(materialType);
+	const merged: TemplateSewingSpecValues = {
+		...fallback,
+		...parsed,
+		finishedWidthMm: parsed.finishedWidthMm ?? fallback.finishedWidthMm,
+		finishedHeightMm: parsed.finishedHeightMm ?? fallback.finishedHeightMm,
+		sewPlacement:
+			parsed.sewPlacement ||
+			row?.defaultSewPlacement ||
+			fallback.sewPlacement,
+	};
+	const taxonomy = mergeTaxonomy(materialType, merged);
+	merged.labelKind = taxonomy.labelKind;
+	merged.wovenFoldMethod = taxonomy.wovenFoldMethod;
+	merged.fixMethod = taxonomy.fixMethod;
+	merged.installPlacement = taxonomy.installPlacement;
+	return merged;
+}
+
+export function syncMaterialTypeFromTaxonomy(
+	taxonomy: WovenTaxonomyFields,
+): MaterialType {
+	return legacyMaterialTypeFromTaxonomy(taxonomy);
+}
+
+export function defaultFoldLabelForTaxonomy(
+	taxonomy: WovenTaxonomyFields,
+): string {
+	return foldDisplayFromTaxonomy(taxonomy.wovenFoldMethod);
+}
+
 export function defaultTemplateSewingSpec(
 	materialType: MaterialType,
 ): TemplateSewingSpecValues {
 	const shape = SEWING_SHAPES[materialType];
+	const taxonomy = mergeTaxonomy(materialType, {});
 	const base: TemplateSewingSpecValues = {
+		...taxonomy,
 		finishedWidthMm: shape.finishedWidthMm.min + 2,
 		finishedHeightMm: Math.round(
 			(shape.finishedHeightMm.min + shape.finishedHeightMm.max) / 2,

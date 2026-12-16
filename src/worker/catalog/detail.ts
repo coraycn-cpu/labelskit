@@ -20,6 +20,11 @@ import {
 } from "../../shared/sewing-spec";
 import type { MaterialType, StyleCard } from "./types";
 import { catalogMeta } from "./seed";
+import { formatWovenSpecSummary } from "../../shared/woven-taxonomy";
+import {
+	defaultFoldLabelForTaxonomy,
+	resolveWovenTaxonomyFromSpec,
+} from "../../shared/sewing-spec";
 
 export interface BuildStyleDetailOptions {
 	templateVersion?: number;
@@ -45,8 +50,15 @@ function expandedForFold(
 	foldMethod: string,
 	materialType: MaterialType,
 ): { width: number; height: number } {
-	if (foldMethod.includes("无折") || foldMethod.includes("平标")) {
+	if (
+		foldMethod.includes("无折") ||
+		foldMethod.includes("平标") ||
+		foldMethod.includes("直切")
+	) {
 		return { ...finished };
+	}
+	if (foldMethod.includes("中心折")) {
+		return { width: finished.width, height: finished.height * 2 };
 	}
 	if (materialType === "double_end_main_label" && foldMethod.includes("对折")) {
 		return { width: finished.width, height: finished.height * 2 };
@@ -185,7 +197,21 @@ export function buildStyleDetail(
 	const defaultPreset =
 		presets.find((p) => p.isDefault) ?? presets[0] ?? undefined;
 
-	const foldForSize = defaultPreset?.itemParams.foldMethod ?? style.defaultFold;
+	const sewingDefaults =
+		options.sewingSpec ?? defaultTemplateSewingSpec(style.materialType);
+	const material =
+		defaultPreset?.displayMaterial ??
+		defaultPreset?.itemParams.material ??
+		style.defaultMaterial;
+	const wovenTaxonomy = resolveWovenTaxonomyFromSpec(
+		style.materialType,
+		sewingDefaults,
+	);
+	const wovenSpecSummary = formatWovenSpecSummary(material, wovenTaxonomy);
+	const foldForSize =
+		defaultPreset?.itemParams.foldMethod ??
+		style.defaultFold ??
+		defaultFoldLabelForTaxonomy(wovenTaxonomy);
 	const sizeLabel =
 		defaultPreset?.displaySize ?? style.defaultSize;
 	const finished = parseFinishedSizeMm(sizeLabel);
@@ -199,13 +225,6 @@ export function buildStyleDetail(
 		.map((g) => catalogMeta.garmentTypes.find((x) => x.id === g)?.label ?? g)
 		.join("、");
 
-	const material =
-		defaultPreset?.displayMaterial ??
-		defaultPreset?.itemParams.material ??
-		style.defaultMaterial;
-
-	const sewingDefaults =
-		options.sewingSpec ?? defaultTemplateSewingSpec(style.materialType);
 	const sizeConstraints = blankLabelSizeConstraints(
 		style.materialType,
 		sewingDefaults,
@@ -235,6 +254,8 @@ export function buildStyleDetail(
 		blankLabelSizePresets: sizeConstraints.presets,
 		blankLabelSizeBounds: sizeConstraints.bounds,
 		physicalCaseAssetKey: physicalCaseAssetKeyFromSpec(sewingDefaults),
+		wovenTaxonomy,
+		wovenSpecSummary,
 		quantity: style.moq,
 		leadTimeDaysMin: lead.min,
 		leadTimeDaysMax: lead.max,
@@ -262,6 +283,7 @@ export function buildStyleDetail(
 	const extras: StyleDetailExtras = {
 		applicableGarmentLabel: garmentLabels || "通用服装",
 		expandedSizeLabel: `${itemDefaults.expandedWidthMm} × ${itemDefaults.expandedHeightMm} mm`,
+		wovenSpecSummary: itemDefaults.wovenSpecSummary ?? wovenSpecSummary,
 		process: itemDefaults.process,
 		defaultLanguages: defaultLanguages(style),
 		leadTimeLabel: lead.label,

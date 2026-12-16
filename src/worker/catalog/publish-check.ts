@@ -1,4 +1,3 @@
-import type { MaterialType } from "../../shared/catalog";
 import type {
 	ParameterPresetRecord,
 	PublishCheckResult,
@@ -6,13 +5,12 @@ import type {
 } from "../../shared/template-admin";
 import { physicalCaseAssetKeyFromSpec } from "../../shared/blank-label";
 import type { ProductTemplateRecord } from "../../shared/template-admin";
-
-const MVP_MATERIALS: MaterialType[] = [
-	"double_end_main_label",
-	"single_end_main_label",
-	"single_end_size_label",
-	"single_end_care_label",
-];
+import {
+	defaultFoldLabelForTaxonomy,
+	resolveWovenTaxonomyFromSpec,
+	syncMaterialTypeFromTaxonomy,
+} from "../../shared/sewing-spec";
+import { taxonomyPublishErrors } from "../../shared/woven-taxonomy";
 
 export function runPublishCheck(input: {
 	template: ProductTemplateRecord;
@@ -25,9 +23,6 @@ export function runPublishCheck(input: {
 
 	if (!template.name.trim()) errors.push("空白标名称不能为空");
 	if (!template.slug.trim()) errors.push("slug 不能为空");
-	if (!template.materialId && !template.defaultMaterial.trim()) {
-		errors.push("须绑定材料主数据或填写默认材料名称");
-	}
 	if (!template.defaultSize.trim()) errors.push("成品尺寸不能为空");
 	if (
 		!template.sewingSpec?.finishedWidthMm ||
@@ -46,8 +41,31 @@ export function runPublishCheck(input: {
 		warnings.push("参考单价为 0，前端将显示异常价格");
 	}
 
-	if (!MVP_MATERIALS.includes(template.materialType)) {
-		errors.push("产品类型必须是前期四类缝制类型之一");
+	const taxonomy = resolveWovenTaxonomyFromSpec(
+		template.materialType,
+		template.sewingSpec,
+	);
+	errors.push(
+		...taxonomyPublishErrors(
+			taxonomy,
+			template.materialId,
+			template.defaultMaterial,
+		),
+	);
+
+	const expectedMt = syncMaterialTypeFromTaxonomy(taxonomy);
+	if (template.materialType !== expectedMt) {
+		warnings.push(
+			`缝制类型 ${template.materialType} 与四轴组合不一致，发布时将按四轴同步为 ${expectedMt}`,
+		);
+	}
+
+	if (!template.defaultFold.trim()) {
+		errors.push("须选择折叠方式");
+	} else if (
+		template.defaultFold !== defaultFoldLabelForTaxonomy(taxonomy)
+	) {
+		warnings.push("默认折法文案与折叠枚举不一致，发布建议同步");
 	}
 
 	if (presets.length === 0) {

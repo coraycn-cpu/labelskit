@@ -20,6 +20,8 @@ import type {
 } from "../../shared/template-admin";
 import {
 	defaultTemplateSewingSpec,
+	normalizeTemplateSewingSpec,
+	resolveWovenTaxonomyFromSpec,
 	type TemplateSewingSpecValues,
 } from "../../shared/sewing-spec";
 import type { Db } from "../db";
@@ -33,7 +35,10 @@ import {
 	ensureProductTypeDefinitions,
 	getResolvedProductTypeSpec,
 } from "./product-types-store";
-import { seedMaterialsIfEmpty } from "./materials-store";
+import {
+	ensureStandardWovenMaterials,
+	seedMaterialsIfEmpty,
+} from "./materials-store";
 import { seedRetailGoodsIfEmpty } from "./retail-goods-store";
 import {
 	physicalCaseAssetKeyFromSpec,
@@ -68,24 +73,19 @@ function parseSewingSpec(
 	},
 ): TemplateSewingSpecValues {
 	const parsed = parseJson<Partial<TemplateSewingSpecValues>>(raw ?? "{}", {});
-	const fallback = defaultTemplateSewingSpec(materialType);
-	return {
-		...fallback,
-		...parsed,
-		finishedWidthMm: parsed.finishedWidthMm ?? fallback.finishedWidthMm,
-		finishedHeightMm: parsed.finishedHeightMm ?? fallback.finishedHeightMm,
-		sewPlacement: parsed.sewPlacement || row.defaultSewPlacement || fallback.sewPlacement,
-	};
+	return normalizeTemplateSewingSpec(materialType, parsed, row);
 }
 
 export function rowToStyleCard(row: typeof schema.productTemplates.$inferSelect): StyleCard {
 	const materialType = migrateLegacyMaterialType(row.materialType);
 	const sewing = parseSewingSpec(row.sewingSpecJson, materialType, row);
+	const wovenTaxonomy = resolveWovenTaxonomyFromSpec(materialType, sewing);
 	return {
 		id: row.id,
 		slug: row.slug,
 		name: row.name,
 		materialType,
+		wovenTaxonomy,
 		materialId: row.materialId ?? null,
 		styleTags: parseJson<StyleTag[]>(row.styleTagsJson, []),
 		garmentTypes: parseJson<GarmentType[]>(row.garmentTypesJson, []),
@@ -463,6 +463,7 @@ export async function ensureCatalogReady(db: Db): Promise<void> {
 		await migrateLegacyProductTypeIds(db);
 		await ensureParameterSchemas(db);
 		await ensureProductTypeDefinitions(db);
+		await ensureStandardWovenMaterials(db);
 		await seedMaterialsIfEmpty(db);
 		await seedRetailGoodsIfEmpty(db);
 		await seedCatalogFromMock(db);

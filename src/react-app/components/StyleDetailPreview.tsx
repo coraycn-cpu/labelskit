@@ -40,6 +40,11 @@ export function StyleDetailPreview({
 
 	return (
 		<div className="space-y-3">
+			{extras.wovenSpecSummary ? (
+				<p className="rounded-[var(--radius-sm)] border border-line bg-linen/50 px-3 py-2 text-[length:var(--text-meta)] text-ink">
+					{extras.wovenSpecSummary}
+				</p>
+			) : null}
 			<div className="flex flex-wrap items-center justify-between gap-2">
 				<p className="font-display text-lg text-ink">样式预览</p>
 				<div className="flex gap-1 rounded-[var(--radius-sm)] border border-line p-0.5">

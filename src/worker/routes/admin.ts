@@ -34,8 +34,21 @@ import {
 } from "../catalog/retail-goods-store";
 import type { RetailOrderStatus } from "../../shared/retail-goods";
 import type { MaterialWritableBody } from "../../shared/materials";
-import { PRODUCT_TYPE_IDS } from "../../shared/catalog";
-import { defaultTemplateSewingSpec } from "../../shared/sewing-spec";
+import {
+	migrateLegacyMaterialType,
+	PRODUCT_TYPE_IDS,
+} from "../../shared/catalog";
+import {
+	defaultFoldLabelForTaxonomy,
+	defaultTemplateSewingSpec,
+	normalizeTemplateSewingSpec,
+	resolveWovenTaxonomyFromSpec,
+	syncMaterialTypeFromTaxonomy,
+} from "../../shared/sewing-spec";
+import {
+	DEFAULT_MAIN_LABEL_TAXONOMY,
+	INSTALL_PLACEMENT_LABELS,
+} from "../../shared/woven-taxonomy";
 import type {
 	ParameterPresetRecord,
 	PublishCheckResult,
@@ -66,18 +79,22 @@ import {
 export const adminRoutes = new Hono<{ Bindings: Env }>();
 
 function defaultFoldForType(materialType: MaterialType): string {
-	switch (materialType) {
-		case "double_end_main_label":
-			return "两端折";
-		case "single_end_main_label":
-			return "单端折";
-		case "single_end_size_label":
-			return "顶缝折";
-		case "single_end_care_label":
-			return "中折";
-		default:
-			return "中折";
-	}
+	const spec = defaultTemplateSewingSpec(materialType);
+	return defaultFoldLabelForTaxonomy(
+		resolveWovenTaxonomyFromSpec(materialType, spec),
+	);
+}
+
+function finalizeSewingSpecForWrite(
+	materialType: MaterialType,
+	spec: import("../../shared/sewing-spec").TemplateSewingSpecValues,
+): import("../../shared/sewing-spec").TemplateSewingSpecValues {
+	const normalized = normalizeTemplateSewingSpec(materialType, spec);
+	const taxonomy = resolveWovenTaxonomyFromSpec(materialType, normalized);
+	return {
+		...normalized,
+		...taxonomy,
+	};
 }
 
 adminRoutes.get("/auth-status", (c) =>
@@ -201,13 +218,32 @@ adminRoutes.post("/templates", async (c) => {
 	const versionId = newId("tv");
 	const now = new Date();
 
-	const sewingSpec =
-		body.sewingSpec ?? defaultTemplateSewingSpec(body.materialType);
+	const baseMt = body.materialType ?? "double_end_main_label";
+	const sewingSpec = finalizeSewingSpecForWrite(
+		baseMt,
+		body.sewingSpec ?? {
+			...defaultTemplateSewingSpec(baseMt),
+			...DEFAULT_MAIN_LABEL_TAXONOMY,
+		},
+	);
+	const materialType = syncMaterialTypeFromTaxonomy(
+		resolveWovenTaxonomyFromSpec(baseMt, sewingSpec),
+	);
+	const defaultFold =
+		body.defaultFold ?? defaultFoldLabelForTaxonomy(
+			resolveWovenTaxonomyFromSpec(materialType, sewingSpec),
+		);
+	const defaultPlacement =
+		body.defaultSewPlacement ??
+		INSTALL_PLACEMENT_LABELS[
+			resolveWovenTaxonomyFromSpec(materialType, sewingSpec)
+				.installPlacement
+		];
 	await db.insert(schema.productTemplates).values({
 		id,
 		slug,
 		name: body.name,
-		materialType: body.materialType,
+		materialType,
 		materialId: body.materialId ?? null,
 		styleTagsJson: JSON.stringify(body.styleTags ?? ["minimal"]),
 		garmentTypesJson: JSON.stringify(body.garmentTypes ?? ["tee"]),
@@ -218,9 +254,8 @@ adminRoutes.post("/templates", async (c) => {
 		defaultSize:
 			body.defaultSize ??
 			`${sewingSpec.finishedWidthMm}×${sewingSpec.finishedHeightMm}mm`,
-		defaultFold: body.defaultFold ?? defaultFoldForType(body.materialType),
-		defaultSewPlacement:
-			body.defaultSewPlacement ?? sewingSpec.sewPlacement ?? "",
+		defaultFold,
+		defaultSewPlacement: defaultPlacement,
 		sewingSpecJson: JSON.stringify(sewingSpec),
 		moq: body.moq ?? 50,
 		referencePriceCents: body.referencePriceCents ?? 0,
@@ -310,7 +345,10 @@ adminRoutes.patch("/templates/:id", async (c) => {
 	}
 	if (body.materialId !== undefined) patch.materialId = body.materialId;
 	if (body.sewingSpec != null) {
-		const mergedSpec = { ...body.sewingSpec };
+		const mt = migrateLegacyMaterialType(
+			body.materialType ?? existing.materialType,
+		);
+		const mergedSpec = finalizeSewingSpecForWrite(mt, { ...body.sewingSpec });
 		if (
 			(!mergedSpec.sizePresets || mergedSpec.sizePresets.length === 0) &&
 			mergedSpec.finishedWidthMm &&
@@ -325,6 +363,17 @@ adminRoutes.patch("/templates/:id", async (c) => {
 			];
 		}
 		patch.sewingSpecJson = JSON.stringify(mergedSpec);
+		patch.materialType = syncMaterialTypeFromTaxonomy(
+			resolveWovenTaxonomyFromSpec(mt, mergedSpec),
+		);
+		const taxonomy = resolveWovenTaxonomyFromSpec(mt, mergedSpec);
+		if (body.defaultFold == null) {
+			patch.defaultFold = defaultFoldLabelForTaxonomy(taxonomy);
+		}
+		if (body.defaultSewPlacement == null) {
+			patch.defaultSewPlacement =
+				INSTALL_PLACEMENT_LABELS[taxonomy.installPlacement];
+		}
 		if (body.sewingSpec.sewPlacement && body.defaultSewPlacement == null) {
 			patch.defaultSewPlacement = body.sewingSpec.sewPlacement;
 		}

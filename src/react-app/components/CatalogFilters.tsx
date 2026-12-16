@@ -5,6 +5,11 @@ export interface ActiveFilters {
 	category: string;
 	style: string | null;
 	materialType: string | null;
+	labelKind: string | null;
+	foldMethod: string | null;
+	fixMethod: string | null;
+	installPlacement: string | null;
+	materialId: string | null;
 	garment: string | null;
 }
 
@@ -40,30 +45,39 @@ function Chip({
 	);
 }
 
+const emptyFilters = (): ActiveFilters => ({
+	category: "all",
+	style: null,
+	materialType: null,
+	labelKind: null,
+	foldMethod: null,
+	fixMethod: null,
+	installPlacement: null,
+	materialId: null,
+	garment: null,
+});
+
 export function CatalogFilters({ meta, filters, onChange }: CatalogFiltersProps) {
 	const hasActiveFilters =
 		filters.category !== "all" ||
 		filters.style !== null ||
+		filters.labelKind !== null ||
+		filters.foldMethod !== null ||
+		filters.fixMethod !== null ||
+		filters.installPlacement !== null ||
+		filters.materialId !== null ||
 		filters.materialType !== null ||
 		filters.garment !== null;
 
 	function handleCategoryClick(categoryId: string) {
-		const cat = meta.categories.find((c) => c.id === categoryId);
 		onChange({
 			...filters,
 			category: categoryId,
-			materialType: cat?.kind === "material" ? null : filters.materialType,
-		});
-	}
-
-	function handleMaterialTypeClick(materialId: string | null) {
-		const isMaterialCategory = meta.categories.some(
-			(c) => c.id === filters.category && c.kind === "material",
-		);
-		onChange({
-			...filters,
-			category: isMaterialCategory ? "all" : filters.category,
-			materialType: materialId,
+			labelKind:
+				meta.categories.find((c) => c.id === categoryId)?.labelKind ??
+				(categoryId === "main" || categoryId === "size" || categoryId === "care"
+					? categoryId
+					: filters.labelKind),
 		});
 	}
 
@@ -92,14 +106,7 @@ export function CatalogFilters({ meta, filters, onChange }: CatalogFiltersProps)
 				{hasActiveFilters ? (
 					<button
 						type="button"
-						onClick={() =>
-							onChange({
-								category: "all",
-								style: null,
-								materialType: null,
-								garment: null,
-							})
-						}
+						onClick={() => onChange(emptyFilters())}
 						className="cursor-pointer self-end rounded-[var(--radius-sm)] border border-line px-3 py-1.5 text-[length:var(--text-meta)] text-brick hover:border-brick"
 					>
 						重置筛选
@@ -107,85 +114,161 @@ export function CatalogFilters({ meta, filters, onChange }: CatalogFiltersProps)
 				) : null}
 			</div>
 
-			<div className="grid gap-4 md:grid-cols-3">
-				<div className="space-y-2">
-					<p className="text-[length:var(--text-mark)] uppercase tracking-[0.12em] text-ochre">
-						按风格筛选
-					</p>
-					<div className="flex flex-wrap gap-1.5">
+			<div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+				<FacetRow
+					title="按风格"
+					active={filters.style === null}
+					onClear={() => onChange({ ...filters, style: null })}
+				>
+					{meta.styleTags.map((tag) => (
 						<Chip
-							active={filters.style === null}
-							onClick={() => onChange({ ...filters, style: null })}
+							key={tag.id}
+							active={filters.style === tag.id}
+							onClick={() => onChange({ ...filters, style: tag.id })}
 						>
-							全部
+							{tag.label}
 						</Chip>
-						{meta.styleTags.map((tag) => (
-							<Chip
-								key={tag.id}
-								active={filters.style === tag.id}
-								onClick={() => onChange({ ...filters, style: tag.id })}
-							>
-								{tag.label}
-							</Chip>
-						))}
-					</div>
-				</div>
+					))}
+				</FacetRow>
 
-				<div className="space-y-2">
-					<p className="text-[length:var(--text-mark)] uppercase tracking-[0.12em] text-ochre">
-						商品类型
-					</p>
-					<div className="flex flex-wrap gap-1.5">
+				<FacetRow
+					title="标种"
+					active={filters.labelKind === null}
+					onClear={() => onChange({ ...filters, labelKind: null })}
+				>
+					{meta.labelKinds.map((m) => (
 						<Chip
-							active={
-								filters.materialType === null &&
-								!meta.categories.some(
-									(c) => c.id === filters.category && c.kind === "material",
-								)
+							key={m.id}
+							active={filters.labelKind === m.id}
+							onClick={() =>
+								onChange({
+									...filters,
+									labelKind: filters.labelKind === m.id ? null : m.id,
+								})
 							}
-							onClick={() => handleMaterialTypeClick(null)}
 						>
-							全部
+							{m.label}
 						</Chip>
-						{meta.materialTypes.map((m) => {
-							const active =
-								filters.materialType === m.id || filters.category === m.id;
-							return (
-								<Chip
-									key={m.id}
-									active={active}
-									onClick={() => handleMaterialTypeClick(m.id)}
-								>
-									{m.label}
-								</Chip>
-							);
-						})}
-					</div>
-				</div>
+					))}
+				</FacetRow>
 
-				<div className="space-y-2">
-					<p className="text-[length:var(--text-mark)] uppercase tracking-[0.12em] text-ochre">
-						适用服装
-					</p>
-					<div className="flex flex-wrap gap-1.5">
+				<FacetRow
+					title="折叠"
+					active={filters.foldMethod === null}
+					onClear={() => onChange({ ...filters, foldMethod: null })}
+				>
+					{meta.foldMethods.map((m) => (
 						<Chip
-							active={filters.garment === null}
-							onClick={() => onChange({ ...filters, garment: null })}
+							key={m.id}
+							active={filters.foldMethod === m.id}
+							onClick={() =>
+								onChange({
+									...filters,
+									foldMethod: filters.foldMethod === m.id ? null : m.id,
+								})
+							}
 						>
-							全部
+							{m.label}
 						</Chip>
-						{meta.garmentTypes.map((g) => (
-							<Chip
-								key={g.id}
-								active={filters.garment === g.id}
-								onClick={() => onChange({ ...filters, garment: g.id })}
-							>
-								{g.label}
-							</Chip>
-						))}
-					</div>
-				</div>
+					))}
+				</FacetRow>
+
+				<FacetRow
+					title="固定"
+					active={filters.fixMethod === null}
+					onClear={() => onChange({ ...filters, fixMethod: null })}
+				>
+					{meta.fixMethods.map((m) => (
+						<Chip
+							key={m.id}
+							active={filters.fixMethod === m.id}
+							onClick={() =>
+								onChange({
+									...filters,
+									fixMethod: filters.fixMethod === m.id ? null : m.id,
+								})
+							}
+						>
+							{m.label}
+						</Chip>
+					))}
+				</FacetRow>
+
+				<FacetRow
+					title="安装位置"
+					active={filters.installPlacement === null}
+					onClear={() => onChange({ ...filters, installPlacement: null })}
+				>
+					{meta.installPlacements.map((m) => (
+						<Chip
+							key={m.id}
+							active={filters.installPlacement === m.id}
+							onClick={() =>
+								onChange({
+									...filters,
+									installPlacement:
+										filters.installPlacement === m.id ? null : m.id,
+								})
+							}
+						>
+							{m.label}
+						</Chip>
+					))}
+				</FacetRow>
+
+				<FacetRow
+					title="适用服装"
+					active={filters.garment === null}
+					onClear={() => onChange({ ...filters, garment: null })}
+				>
+					{meta.garmentTypes.map((g) => (
+						<Chip
+							key={g.id}
+							active={filters.garment === g.id}
+							onClick={() => onChange({ ...filters, garment: g.id })}
+						>
+							{g.label}
+						</Chip>
+					))}
+				</FacetRow>
 			</div>
 		</section>
+	);
+}
+
+function FacetRow({
+	title,
+	active,
+	onClear,
+	children,
+}: {
+	title: string;
+	active: boolean;
+	onClear: () => void;
+	children: ReactNode;
+}) {
+	return (
+		<div className="space-y-2">
+			<div className="flex items-center justify-between gap-2">
+				<p className="text-[length:var(--text-mark)] uppercase tracking-[0.12em] text-ochre">
+					{title}
+				</p>
+				{!active ? (
+					<button
+						type="button"
+						className="text-[length:var(--text-mark)] text-brick"
+						onClick={onClear}
+					>
+						清除
+					</button>
+				) : null}
+			</div>
+			<div className="flex flex-wrap gap-1.5">
+				<Chip active={active} onClick={onClear}>
+					全部
+				</Chip>
+				{children}
+			</div>
+		</div>
 	);
 }

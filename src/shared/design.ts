@@ -1,4 +1,5 @@
 import type { GarmentType, MaterialType } from "./catalog";
+import type { WovenTaxonomyFields } from "./woven-taxonomy";
 import type { ProjectEntryOrigin } from "./custom-defaults";
 import type { ItemContent } from "./item-content";
 import type { UploadFileKind } from "./upload-source";
@@ -77,6 +78,10 @@ export interface DesignItemParams {
 	};
 	/** 进画板后可查看空白标实物案例图 */
 	physicalCaseAssetKey?: string | null;
+	/** 空白标锁定的织唛四轴（客户只读） */
+	wovenTaxonomy?: WovenTaxonomyFields;
+	/** 工厂可读的一句规格摘要 */
+	wovenSpecSummary?: string;
 }
 
 export type DetailPreviewMode = "flat" | "fold" | "garment";
@@ -97,6 +102,8 @@ export interface RecommendedMaterial {
 export interface StyleDetailExtras {
 	applicableGarmentLabel: string;
 	expandedSizeLabel: string;
+	/** 材质 · 折法 · 固定 · 安装位置 */
+	wovenSpecSummary: string;
 	process: string;
 	defaultLanguages: string;
 	leadTimeLabel: string;

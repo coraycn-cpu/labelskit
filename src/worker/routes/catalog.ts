@@ -20,6 +20,11 @@ catalogRoutes.get("/", async (c) => {
 	const category = c.req.query("category") ?? "all";
 	const style = c.req.query("style") ?? null;
 	const materialType = c.req.query("materialType") ?? null;
+	const labelKind = c.req.query("labelKind") ?? null;
+	const foldMethod = c.req.query("foldMethod") ?? null;
+	const fixMethod = c.req.query("fixMethod") ?? null;
+	const installPlacement = c.req.query("installPlacement") ?? null;
+	const materialId = c.req.query("materialId") ?? null;
 	const garment = c.req.query("garment") ?? null;
 
 	/** One ensure for the request; list* also ensure but share isolate single-flight. */
@@ -34,6 +39,11 @@ catalogRoutes.get("/", async (c) => {
 			category,
 			style,
 			materialType,
+			labelKind,
+			foldMethod,
+			fixMethod,
+			installPlacement,
+			materialId,
 			garment,
 		}),
 	);

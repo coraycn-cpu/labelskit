@@ -32,8 +32,18 @@ export function recalcExpandedDimensions(
 	const foldMethod = params.foldMethod;
 	const materialType = params.materialType;
 
-	if (foldMethod.includes("无折") || foldMethod.includes("平标")) {
+	if (
+		foldMethod.includes("无折") ||
+		foldMethod.includes("平标") ||
+		foldMethod.includes("直切")
+	) {
 		return { expandedWidthMm: finished.width, expandedHeightMm: finished.height };
+	}
+	if (foldMethod.includes("中心折") || foldMethod.includes("中折")) {
+		return {
+			expandedWidthMm: finished.width,
+			expandedHeightMm: finished.height * 2,
+		};
 	}
 	if (materialType === "double_end_main_label" && foldMethod.includes("对折")) {
 		return {

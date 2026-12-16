@@ -1,4 +1,9 @@
 import type { MaterialType } from "./catalog";
+import {
+	FIX_METHOD_LABELS,
+	INSTALL_PLACEMENT_LABELS,
+	WOVEN_FOLD_LABELS,
+} from "./woven-taxonomy";
 import type {
 	DesignItemParams,
 	DesignItemRecord,
@@ -31,6 +36,8 @@ export interface MaterialWorkOrder {
 		finishedSizeMm: string;
 		expandedSizeMm: string;
 		foldMethod: string;
+		/** 织唛四轴中文（工厂对单） */
+		wovenSpecSummary: string;
 		process: string;
 		quantity: number;
 		leadTimeDays: string;
@@ -130,6 +137,17 @@ export function buildMaterialWorkOrder(
 		includeOnWorkOrder: true,
 	};
 
+	const wovenSummary =
+		p.wovenSpecSummary ??
+		(p.wovenTaxonomy
+			? [
+					p.material,
+					WOVEN_FOLD_LABELS[p.wovenTaxonomy.wovenFoldMethod],
+					FIX_METHOD_LABELS[p.wovenTaxonomy.fixMethod],
+					INSTALL_PLACEMENT_LABELS[p.wovenTaxonomy.installPlacement],
+				].join(" · ")
+			: p.foldMethod);
+
 	return {
 		kind: "material",
 		itemId: item.id,
@@ -141,6 +159,7 @@ export function buildMaterialWorkOrder(
 			finishedSizeMm: `${p.finishedWidthMm}×${p.finishedHeightMm}`,
 			expandedSizeMm: `${p.expandedWidthMm}×${p.expandedHeightMm}`,
 			foldMethod: p.foldMethod,
+			wovenSpecSummary: wovenSummary,
 			process: p.process,
 			quantity: p.quantity,
 			leadTimeDays: `${p.leadTimeDaysMin}–${p.leadTimeDaysMax}`,

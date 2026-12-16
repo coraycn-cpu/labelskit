@@ -1,5 +1,8 @@
 /** Shared catalog types — API response shapes for Worker + SPA. */
 
+import type { TemplateSewingSpecValues } from "./sewing-spec";
+import { resolveLabelKind, type WovenTaxonomyFields } from "./woven-taxonomy";
+
 /**
  * 前期四类缝制产品类型（代码定义；后台可改名称/定义，不可新建）。
  * 对齐 business-flow-checklist：两端缝主唛、单端缝主唛、单端缝码标、单端缝洗水标。
@@ -75,6 +78,27 @@ export function isCareLabelType(t: MaterialType): boolean {
 	return t === "single_end_care_label";
 }
 
+export function isMainLabelKind(
+	materialType: MaterialType,
+	spec?: Pick<TemplateSewingSpecValues, "labelKind">,
+): boolean {
+	return resolveLabelKind(materialType, spec) === "main";
+}
+
+export function isSizeLabelKind(
+	materialType: MaterialType,
+	spec?: Pick<TemplateSewingSpecValues, "labelKind">,
+): boolean {
+	return resolveLabelKind(materialType, spec) === "size";
+}
+
+export function isCareLabelKind(
+	materialType: MaterialType,
+	spec?: Pick<TemplateSewingSpecValues, "labelKind">,
+): boolean {
+	return resolveLabelKind(materialType, spec) === "care";
+}
+
 export type StyleTag =
 	| "minimal"
 	| "street"
@@ -103,6 +127,8 @@ export interface StyleCard {
 	slug: string;
 	name: string;
 	materialType: MaterialType;
+	/** 织唛四轴 + 标种（筛选/展示） */
+	wovenTaxonomy: WovenTaxonomyFields;
 	/** 绑定的材料主数据 id（可空：旧模板仅有 defaultMaterial 文案） */
 	materialId?: string | null;
 	styleTags: StyleTag[];
@@ -141,7 +167,8 @@ export interface CatalogCategory {
 	id: string;
 	label: string;
 	materialType?: MaterialType;
-	kind: "all" | "material" | "suite";
+	labelKind?: import("./woven-taxonomy").LabelKind;
+	kind: "all" | "material" | "label_kind" | "suite";
 }
 
 export interface CatalogFacetOption {
@@ -152,7 +179,12 @@ export interface CatalogFacetOption {
 export interface CatalogMeta {
 	categories: CatalogCategory[];
 	styleTags: CatalogFacetOption[];
+	/** @deprecated 前台改用 labelKinds；保留兼容旧链接 materialType= */
 	materialTypes: CatalogFacetOption[];
+	labelKinds: CatalogFacetOption[];
+	foldMethods: CatalogFacetOption[];
+	fixMethods: CatalogFacetOption[];
+	installPlacements: CatalogFacetOption[];
 	garmentTypes: CatalogFacetOption[];
 	mvpMaterials: MaterialType[];
 }
@@ -165,6 +197,11 @@ export interface CatalogListResponse {
 		category: string;
 		style: string | null;
 		materialType: string | null;
+		labelKind: string | null;
+		foldMethod: string | null;
+		fixMethod: string | null;
+		installPlacement: string | null;
+		materialId: string | null;
 		garment: string | null;
 	};
 }
