@@ -7,6 +7,11 @@ import { RetailGoodsPanel } from "../components/admin/RetailGoodsPanel";
 import { SuitesPanel } from "../components/admin/SuitesPanel";
 import { WorkOrdersPanel } from "../components/admin/WorkOrdersPanel";
 import {
+	BLANK_LABEL_ADMIN_SECTION,
+	BLANK_LABEL_CREATE_LABEL,
+	BLANK_LABEL_LIST_TITLE,
+} from "../../shared/blank-label";
+import {
 	addTemplatePreset,
 	bootstrapAdminSeed,
 	clearAdminToken,
@@ -16,6 +21,7 @@ import {
 	fetchAdminAuthStatus,
 	fetchAdminTemplate,
 	getAdminToken,
+	listAdminMaterials,
 	listAdminTemplates,
 	patchAdminTemplatePreset,
 	publishCheckTemplate,
@@ -58,6 +64,9 @@ export function AdminPage() {
 	const [checkErrors, setCheckErrors] = useState<string[]>([]);
 	const [checkWarnings, setCheckWarnings] = useState<string[]>([]);
 	const [section, setSection] = useState<AdminSection>("templates");
+	const [materialOptions, setMaterialOptions] = useState<
+		{ id: string; name: string }[]
+	>([]);
 
 	const refreshList = useCallback(async () => {
 		const { templates: list } = await listAdminTemplates();
@@ -79,7 +88,13 @@ export function AdminPage() {
 				await bootstrapAdminSeed();
 				sessionStorage.setItem(ADMIN_SEED_SESSION, "1");
 			}
-			const list = await refreshList();
+			const [list, mats] = await Promise.all([
+				refreshList(),
+				listAdminMaterials().then((r) => r.materials),
+			]);
+			setMaterialOptions(
+				mats.map((m) => ({ id: m.id, name: m.name })),
+			);
 			if (list[0]) {
 				await loadBundle(list[0].id);
 			}
@@ -154,7 +169,7 @@ export function AdminPage() {
 			});
 			await refreshList();
 			await loadBundle(selected.id);
-			setMessage("已保存实物参考基础信息");
+			setMessage("已保存空白标");
 		} catch (err: unknown) {
 			setMessage(explainAdminError(err instanceof Error ? err.message : "save_failed"));
 		}
@@ -224,7 +239,7 @@ export function AdminPage() {
 		if (!selected || selected.status === "published") return;
 		if (
 			!window.confirm(
-				`删除草稿模板「${selected.name}」？此操作不可恢复。`,
+				`删除草稿空白标「${selected.name}」？此操作不可恢复。`,
 			)
 		) {
 			return;
@@ -237,14 +252,14 @@ export function AdminPage() {
 			setBundle(null);
 			setSelectedId(null);
 			if (list[0]) await loadBundle(list[0].id);
-			setMessage("已删除模板");
+			setMessage("已删除空白标");
 		} catch (err: unknown) {
 			setMessage(explainAdminError(err instanceof Error ? err.message : "delete_failed"));
 		}
 	}
 
 	async function handleCreate() {
-		const name = window.prompt("新模板名称");
+		const name = window.prompt("新空白标名称");
 		if (!name?.trim()) return;
 		const materialType =
 			(window.prompt(
@@ -259,7 +274,7 @@ export function AdminPage() {
 			});
 			await refreshList();
 			await loadBundle(template.id);
-			setMessage("已创建草稿模板");
+			setMessage("已创建草稿空白标");
 		} catch (err: unknown) {
 			setMessage(explainAdminError(err instanceof Error ? err.message : "create_failed"));
 		}
@@ -362,14 +377,14 @@ export function AdminPage() {
 				</p>
 			) : null}
 			<p className="text-[length:var(--text-meta)] text-ochre">
-				后台 · 材料 · 产品类型 · 实物参考 · 套装 · 常规商品 · 工单/订单
+				后台 · 材料 · 缝制类型（只读四类）· 空白标 · 套装 · 常规商品 · 工单/订单
 			</p>
 			<div className="flex flex-wrap gap-2">
 				{(
 					[
 						["materials", "材料"],
 						["product-types", "产品类型"],
-						["templates", "实物参考/模板"],
+						["templates", BLANK_LABEL_ADMIN_SECTION],
 						["suites", "品牌套装"],
 						["retail-goods", "常规商品"],
 						["work-orders", "工单/订单"],
@@ -403,16 +418,19 @@ export function AdminPage() {
 				<>
 			<div className="flex flex-wrap items-end justify-between gap-3">
 				<h1 className="font-display text-[length:var(--text-hero)]">
-					实物参考 / 模板
+					{BLANK_LABEL_ADMIN_SECTION}
 				</h1>
 				<button
 					type="button"
 					className="rounded-[var(--radius-sm)] border border-line px-3 py-1.5 text-brown"
 					onClick={() => void handleCreate()}
 				>
-					新建模板
+					{BLANK_LABEL_CREATE_LABEL}
 				</button>
 			</div>
+			<p className="text-[length:var(--text-meta)] text-brown">
+				新建一件空白标：选四类缝法之一、名称、材料、长×宽、折位/车缝位与实物案例图；发布后在样式库展示，前台不再单独选模板。
+			</p>
 
 			{loading ? (
 				<p className="border border-dashed border-line bg-paper p-4 text-brown">
@@ -444,7 +462,7 @@ export function AdminPage() {
 			<div className="grid gap-4 lg:grid-cols-[240px_1fr]">
 				<aside className="border border-line bg-paper p-3">
 					<p className="mb-2 text-[length:var(--text-mark)] text-brown">
-						模板列表
+						{BLANK_LABEL_LIST_TITLE}
 					</p>
 					<ul className="max-h-[28rem] space-y-1 overflow-auto">
 						{templates.map((t) => (
@@ -545,7 +563,7 @@ export function AdminPage() {
 								/>
 							</label>
 							<label className="block text-[length:var(--text-mark)] text-brown">
-								产品类型
+								缝法类型（四类之一，不可新建）
 								<select
 									className="mt-0.5 w-full border border-line bg-paper px-2 py-1 text-ink"
 									value={selected.materialType}
@@ -563,16 +581,61 @@ export function AdminPage() {
 								</select>
 							</label>
 							<label className="block text-[length:var(--text-mark)] text-brown">
-								材料 ID（主数据）
-								<input
+								材料（主数据）
+								<select
 									className="mt-0.5 w-full border border-line bg-paper px-2 py-1 text-ink"
 									value={selected.materialId ?? ""}
-									placeholder="如 mat-poly-damask"
-									onChange={(e) =>
+									onChange={(e) => {
+										const id = e.target.value.trim();
+										const mat = materialOptions.find((m) => m.id === id);
 										patchSelected({
-											materialId: e.target.value.trim() || null,
-										})
-									}
+											materialId: id || null,
+											defaultMaterial: mat?.name ?? selected.defaultMaterial,
+										});
+									}}
+								>
+									<option value="">选择材料…</option>
+									{materialOptions.map((m) => (
+										<option key={m.id} value={m.id}>
+											{m.name}
+										</option>
+									))}
+								</select>
+							</label>
+							<label className="block text-[length:var(--text-mark)] text-brown">
+								成品宽 (mm)
+								<input
+									type="number"
+									className="mt-0.5 w-full border border-line bg-paper px-2 py-1 text-ink"
+									value={selected.sewingSpec?.finishedWidthMm ?? ""}
+									onChange={(e) => {
+										const finishedWidthMm = Number(e.target.value) || 0;
+										patchSelected({
+											sewingSpec: {
+												...selected.sewingSpec,
+												finishedWidthMm,
+											},
+											defaultSize: `${finishedWidthMm}×${selected.sewingSpec?.finishedHeightMm ?? 0}mm`,
+										});
+									}}
+								/>
+							</label>
+							<label className="block text-[length:var(--text-mark)] text-brown">
+								成品高 (mm)
+								<input
+									type="number"
+									className="mt-0.5 w-full border border-line bg-paper px-2 py-1 text-ink"
+									value={selected.sewingSpec?.finishedHeightMm ?? ""}
+									onChange={(e) => {
+										const finishedHeightMm = Number(e.target.value) || 0;
+										patchSelected({
+											sewingSpec: {
+												...selected.sewingSpec,
+												finishedHeightMm,
+											},
+											defaultSize: `${selected.sewingSpec?.finishedWidthMm ?? 0}×${finishedHeightMm}mm`,
+										});
+									}}
 								/>
 							</label>
 							<label className="block text-[length:var(--text-mark)] text-brown">
@@ -611,7 +674,7 @@ export function AdminPage() {
 								/>
 							</label>
 							<label className="block text-[length:var(--text-mark)] text-brown">
-								车缝位置
+								车缝位置（前台只展示示意）
 								<input
 									className="mt-0.5 w-full border border-line bg-paper px-2 py-1 text-ink"
 									value={selected.defaultSewPlacement}
@@ -742,14 +805,14 @@ export function AdminPage() {
 									结构化参数 · {bundle.schema.label}
 								</h2>
 								<p className="text-[length:var(--text-meta)] text-brown">
-									字段由代码产品类型定义（只读）；模板通过默认参数与方案锁定工艺能力
+									字段由代码缝制类型定义（只读）；空白标通过默认参数与方案锁定工艺能力
 								</p>
 							</div>
 						) : null}
 					</div>
 				) : (
 					<div className="border border-line bg-paper p-6 text-brown">
-						选择左侧模板进行编辑。
+						选择左侧空白标进行编辑。
 					</div>
 				)}
 			</div>

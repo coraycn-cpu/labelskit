@@ -12,7 +12,11 @@ import type {
 	TemplateRelationRecord,
 } from "../../shared/template-admin";
 import { modifiableFieldHints } from "../../shared/product-types";
-import { defaultTemplateSewingSpec } from "../../shared/sewing-spec";
+import {
+	blankLabelSizeConstraints,
+	defaultTemplateSewingSpec,
+	type TemplateSewingSpecValues,
+} from "../../shared/sewing-spec";
 import type { MaterialType, StyleCard } from "./types";
 import { catalogMeta } from "./seed";
 
@@ -23,6 +27,8 @@ export interface BuildStyleDetailOptions {
 	productTypeSpec?: import("../../shared/product-types").ProductTypeSpec;
 	relations?: TemplateRelationRecord[];
 	relatedStylesById?: Record<string, StyleCard>;
+	/** 空白标上锁定的缝制数值 */
+	sewingSpec?: TemplateSewingSpecValues;
 }
 
 function parseFinishedSizeMm(
@@ -197,7 +203,12 @@ export function buildStyleDetail(
 		defaultPreset?.itemParams.material ??
 		style.defaultMaterial;
 
-	const sewingDefaults = defaultTemplateSewingSpec(style.materialType);
+	const sewingDefaults =
+		options.sewingSpec ?? defaultTemplateSewingSpec(style.materialType);
+	const sizeConstraints = blankLabelSizeConstraints(
+		style.materialType,
+		sewingDefaults,
+	);
 
 	let itemDefaults: DesignItemParams = {
 		materialType: style.materialType,
@@ -213,11 +224,15 @@ export function buildStyleDetail(
 		foldMethod: foldForSize,
 		process: defaultProcess(style.materialType, material),
 		sewPlacement:
-			defaultPreset?.itemParams.sewPlacement ?? style.defaultSewPlacement,
+			defaultPreset?.itemParams.sewPlacement ??
+			sewingDefaults.sewPlacement ??
+			style.defaultSewPlacement,
 		sewEdge: defaultSewEdge(style),
 		seamAllowanceMm: sewingDefaults.seamAllowanceMm ?? 3,
 		foldBackMm: sewingDefaults.foldBackMm,
 		sizePipMm: sewingDefaults.sizePipMm,
+		blankLabelSizePresets: sizeConstraints.presets,
+		blankLabelSizeBounds: sizeConstraints.bounds,
 		quantity: style.moq,
 		leadTimeDaysMin: lead.min,
 		leadTimeDaysMax: lead.max,

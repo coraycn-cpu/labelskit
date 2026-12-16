@@ -10,7 +10,7 @@ import {
 	computeCheckPlaceholder,
 	withParamDefaults,
 } from "../../../shared/item-params";
-import { formOnlySchemaFor } from "../../../shared/parameter-schemas";
+import { customerProductionFormSchemaFor } from "../../../shared/parameter-schemas";
 
 interface ItemParamDrawerProps {
 	item: DesignItemRecord;
@@ -21,7 +21,7 @@ interface ItemParamDrawerProps {
 /** 右侧生产参数：只留必须表单 + 确认门禁 + 精简检查；画布已改项不再回显。 */
 export function ItemParamDrawer({ item, onChange, saving }: ItemParamDrawerProps) {
 	const p = withParamDefaults(item.params);
-	const formSchema = formOnlySchemaFor(item.materialType);
+	const formSchema = customerProductionFormSchemaFor(item.materialType);
 	const confirmed = withParamConfirmations(item.params).paramConfirmations;
 	const check = useMemo(
 		() => computeCheckPlaceholder(item.params),

@@ -231,6 +231,41 @@ export function sewingShapeFor(materialType: MaterialType): ProductSewingShape {
 	return SEWING_SHAPES[materialType];
 }
 
+export function blankLabelSizeConstraints(
+	materialType: MaterialType,
+	sewing: TemplateSewingSpecValues,
+): {
+	presets: NonNullable<TemplateSewingSpecValues["sizePresets"]>;
+	bounds: {
+		minWidthMm: number;
+		maxWidthMm: number;
+		minHeightMm: number;
+		maxHeightMm: number;
+	};
+} {
+	const shape = SEWING_SHAPES[materialType];
+	const base = {
+		label: `${sewing.finishedWidthMm}×${sewing.finishedHeightMm}`,
+		widthMm: sewing.finishedWidthMm,
+		heightMm: sewing.finishedHeightMm,
+	};
+	const presets =
+		sewing.sizePresets && sewing.sizePresets.length > 0
+			? sewing.sizePresets
+			: [base];
+	const widths = presets.map((p) => p.widthMm);
+	const heights = presets.map((p) => p.heightMm);
+	return {
+		presets,
+		bounds: {
+			minWidthMm: Math.max(shape.finishedWidthMm.min, Math.min(...widths)),
+			maxWidthMm: Math.min(shape.finishedWidthMm.max, Math.max(...widths)),
+			minHeightMm: Math.max(shape.finishedHeightMm.min, Math.min(...heights)),
+			maxHeightMm: Math.min(shape.finishedHeightMm.max, Math.max(...heights)),
+		},
+	};
+}
+
 export function defaultTemplateSewingSpec(
 	materialType: MaterialType,
 ): TemplateSewingSpecValues {

@@ -9,7 +9,7 @@ import {
 } from "../lib/projects-api";
 
 const ORIGIN_LABEL: Record<string, string> = {
-	template: "模板",
+	template: "空白标",
 	suite: "套装",
 	custom: "自定义",
 	upload: "上传",

@@ -179,7 +179,7 @@ export function MaterialsPanel() {
 	return (
 		<div className="space-y-4">
 			<p className="text-[length:var(--text-body)] text-brown">
-				材料（材质）主数据：图片、可选颜色、成分等说明；可跨同类型实物参考复用。
+				材料（材质）主数据：名称、说明、图片；可被多件空白标选用。
 			</p>
 			{message ? (
 				<p className="border border-line bg-ai px-3 py-2 text-brown">{message}</p>

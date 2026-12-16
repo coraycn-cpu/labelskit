@@ -490,15 +490,15 @@ export function modifiableFieldHints(
 		: canvasParams(materialType);
 	const pick = (keys: string[], fallback: string) =>
 		canvas.find((p) => keys.includes(p.key))?.label ?? fallback;
-	const common = [
-		{ id: "dimensions", label: "成品尺寸（尺寸档）" },
-		{ id: "material", label: "材料观感" },
-		{ id: "fold_sew", label: "折/缝分段与车缝位" },
+	const lockedSpec = [
+		{ id: "fold_sew_locked", label: "折位/车缝位（空白标已定，仅示意）" },
+		{ id: "material_locked", label: "材料（空白标已定）" },
 	];
 	switch (materialType) {
 		case "single_end_care_label":
 			return [
-				...common,
+				{ id: "dimensions", label: "成品尺寸（空白标尺寸档内）" },
+				...lockedSpec,
 				{ id: "composition", label: pick(["fiberContentText"], "成分文案") },
 				{ id: "care_symbols", label: pick(["careSymbolSet"], "洗涤符号") },
 				{ id: "fabric_preset", label: "成衣面料预设" },
@@ -506,14 +506,16 @@ export function modifiableFieldHints(
 			];
 		case "single_end_size_label":
 			return [
-				...common,
+				{ id: "dimensions", label: "成品尺寸（空白标尺寸档内）" },
+				...lockedSpec,
 				{ id: "size_value", label: pick(["sizeValue"], "尺码文字") },
 				{ id: "quantity", label: "数量" },
 			];
 		default:
 			return [
-				...common,
-				{ id: "logo", label: pick(["logoGraphic", "brandText"], "Logo / 品牌") },
+				{ id: "dimensions", label: "成品尺寸（空白标尺寸档内）" },
+				...lockedSpec,
+				{ id: "logo", label: pick(["logoGraphic", "brandText"], "Logo 内容与大小") },
 				{ id: "quantity", label: "数量" },
 			];
 	}

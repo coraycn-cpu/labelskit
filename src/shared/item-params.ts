@@ -61,6 +61,26 @@ export function recalcExpandedDimensions(
 
 export const MAX_SEAM_ALLOWANCE_MM = 12;
 
+export function clampFinishedSize(
+	widthMm: number,
+	heightMm: number,
+	bounds: DesignItemParams["blankLabelSizeBounds"],
+): { widthMm: number; heightMm: number } {
+	if (!bounds) {
+		return { widthMm, heightMm };
+	}
+	return {
+		widthMm: Math.min(
+			bounds.maxWidthMm,
+			Math.max(bounds.minWidthMm, widthMm),
+		),
+		heightMm: Math.min(
+			bounds.maxHeightMm,
+			Math.max(bounds.minHeightMm, heightMm),
+		),
+	};
+}
+
 export function applyItemParamPatch(
 	current: DesignItemParams,
 	patch: Partial<DesignItemParams>,

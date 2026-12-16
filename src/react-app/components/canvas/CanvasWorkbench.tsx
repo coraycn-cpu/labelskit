@@ -862,8 +862,8 @@ export function CanvasWorkbench({
 						/>
 					) : null}
 					<p className="border-t border-line bg-linen/50 px-3 py-1.5 text-[length:var(--text-mark)] text-brown">
-						轻量编辑：拖动物料调位置 · 角点/边拉手改成品尺寸 · 尺寸档/车缝下拉 ·
-						材料填充与规格线稿 · 折线/车缝引导线只读（不可拖）· 右侧补长文案与必传图
+						空白标已锁定材料、折位与车缝示意；可在尺寸档内选成品规格，画布改内容（主唛
+						Logo、码标尺码、洗标成分/洗涤），折线/车缝引导线不可拖。
 					</p>
 				</div>
 

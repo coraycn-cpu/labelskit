@@ -42,6 +42,7 @@ import {
 	type TextStyle,
 	type TextStyleField,
 } from "../../../shared/text-styles";
+import { canvasContentPolicy } from "../../../shared/customer-canvas-policy";
 import { suiteLayoutOffsetMm } from "../../lib/canvas-ui-storage";
 import { TextStyleControls } from "./TextStyleControls";
 
@@ -252,10 +253,7 @@ export function MmCanvasViewport({
 							editableGuides &&
 							selected &&
 							showGuides;
-						const frameEditable =
-							selected &&
-							showGuides &&
-							(liteMode || cadEditable);
+						const frameEditable = selected && showGuides && cadEditable;
 						const dimmed =
 							viewMode === "item" &&
 							!selected &&
@@ -1048,6 +1046,7 @@ function CanvasLabelItem({
 				widthMm={w}
 				heightMm={h}
 				editable={allowContentEdit}
+				contentPolicy={liteMode ? canvasContentPolicy(item.materialType) : undefined}
 				logoImageUrl={previewImages.logoUrl}
 				darkSurface={darkLabel}
 				selectedTextField={selectedTextField}
@@ -1072,6 +1071,7 @@ function LabelContentPreview({
 	productSpec,
 	widthMm: _widthMm,
 	editable,
+	contentPolicy,
 	logoImageUrl,
 	darkSurface = false,
 	selectedTextField,
@@ -1083,6 +1083,7 @@ function LabelContentPreview({
 	widthMm: number;
 	heightMm: number;
 	editable: boolean;
+	contentPolicy?: ReturnType<typeof canvasContentPolicy>;
 	logoImageUrl?: string;
 	darkSurface?: boolean;
 	selectedTextField: TextStyleField | null;
@@ -1221,32 +1222,35 @@ function LabelContentPreview({
 						: "contents"
 				}
 			>
-			{logoImageUrl ? (
-				<img
-					src={logoImageUrl}
-					alt=""
-					className="mx-auto max-h-[45%] max-w-[90%] object-contain"
-					draggable={false}
-				/>
-			) : missing.has("logo_image") ? (
-				<span
-					className={`mx-auto block max-w-[90%] py-1 text-[8px] text-brick ${missingRing(true)}`}
-				>
-					须上传 Logo
-				</span>
-			) : null}
-			{inlineField(
-				"logoText",
-				displayLogoText,
-				c.logoText,
-				(v) => onContentChange({ logoText: v }),
-				"truncate tracking-wide",
-				false,
-				false,
-				!c.logoText.trim(),
-				"Logo 文字",
-			)}
-			{mt !== "single_end_size_label"
+			{contentPolicy?.logoImage !== false &&
+				(logoImageUrl ? (
+					<img
+						src={logoImageUrl}
+						alt=""
+						className="mx-auto max-h-[45%] max-w-[90%] object-contain"
+						draggable={false}
+					/>
+				) : missing.has("logo_image") ? (
+					<span
+						className={`mx-auto block max-w-[90%] py-1 text-[8px] text-brick ${missingRing(true)}`}
+					>
+						须上传 Logo
+					</span>
+				) : null)}
+			{contentPolicy?.logoText !== false
+				? inlineField(
+						"logoText",
+						displayLogoText,
+						c.logoText,
+						(v) => onContentChange({ logoText: v }),
+						"truncate tracking-wide",
+						false,
+						false,
+						!c.logoText.trim(),
+						"Logo 文字",
+					)
+				: null}
+			{contentPolicy?.brandName !== false && mt !== "single_end_size_label"
 				? inlineField(
 						"brandName",
 						displayBrand,
@@ -1260,7 +1264,7 @@ function LabelContentPreview({
 					)
 				: null}
 			</div>
-			{mt === "single_end_care_label" ? (
+			{mt === "single_end_care_label" && contentPolicy?.composition !== false ? (
 				<div className="flex min-h-0 flex-col justify-center px-0.5">
 					{inlineField(
 						"composition",
@@ -1275,7 +1279,7 @@ function LabelContentPreview({
 					)}
 				</div>
 			) : null}
-			{mt === "single_end_size_label"
+			{mt === "single_end_size_label" && contentPolicy?.sizeLabel !== false
 				? inlineField(
 						"sizeLabel",
 						displaySize,
@@ -1288,7 +1292,9 @@ function LabelContentPreview({
 						"尺码",
 					)
 				: null}
-			{mt === "single_end_care_label" ? (
+			{mt === "single_end_care_label" &&
+			(contentPolicy?.careSymbols !== false ||
+				contentPolicy?.sizeLabel !== false) ? (
 				<div className="flex min-h-0 flex-col items-center justify-end gap-0.5 pb-0.5">
 					{!editable && care ? (
 						<span
@@ -1297,7 +1303,7 @@ function LabelContentPreview({
 							{care}
 						</span>
 					) : null}
-					{editable ? (
+					{editable && contentPolicy?.careSymbols !== false ? (
 						<div
 							className={`flex flex-wrap justify-center gap-0.5 ${missingRing(missing.has("care_symbols"))}`}
 							onClick={(e) => e.stopPropagation()}
@@ -1322,16 +1328,18 @@ function LabelContentPreview({
 							})}
 						</div>
 					) : null}
-					{inlineField(
-						"sizeLabel",
-						displaySize,
-						c.sizeLabel,
-						(v) => onContentChange({ sizeLabel: v }),
-						"truncate text-[9px]",
-						false,
-						missing.has("single_end_size_label"),
-						!c.sizeLabel.trim(),
-					)}
+					{contentPolicy?.sizeLabel !== false
+						? inlineField(
+								"sizeLabel",
+								displaySize,
+								c.sizeLabel,
+								(v) => onContentChange({ sizeLabel: v }),
+								"truncate text-[9px]",
+								false,
+								missing.has("single_end_size_label"),
+								!c.sizeLabel.trim(),
+							)
+						: null}
 				</div>
 			) : null}
 		</span>

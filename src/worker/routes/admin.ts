@@ -281,7 +281,21 @@ adminRoutes.patch("/templates/:id", async (c) => {
 	}
 	if (body.materialId !== undefined) patch.materialId = body.materialId;
 	if (body.sewingSpec != null) {
-		patch.sewingSpecJson = JSON.stringify(body.sewingSpec);
+		const mergedSpec = { ...body.sewingSpec };
+		if (
+			(!mergedSpec.sizePresets || mergedSpec.sizePresets.length === 0) &&
+			mergedSpec.finishedWidthMm &&
+			mergedSpec.finishedHeightMm
+		) {
+			mergedSpec.sizePresets = [
+				{
+					label: `${mergedSpec.finishedWidthMm}×${mergedSpec.finishedHeightMm}`,
+					widthMm: mergedSpec.finishedWidthMm,
+					heightMm: mergedSpec.finishedHeightMm,
+				},
+			];
+		}
+		patch.sewingSpecJson = JSON.stringify(mergedSpec);
 		if (body.sewingSpec.sewPlacement && body.defaultSewPlacement == null) {
 			patch.defaultSewPlacement = body.sewingSpec.sewPlacement;
 		}

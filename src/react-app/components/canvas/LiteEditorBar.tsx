@@ -1,29 +1,23 @@
 /**
- * 轻量编辑条：尺寸档、车缝位、材料观感、洗标面料预设。
- * 非 CAD：可拖移与角点改尺寸；引导线拖拽仍关闭。
+ * 轻量编辑条：尺寸档（空白标范围内）、规格线稿/实缝切换、只读车缝与材料。
+ * 非 CAD：不可拖移、不可角点改尺寸、不可拖折线/车缝引导线。
  */
 
 import { useMemo } from "react";
 import type { DesignItemParams, DesignItemRecord } from "../../../shared/design";
 import type { ItemContent } from "../../../shared/item-content";
 import {
-	inferBaseColorFromMaterial,
-	CANVAS_BASE_COLOR_SWATCHES,
-} from "../../../shared/canvas-color-swatches";
-import {
+	clampFinishedSize,
 	recalcExpandedDimensions,
-	resolveSewOptionValue,
 	withParamDefaults,
 } from "../../../shared/item-params";
-import { defaultSchemaFor } from "../../../shared/parameter-schemas";
+import { isCareLabelType } from "../../../shared/catalog";
+import type { PreviewRenderMode } from "../../../shared/canvas-ui";
 import type { ProductTypeSpec } from "../../../shared/product-types";
-import { defaultTemplateSewingSpec } from "../../../shared/sewing-spec";
 import {
 	GARMENT_FABRIC_PRESETS,
 	findGarmentFabricPreset,
 } from "../../../shared/garment-fabric-presets";
-import { isCareLabelType } from "../../../shared/catalog";
-import type { PreviewRenderMode } from "../../../shared/canvas-ui";
 
 interface LiteEditorBarProps {
 	item: DesignItemRecord;
@@ -36,43 +30,41 @@ interface LiteEditorBarProps {
 
 export function LiteEditorBar({
 	item,
-	productSpec,
+	productSpec: _productSpec,
 	previewMode,
 	onPreviewModeChange,
 	onParamsChange,
 	onContentChange,
 }: LiteEditorBarProps) {
 	const p = withParamDefaults(item.params);
-	const schema = defaultSchemaFor(item.materialType);
-	const sewOptions =
-		schema.fields.find((f) => f.key === "sewPlacement")?.options ?? [];
-	const sewSelectValue = resolveSewOptionValue(p.sewPlacement, sewOptions);
-	const visual = item.content.canvasVisual ?? {};
 
 	const sizePresets = useMemo(() => {
-		const fromSpec = defaultTemplateSewingSpec(item.materialType).sizePresets ?? [];
-		const current = `${p.finishedWidthMm}×${p.finishedHeightMm}`;
-		const hasCurrent = fromSpec.some(
-			(s) => s.widthMm === p.finishedWidthMm && s.heightMm === p.finishedHeightMm,
-		);
-		if (hasCurrent) return fromSpec;
+		const fromBlank = item.params.blankLabelSizePresets ?? [];
+		if (fromBlank.length > 0) return fromBlank;
 		return [
 			{
-				label: `${current}（当前）`,
+				label: `${p.finishedWidthMm}×${p.finishedHeightMm}`,
 				widthMm: p.finishedWidthMm,
 				heightMm: p.finishedHeightMm,
 			},
-			...fromSpec,
 		];
-	}, [item.materialType, p.finishedWidthMm, p.finishedHeightMm]);
+	}, [item.params.blankLabelSizePresets, p.finishedWidthMm, p.finishedHeightMm]);
 
 	const sizeValue = `${p.finishedWidthMm}×${p.finishedHeightMm}`;
+	const sizeChoiceLocked = sizePresets.length <= 1;
 
 	function applySizePreset(raw: string) {
 		const [ws, hs] = raw.split("×");
-		const widthMm = Number(ws);
-		const heightMm = Number(hs);
+		let widthMm = Number(ws);
+		let heightMm = Number(hs);
 		if (!Number.isFinite(widthMm) || !Number.isFinite(heightMm)) return;
+		const clamped = clampFinishedSize(
+			widthMm,
+			heightMm,
+			item.params.blankLabelSizeBounds,
+		);
+		widthMm = clamped.widthMm;
+		heightMm = clamped.heightMm;
 		const expanded = recalcExpandedDimensions({
 			...p,
 			finishedWidthMm: widthMm,
@@ -84,16 +76,6 @@ export function LiteEditorBar({
 			expandedWidthMm: expanded.expandedWidthMm,
 			expandedHeightMm: expanded.expandedHeightMm,
 		});
-	}
-
-	function patchMaterial(material: string) {
-		onParamsChange({ material });
-		const inferred = inferBaseColorFromMaterial(material);
-		if (inferred) {
-			onContentChange({
-				canvasVisual: { ...visual, baseColor: inferred },
-			});
-		}
 	}
 
 	function applyFabricPreset(id: string) {
@@ -136,10 +118,11 @@ export function LiteEditorBar({
 			</div>
 
 			<label className="flex flex-col gap-0.5">
-				<span className="text-brown">尺寸档</span>
+				<span className="text-brown">成品尺寸档</span>
 				<select
-					className="min-w-[7rem] border border-line bg-paper px-2 py-1 text-ink"
+					className="min-w-[7rem] border border-line bg-paper px-2 py-1 text-ink disabled:opacity-70"
 					value={sizeValue}
+					disabled={sizeChoiceLocked}
 					onChange={(e) => applySizePreset(e.target.value)}
 				>
 					{sizePresets.map((s) => {
@@ -153,69 +136,18 @@ export function LiteEditorBar({
 				</select>
 			</label>
 
-			<label className="flex flex-col gap-0.5">
-				<span className="text-brown">车缝位置</span>
-				<select
-					className="min-w-[10rem] border border-line bg-paper px-2 py-1 text-ink"
-					value={sewSelectValue}
-					onChange={(e) =>
-						onParamsChange({
-							sewPlacement: e.target.value,
-							sewGuideOffsetMm: 0,
-						})
-					}
-				>
-					{sewOptions.map((opt) => (
-						<option key={opt.value} value={opt.value}>
-							{opt.label}
-						</option>
-					))}
-				</select>
-			</label>
-
-			<label className="flex flex-col gap-0.5">
-				<span className="text-brown">材料观感</span>
-				<select
-					className="min-w-[8rem] border border-line bg-paper px-2 py-1 text-ink"
-					value={p.material}
-					onChange={(e) => patchMaterial(e.target.value)}
-				>
-					{!productSpec.materialPresets.includes(p.material) ? (
-						<option value={p.material}>{p.material}</option>
-					) : null}
-					{productSpec.materialPresets.map((m) => (
-						<option key={m} value={m}>
-							{m}
-						</option>
-					))}
-				</select>
-			</label>
+			<div className="flex flex-col gap-0.5">
+				<span className="text-brown">车缝位置（示意）</span>
+				<p className="max-w-[14rem] border border-line bg-paper px-2 py-1 text-ink">
+					{p.sewPlacement || "—"}
+				</p>
+			</div>
 
 			<div className="flex flex-col gap-0.5">
-				<span className="text-brown">底色填充</span>
-				<div className="flex flex-wrap gap-1">
-					{CANVAS_BASE_COLOR_SWATCHES.map((s) => (
-						<button
-							key={s.value}
-							type="button"
-							title={s.label}
-							className={`h-5 w-5 rounded-sm border ${
-								visual.baseColor === s.value
-									? "border-brick ring-1 ring-brick"
-									: "border-line"
-							}`}
-							style={{ backgroundColor: s.value }}
-							onClick={() =>
-								onContentChange({
-									canvasVisual: {
-										...visual,
-										baseColor: s.value,
-									},
-								})
-							}
-						/>
-					))}
-				</div>
+				<span className="text-brown">材料（空白标已定）</span>
+				<p className="max-w-[12rem] border border-line bg-paper px-2 py-1 text-ink">
+					{p.material || "—"}
+				</p>
 			</div>
 
 			{isCareLabelType(item.materialType) ? (
@@ -236,8 +168,8 @@ export function LiteEditorBar({
 				</label>
 			) : null}
 
-			<p className="ml-auto max-w-xs text-brown/80">
-				轻量编辑：画布拖移与角点改尺寸；下拉改尺寸档/车缝；折线/车缝线只读。
+			<p className="ml-auto max-w-md text-brown/80">
+				折位/车缝引导线只读；规格由空白标锁定，画布仅改内容与可选尺寸档。
 			</p>
 		</div>
 	);

@@ -62,6 +62,19 @@ export interface DesignItemParams {
 	referencePriceNote: string;
 	/** Phase 6：关键生产参数确认（未齐不可锁定最终价） */
 	paramConfirmations?: ItemParamConfirmations;
+	/** 空白标锁定的可选尺寸档（来自后台 sewingSpec.sizePresets） */
+	blankLabelSizePresets?: {
+		label: string;
+		widthMm: number;
+		heightMm: number;
+	}[];
+	/** 无尺寸档时，成品尺寸允许调整的范围（空白标成品 ± 类型上限） */
+	blankLabelSizeBounds?: {
+		minWidthMm: number;
+		maxWidthMm: number;
+		minHeightMm: number;
+		maxHeightMm: number;
+	};
 }
 
 export type DetailPreviewMode = "flat" | "fold" | "garment";

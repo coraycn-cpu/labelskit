@@ -220,6 +220,20 @@ export function formOnlySchemaFor(materialType: MaterialType) {
 	};
 }
 
+/** 前台画板：仅数量/交期等生产确认，规格由空白标锁定 */
+export function customerProductionFormSchemaFor(materialType: MaterialType) {
+	const form = formOnlySchemaFor(materialType);
+	const allowed = new Set([
+		"quantity",
+		"leadTimeDaysMin",
+		"leadTimeDaysMax",
+	]);
+	return {
+		...form,
+		fields: form.fields.filter((f) => allowed.has(String(f.key))),
+	};
+}
+
 export function schemaRecordFromCode(
 	materialType: MaterialType,
 ): Omit<ParameterSchemaRecord, "updatedAt"> & { updatedAt: string } {

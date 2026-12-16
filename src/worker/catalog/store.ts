@@ -766,6 +766,10 @@ export async function buildPublishedStyleDetail(
 		}
 	}
 
+	const sewingSpec = tplRow
+		? parseSewingSpec(tplRow.sewingSpecJson, style.materialType, tplRow)
+		: undefined;
+
 	return buildStyleDetail(style, {
 		templateVersion: tplRow?.activeVersion,
 		presets,
@@ -773,6 +777,7 @@ export async function buildPublishedStyleDetail(
 		productTypeSpec,
 		relations,
 		relatedStylesById,
+		sewingSpec,
 	});
 }
 

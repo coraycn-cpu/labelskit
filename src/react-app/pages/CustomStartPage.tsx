@@ -104,7 +104,7 @@ export function CustomStartPage() {
 					从参数或上传开始
 				</h1>
 				<p className="mt-2 max-w-xl text-[length:var(--text-body)] text-brown">
-					不选模板也可生成带外框、折线、安全区、车缝位与初始报价的参数先行画板；
+					不选空白标也可生成带外框、折线示意、车缝位与初始报价的参数先行画板；
 					与样式库进入共用同一套 DesignProject / DesignItem。
 				</p>
 			</div>

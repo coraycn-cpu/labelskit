@@ -120,7 +120,7 @@ export function ProductTypesPanel() {
 	return (
 		<div className="space-y-4">
 			<p className="text-[length:var(--text-body)] text-brown">
-				前期四类缝制类型（两端缝主唛 / 单端缝主唛 / 单端缝码标 / 单端缝洗水标）固定，不可在后台新建。可改显示名称与定义；规格含成品尺寸、折/缝分段、车缝位置、示意图位。
+				四类缝法只存在于代码，决定折线/车缝线如何绘制，后台不能新建第五种。此处仅维护类型文案与参数说明；可售空白标请在「空白标」菜单新建（类型+材料+尺寸+折位/车缝+案例图合一）。
 			</p>
 			{message ? (
 				<p className="border border-line bg-ai px-3 py-2 text-brown">{message}</p>

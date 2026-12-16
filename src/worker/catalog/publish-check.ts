@@ -22,12 +22,18 @@ export function runPublishCheck(input: {
 	const warnings: string[] = [];
 	const { template, presets, relations } = input;
 
-	if (!template.name.trim()) errors.push("模板名称不能为空");
+	if (!template.name.trim()) errors.push("空白标名称不能为空");
 	if (!template.slug.trim()) errors.push("slug 不能为空");
 	if (!template.materialId && !template.defaultMaterial.trim()) {
 		errors.push("须绑定材料主数据或填写默认材料名称");
 	}
-	if (!template.defaultSize.trim()) errors.push("默认尺寸不能为空");
+	if (!template.defaultSize.trim()) errors.push("成品尺寸不能为空");
+	if (
+		!template.sewingSpec?.finishedWidthMm ||
+		!template.sewingSpec?.finishedHeightMm
+	) {
+		errors.push("须在空白标上填写成品宽×高 (mm)");
+	}
 	if (!template.preview?.brandMark?.trim()) {
 		errors.push("预览品牌标识不能为空");
 	}

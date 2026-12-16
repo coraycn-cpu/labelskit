@@ -99,8 +99,8 @@ export const materials = sqliteTable(
 );
 
 /**
- * 实物参考 / 模板（展示给前台客户）。
- * 绑定材料 + 产品类型 + 规格数值（sewing_spec_json）。
+ * 空白标（对外展示名；表名 product_templates 历史保留）。
+ * 绑定材料 + 四类缝法之一 + 规格数值（sewing_spec_json），含实物案例图位。
  */
 export const productTemplates = sqliteTable(
 	"product_templates",

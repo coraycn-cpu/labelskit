@@ -50,7 +50,7 @@ export function ProductParamFields({
 		<div className="space-y-4">
 			<fieldset className="space-y-2 border-0 p-0">
 				<legend className="text-[length:var(--text-mark)] text-brown">
-					模板预设（进画板后可改）
+					空白标预设（进画板后在允许范围内可改）
 				</legend>
 				<p className="text-[length:var(--text-meta)] text-brown/90">
 					{spec.summary}
