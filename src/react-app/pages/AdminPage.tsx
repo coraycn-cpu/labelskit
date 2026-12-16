@@ -137,6 +137,14 @@ export function AdminPage() {
 		void loadAdmin();
 	}, [authRequired, adminToken, loadAdmin]);
 
+	useEffect(() => {
+		if (section !== "templates") return;
+		if (authRequired && !adminToken) return;
+		void listAdminMaterials().then((res) =>
+			setMaterialOptions(res.materials.map((m) => ({ id: m.id, name: m.name }))),
+		);
+	}, [section, authRequired, adminToken]);
+
 	function submitAdminToken() {
 		const next = tokenInput.trim();
 		setAdminToken(next);
@@ -178,16 +186,26 @@ export function AdminPage() {
 		setCheckErrors([]);
 		setCheckWarnings([]);
 		try {
+			const sewing = selected.sewingSpec;
+			const sizeLabel =
+				sewing?.finishedWidthMm && sewing?.finishedHeightMm
+					? `${sewing.finishedWidthMm}×${sewing.finishedHeightMm}mm`
+					: selected.defaultSize;
+			const sewPlacement =
+				sewing?.sewPlacement?.trim() || selected.defaultSewPlacement;
 			await updateAdminTemplate(selected.id, {
 				name: selected.name,
 				slug: selected.slug,
 				materialType: selected.materialType,
 				materialId: selected.materialId,
 				defaultMaterial: selected.defaultMaterial,
-				defaultSize: selected.defaultSize,
+				defaultSize: sizeLabel,
 				defaultFold: selected.defaultFold,
-				defaultSewPlacement: selected.defaultSewPlacement,
-				sewingSpec: selected.sewingSpec,
+				defaultSewPlacement: sewPlacement,
+				sewingSpec: {
+					...sewing,
+					sewPlacement,
+				},
 				moq: selected.moq,
 				referencePriceCents: selected.referencePriceCents,
 				supportsSuite: selected.supportsSuite,

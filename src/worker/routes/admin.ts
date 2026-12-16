@@ -65,6 +65,21 @@ import {
 
 export const adminRoutes = new Hono<{ Bindings: Env }>();
 
+function defaultFoldForType(materialType: MaterialType): string {
+	switch (materialType) {
+		case "double_end_main_label":
+			return "两端折";
+		case "single_end_main_label":
+			return "单端折";
+		case "single_end_size_label":
+			return "顶缝折";
+		case "single_end_care_label":
+			return "中折";
+		default:
+			return "中折";
+	}
+}
+
 adminRoutes.get("/auth-status", (c) =>
 	c.json({
 		required: adminAuthRequired(c),
@@ -172,14 +187,17 @@ adminRoutes.post("/templates", async (c) => {
 		return c.json({ error: "name_and_material_required" }, 400);
 	}
 	const id = newId("tpl");
+	const slugFromName = body.name
+		.toLowerCase()
+		.replace(/\s+/g, "-")
+		.replace(/[^a-z0-9-]/g, "")
+		.replace(/-+/g, "-")
+		.replace(/^-|-$/g, "")
+		.slice(0, 48);
 	const slug =
 		body.slug?.trim() ||
-		body.name
-			.toLowerCase()
-			.replace(/\s+/g, "-")
-			.replace(/[^a-z0-9-]/g, "")
-			.slice(0, 48) ||
-		id;
+		slugFromName ||
+		`label-${id.replace(/^tpl-/, "").slice(0, 12)}`;
 	const versionId = newId("tv");
 	const now = new Date();
 
@@ -197,8 +215,10 @@ adminRoutes.post("/templates", async (c) => {
 			body.preview ?? { brandMark: body.name, tone: "paper" },
 		),
 		defaultMaterial: body.defaultMaterial ?? "",
-		defaultSize: body.defaultSize ?? "40×60mm",
-		defaultFold: body.defaultFold ?? "中折",
+		defaultSize:
+			body.defaultSize ??
+			`${sewingSpec.finishedWidthMm}×${sewingSpec.finishedHeightMm}mm`,
+		defaultFold: body.defaultFold ?? defaultFoldForType(body.materialType),
 		defaultSewPlacement:
 			body.defaultSewPlacement ?? sewingSpec.sewPlacement ?? "",
 		sewingSpecJson: JSON.stringify(sewingSpec),
@@ -231,10 +251,18 @@ adminRoutes.post("/templates", async (c) => {
 		isDefault: true,
 		itemParamsJson: JSON.stringify({
 			material: body.defaultMaterial ?? "",
-			foldMethod: body.defaultFold ?? "中折",
-			sewPlacement: body.defaultSewPlacement ?? "",
+			foldMethod: body.defaultFold ?? defaultFoldForType(body.materialType),
+			sewPlacement:
+				body.defaultSewPlacement ?? sewingSpec.sewPlacement ?? "",
+			finishedWidthMm: sewingSpec.finishedWidthMm,
+			finishedHeightMm: sewingSpec.finishedHeightMm,
+			foldBackMm: sewingSpec.foldBackMm,
+			sizePipMm: sewingSpec.sizePipMm,
+			seamAllowanceMm: sewingSpec.seamAllowanceMm,
 		}),
-		displaySize: body.defaultSize,
+		displaySize:
+			body.defaultSize ??
+			`${sewingSpec.finishedWidthMm}×${sewingSpec.finishedHeightMm}mm`,
 		displayMaterial: body.defaultMaterial,
 		sortOrder: 0,
 	});
@@ -323,8 +351,34 @@ adminRoutes.patch("/templates/:id", async (c) => {
 		.set(patch)
 		.where(eq(schema.productTemplates.id, templateId));
 
-	invalidatePublishedCatalogCache();
 	const template = await getAdminTemplate(db, templateId);
+	if (template) {
+		const presets = await listPresetsForTemplate(db, templateId);
+		const defaultPreset = presets.find((p) => p.isDefault) ?? presets[0];
+		if (defaultPreset) {
+			const sewing = template.sewingSpec;
+			await db
+				.update(schema.parameterPresets)
+				.set({
+					displaySize: template.defaultSize,
+					displayMaterial: template.defaultMaterial,
+					itemParamsJson: JSON.stringify({
+						material: template.defaultMaterial,
+						foldMethod: template.defaultFold,
+						sewPlacement:
+							template.defaultSewPlacement || sewing.sewPlacement || "",
+						finishedWidthMm: sewing.finishedWidthMm,
+						finishedHeightMm: sewing.finishedHeightMm,
+						foldBackMm: sewing.foldBackMm,
+						sizePipMm: sewing.sizePipMm,
+						seamAllowanceMm: sewing.seamAllowanceMm,
+					}),
+				})
+				.where(eq(schema.parameterPresets.id, defaultPreset.id));
+		}
+	}
+
+	invalidatePublishedCatalogCache();
 	return c.json({ template });
 });
 

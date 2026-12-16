@@ -30,12 +30,13 @@ interface LiteEditorBarProps {
 
 export function LiteEditorBar({
 	item,
-	productSpec: _productSpec,
+	productSpec,
 	previewMode,
 	onPreviewModeChange,
 	onParamsChange,
 	onContentChange,
 }: LiteEditorBarProps) {
+	void productSpec;
 	const p = withParamDefaults(item.params);
 
 	const sizePresets = useMemo(() => {

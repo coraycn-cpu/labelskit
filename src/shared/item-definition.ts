@@ -128,11 +128,11 @@ function customerContentGaps(
 	switch (mt) {
 		case "double_end_main_label":
 		case "single_end_main_label":
-			if (!customerProvidedText(content, "brandName")) {
+			if (!customerProvidedText(content, "logoText")) {
 				gaps.push({
 					side: "customer",
-					code: "brand_name",
-					label: "品牌名称文字",
+					code: "logo_text",
+					label: "Logo 文字",
 				});
 			}
 			break;
