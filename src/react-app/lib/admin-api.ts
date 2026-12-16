@@ -106,6 +106,31 @@ export function updateAdminTemplate(
 	});
 }
 
+export async function uploadAdminBlankLabelPhysicalCaseImage(
+	templateId: string,
+	file: File,
+): Promise<{ template: ProductTemplateRecord }> {
+	const form = new FormData();
+	form.append("file", file);
+	const token = getAdminToken();
+	const res = await fetch(
+		`/api/admin/templates/${encodeURIComponent(templateId)}/physical-case-image`,
+		{
+			method: "POST",
+			headers: token ? { "X-Admin-Token": token } : undefined,
+			body: form,
+		},
+	);
+	const body = (await res.json().catch(() => ({}))) as {
+		error?: string;
+		template?: ProductTemplateRecord;
+	};
+	if (!res.ok) {
+		throw new Error(body.error ?? `admin_request_failed:${res.status}`);
+	}
+	return { template: body.template! };
+}
+
 export function deleteAdminTemplate(id: string): Promise<{ ok: boolean }> {
 	return json(`/api/admin/templates/${encodeURIComponent(id)}`, {
 		method: "DELETE",

@@ -10,7 +10,9 @@ import {
 	BLANK_LABEL_ADMIN_SECTION,
 	BLANK_LABEL_CREATE_LABEL,
 	BLANK_LABEL_LIST_TITLE,
+	physicalCaseAssetKeyFromSpec,
 } from "../../shared/blank-label";
+import { paramImageFileUrl } from "../../shared/param-images";
 import {
 	addTemplatePreset,
 	bootstrapAdminSeed,
@@ -29,6 +31,7 @@ import {
 	setAdminToken,
 	unpublishTemplate,
 	updateAdminTemplate,
+	uploadAdminBlankLabelPhysicalCaseImage,
 } from "../lib/admin-api";
 
 const ADMIN_SEED_SESSION = "labelskit:admin-seed-session";
@@ -145,6 +148,29 @@ export function AdminPage() {
 		() => templates.find((t) => t.id === selectedId) ?? bundle?.template,
 		[templates, selectedId, bundle],
 	);
+
+	async function handleUploadPhysicalCase(file: File) {
+		if (!selected) return;
+		setMessage(null);
+		try {
+			const { template } = await uploadAdminBlankLabelPhysicalCaseImage(
+				selected.id,
+				file,
+			);
+			await refreshList();
+			setBundle((prev) =>
+				prev ? { ...prev, template } : prev,
+			);
+			patchSelected(template);
+			setMessage("已上传实物案例图");
+		} catch (err: unknown) {
+			setMessage(
+				explainAdminError(
+					err instanceof Error ? err.message : "upload_failed",
+				),
+			);
+		}
+	}
 
 	async function handleSaveBasic() {
 		if (!selected) return;
@@ -735,6 +761,41 @@ export function AdminPage() {
 											},
 										})
 									}
+								/>
+							</label>
+						</div>
+
+						<div className="space-y-2 border border-line bg-linen/30 p-4">
+							<h2 className="font-display text-lg text-ink">实物案例图</h2>
+							<p className="text-[length:var(--text-mark)] text-brown">
+								发布后样式详情与画板会展示此图；发布检查要求已上传。
+							</p>
+							{physicalCaseAssetKeyFromSpec(selected.sewingSpec) ? (
+								<img
+									src={paramImageFileUrl(
+										physicalCaseAssetKeyFromSpec(selected.sewingSpec)!,
+									)}
+									alt="实物案例"
+									className="max-h-48 rounded-[var(--radius-sm)] border border-line object-contain"
+								/>
+							) : (
+								<p className="text-[length:var(--text-mark)] text-ochre">
+									尚未上传
+								</p>
+							)}
+							<label className="inline-flex cursor-pointer rounded-[var(--radius-sm)] border border-line bg-paper px-3 py-1.5 text-brown">
+								{physicalCaseAssetKeyFromSpec(selected.sewingSpec)
+									? "更换图片"
+									: "上传实物案例"}
+								<input
+									type="file"
+									accept="image/*"
+									className="sr-only"
+									onChange={(e) => {
+										const file = e.target.files?.[0];
+										e.target.value = "";
+										if (file) void handleUploadPhysicalCase(file);
+									}}
 								/>
 							</label>
 						</div>

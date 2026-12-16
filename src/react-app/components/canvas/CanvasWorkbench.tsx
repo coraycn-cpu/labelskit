@@ -70,6 +70,7 @@ import { WorkOrderPreview } from "./WorkOrderPreview";
 import { AiAssistPanel } from "./AiAssistPanel";
 import { ItemContentDrawer } from "./ItemContentDrawer";
 import { ItemParamDrawer } from "./ItemParamDrawer";
+import { PhysicalCasePhoto } from "../PhysicalCasePhoto";
 import { LiteEditorBar } from "./LiteEditorBar";
 import { MmCanvasViewport } from "./MmCanvasViewport";
 
@@ -822,6 +823,16 @@ export function CanvasWorkbench({
 								updateItemContent(selectedItem.id, patch)
 							}
 						/>
+					) : null}
+					{selectedItem?.params.physicalCaseAssetKey ? (
+						<div className="border-b border-line bg-paper px-3 py-2">
+							<PhysicalCasePhoto
+								assetKey={selectedItem.params.physicalCaseAssetKey}
+								title="实物案例（空白标）"
+								compact
+								className="!space-y-1"
+							/>
+						</div>
 					) : null}
 					<MmCanvasViewport
 						items={

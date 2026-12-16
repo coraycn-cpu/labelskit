@@ -35,6 +35,10 @@ import {
 } from "./product-types-store";
 import { seedMaterialsIfEmpty } from "./materials-store";
 import { seedRetailGoodsIfEmpty } from "./retail-goods-store";
+import {
+	physicalCaseAssetKeyFromSpec,
+	BLANK_LABEL_PHYSICAL_CASE_SLOT,
+} from "../../shared/blank-label";
 import { styleSeed, suiteSeed } from "./seed";
 
 function newId(prefix: string): string {
@@ -76,6 +80,7 @@ function parseSewingSpec(
 
 export function rowToStyleCard(row: typeof schema.productTemplates.$inferSelect): StyleCard {
 	const materialType = migrateLegacyMaterialType(row.materialType);
+	const sewing = parseSewingSpec(row.sewingSpecJson, materialType, row);
 	return {
 		id: row.id,
 		slug: row.slug,
@@ -99,6 +104,7 @@ export function rowToStyleCard(row: typeof schema.productTemplates.$inferSelect)
 			migrateLegacyMaterialType,
 		),
 		isPlaceholder: row.isPlaceholder || undefined,
+		physicalCaseAssetKey: physicalCaseAssetKeyFromSpec(sewing),
 		status: row.status === "published" ? "published" : "draft",
 	};
 }
@@ -578,6 +584,53 @@ export async function getSuiteByIdOrSlug(
 		.get();
 	if (!row || row.status !== "published") return undefined;
 	return rowToSuiteCard(row);
+}
+
+function sanitizeUploadFileName(name: string): string {
+	return name.replace(/[^\w.\-()+\u4e00-\u9fff]/g, "_").slice(0, 120);
+}
+
+export async function uploadBlankLabelPhysicalCaseImage(
+	db: Db,
+	env: Env,
+	templateId: string,
+	file: File,
+): Promise<ProductTemplateRecord> {
+	await ensureCatalogReady(db);
+	const row = await db
+		.select()
+		.from(schema.productTemplates)
+		.where(eq(schema.productTemplates.id, templateId))
+		.get();
+	if (!row) throw new Error("template_not_found");
+	if (!env.FILES) throw new Error("files_binding_missing");
+	const type = file.type || "application/octet-stream";
+	if (!type.startsWith("image/")) throw new Error("image_required");
+	const materialType = migrateLegacyMaterialType(row.materialType);
+	const sewing = parseSewingSpec(row.sewingSpecJson, materialType, row);
+	const safeName = sanitizeUploadFileName(file.name || "physical-case.png");
+	const assetKey = `blank-labels/${templateId}/physical-case/${crypto.randomUUID()}-${safeName}`;
+	await env.FILES.put(assetKey, file.stream(), {
+		httpMetadata: { contentType: type },
+	});
+	const nextSpec: TemplateSewingSpecValues = {
+		...sewing,
+		diagramAssetKeys: {
+			...sewing.diagramAssetKeys,
+			[BLANK_LABEL_PHYSICAL_CASE_SLOT]: assetKey,
+		},
+	};
+	await db
+		.update(schema.productTemplates)
+		.set({
+			sewingSpecJson: JSON.stringify(nextSpec),
+			updatedAt: new Date(),
+		})
+		.where(eq(schema.productTemplates.id, templateId));
+	invalidatePublishedCatalogCache();
+	const updated = await getAdminTemplate(db, templateId);
+	if (!updated) throw new Error("template_not_found");
+	return updated;
 }
 
 export async function getAdminTemplate(

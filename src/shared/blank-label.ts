@@ -5,6 +5,10 @@
 
 import type { MaterialType } from "./catalog";
 import { PRODUCT_TYPE_LABELS } from "./catalog";
+import type { TemplateSewingSpecValues } from "./sewing-spec";
+
+/** 与 sewing-spec diagramSlots 中「实物参考图」键一致 */
+export const BLANK_LABEL_PHYSICAL_CASE_SLOT = "physicalReference";
 
 export const BLANK_LABEL_ADMIN_SECTION = "空白标";
 export const BLANK_LABEL_LIST_TITLE = "空白标列表";
@@ -15,4 +19,11 @@ export const BLANK_LABEL_CATALOG_NOUN = "空白标";
 
 export function stitchTypeLabel(materialType: MaterialType): string {
 	return PRODUCT_TYPE_LABELS[materialType];
+}
+
+export function physicalCaseAssetKeyFromSpec(
+	sewing: TemplateSewingSpecValues,
+): string | null {
+	const key = sewing.diagramAssetKeys?.[BLANK_LABEL_PHYSICAL_CASE_SLOT];
+	return key?.trim() ? key : null;
 }

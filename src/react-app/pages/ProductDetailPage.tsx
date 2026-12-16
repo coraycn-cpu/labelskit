@@ -6,6 +6,7 @@ import {
 	ProductParamFields,
 	type ProductParamDraft,
 } from "../components/ProductParamFields";
+import { PhysicalCasePhoto } from "../components/PhysicalCasePhoto";
 import { RecommendedMaterials } from "../components/RecommendedMaterials";
 import { StyleDetailPreview } from "../components/StyleDetailPreview";
 import { SwatchPreview } from "../components/SwatchPreview";
@@ -268,7 +269,7 @@ export function ProductDetailPage() {
 			{detail && styleItem && styleDetail && paramDraft ? (
 				<>
 					<div className="grid gap-6 lg:grid-cols-[1.15fr_1fr]">
-						<div className="border border-line bg-paper p-4">
+						<div className="space-y-4 border border-line bg-paper p-4">
 							<StyleDetailPreview
 								preview={styleItem.preview}
 								materialType={styleItem.materialType}
@@ -278,6 +279,9 @@ export function ProductDetailPage() {
 								}
 								detail={styleDetail}
 							/>
+							{styleItem.physicalCaseAssetKey ? (
+								<PhysicalCasePhoto assetKey={styleItem.physicalCaseAssetKey} />
+							) : null}
 						</div>
 
 						<div className="space-y-4 border border-line bg-paper p-6">

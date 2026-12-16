@@ -4,6 +4,7 @@ import type {
 	PublishCheckResult,
 	TemplateRelationRecord,
 } from "../../shared/template-admin";
+import { physicalCaseAssetKeyFromSpec } from "../../shared/blank-label";
 import type { ProductTemplateRecord } from "../../shared/template-admin";
 
 const MVP_MATERIALS: MaterialType[] = [
@@ -33,6 +34,9 @@ export function runPublishCheck(input: {
 		!template.sewingSpec?.finishedHeightMm
 	) {
 		errors.push("须在空白标上填写成品宽×高 (mm)");
+	}
+	if (!physicalCaseAssetKeyFromSpec(template.sewingSpec)) {
+		errors.push("须上传实物案例图");
 	}
 	if (!template.preview?.brandMark?.trim()) {
 		errors.push("预览品牌标识不能为空");

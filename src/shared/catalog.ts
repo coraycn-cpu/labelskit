@@ -118,6 +118,8 @@ export interface StyleCard {
 	supportsSuite: boolean;
 	suiteMaterials?: MaterialType[];
 	isPlaceholder?: boolean;
+	/** 空白标实物案例图（R2 asset key） */
+	physicalCaseAssetKey?: string | null;
 	status: "published" | "draft";
 }
 

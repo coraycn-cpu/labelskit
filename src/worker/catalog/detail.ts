@@ -12,6 +12,7 @@ import type {
 	TemplateRelationRecord,
 } from "../../shared/template-admin";
 import { modifiableFieldHints } from "../../shared/product-types";
+import { physicalCaseAssetKeyFromSpec } from "../../shared/blank-label";
 import {
 	blankLabelSizeConstraints,
 	defaultTemplateSewingSpec,
@@ -233,6 +234,7 @@ export function buildStyleDetail(
 		sizePipMm: sewingDefaults.sizePipMm,
 		blankLabelSizePresets: sizeConstraints.presets,
 		blankLabelSizeBounds: sizeConstraints.bounds,
+		physicalCaseAssetKey: physicalCaseAssetKeyFromSpec(sewingDefaults),
 		quantity: style.moq,
 		leadTimeDaysMin: lead.min,
 		leadTimeDaysMax: lead.max,

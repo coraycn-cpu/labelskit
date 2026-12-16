@@ -54,6 +54,7 @@ import {
 	listRelationsForTemplate,
 	newId,
 	rowToProductTemplate,
+	uploadBlankLabelPhysicalCaseImage,
 } from "../catalog/store";
 import { createDb, schema } from "../db";
 import {
@@ -325,6 +326,32 @@ adminRoutes.patch("/templates/:id", async (c) => {
 	invalidatePublishedCatalogCache();
 	const template = await getAdminTemplate(db, templateId);
 	return c.json({ template });
+});
+
+adminRoutes.post("/templates/:id/physical-case-image", async (c) => {
+	const db = createDb(c.env.DB);
+	const templateId = c.req.param("id");
+	const form = await c.req.parseBody();
+	const file = form.file;
+	if (!(file instanceof File)) {
+		return c.json({ error: "file_required" }, 400);
+	}
+	try {
+		await ensureCatalogReady(db);
+		const template = await uploadBlankLabelPhysicalCaseImage(
+			db,
+			c.env,
+			templateId,
+			file,
+		);
+		return c.json({ template });
+	} catch (err) {
+		const msg = err instanceof Error ? err.message : "upload_failed";
+		if (msg === "files_binding_missing") return c.json({ error: msg }, 503);
+		if (msg === "template_not_found") return c.json({ error: msg }, 404);
+		if (msg === "image_required") return c.json({ error: msg }, 400);
+		throw err;
+	}
 });
 
 adminRoutes.delete("/templates/:id", async (c) => {

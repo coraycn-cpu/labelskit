@@ -75,6 +75,8 @@ export interface DesignItemParams {
 		minHeightMm: number;
 		maxHeightMm: number;
 	};
+	/** 进画板后可查看空白标实物案例图 */
+	physicalCaseAssetKey?: string | null;
 }
 
 export type DetailPreviewMode = "flat" | "fold" | "garment";
