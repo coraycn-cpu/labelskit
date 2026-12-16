@@ -6,7 +6,21 @@ import {
 	type SuiteCard,
 } from "./types";
 import type { MaterialRecord } from "../../shared/materials";
-import { defaultTemplateSewingSpec } from "../../shared/sewing-spec";
+import {
+	defaultTemplateSewingSpec,
+	resolveWovenTaxonomyFromSpec,
+} from "../../shared/sewing-spec";
+import {
+	FIX_METHOD_LABELS,
+	FIX_METHOD_IDS,
+	INSTALL_PLACEMENT_LABELS,
+	INSTALL_PLACEMENT_IDS,
+	LABEL_KIND_LABELS,
+	LABEL_KIND_IDS,
+	STANDARD_WOVEN_MATERIAL_SEEDS,
+	WOVEN_FOLD_LABELS,
+	WOVEN_FOLD_IDS,
+} from "../../shared/woven-taxonomy";
 
 export const MVP_MATERIALS: MaterialType[] = [
 	"double_end_main_label",
@@ -19,28 +33,22 @@ export const catalogMeta: CatalogMeta = {
 	categories: [
 		{ id: "all", label: "全部样式", kind: "all" },
 		{
-			id: "double_end_main_label",
-			label: PRODUCT_TYPE_LABELS.double_end_main_label,
-			kind: "material",
-			materialType: "double_end_main_label",
+			id: "main",
+			label: LABEL_KIND_LABELS.main,
+			kind: "label_kind",
+			labelKind: "main",
 		},
 		{
-			id: "single_end_main_label",
-			label: PRODUCT_TYPE_LABELS.single_end_main_label,
-			kind: "material",
-			materialType: "single_end_main_label",
+			id: "size",
+			label: LABEL_KIND_LABELS.size,
+			kind: "label_kind",
+			labelKind: "size",
 		},
 		{
-			id: "single_end_size_label",
-			label: PRODUCT_TYPE_LABELS.single_end_size_label,
-			kind: "material",
-			materialType: "single_end_size_label",
-		},
-		{
-			id: "single_end_care_label",
-			label: PRODUCT_TYPE_LABELS.single_end_care_label,
-			kind: "material",
-			materialType: "single_end_care_label",
+			id: "care",
+			label: LABEL_KIND_LABELS.care,
+			kind: "label_kind",
+			labelKind: "care",
 		},
 		{ id: "suite", label: "品牌套装", kind: "suite" },
 	],
@@ -54,6 +62,22 @@ export const catalogMeta: CatalogMeta = {
 	materialTypes: MVP_MATERIALS.map((id) => ({
 		id,
 		label: PRODUCT_TYPE_LABELS[id],
+	})),
+	labelKinds: LABEL_KIND_IDS.map((id) => ({
+		id,
+		label: LABEL_KIND_LABELS[id],
+	})),
+	foldMethods: WOVEN_FOLD_IDS.map((id) => ({
+		id,
+		label: WOVEN_FOLD_LABELS[id],
+	})),
+	fixMethods: FIX_METHOD_IDS.map((id) => ({
+		id,
+		label: FIX_METHOD_LABELS[id],
+	})),
+	installPlacements: INSTALL_PLACEMENT_IDS.map((id) => ({
+		id,
+		label: INSTALL_PLACEMENT_LABELS[id],
 	})),
 	garmentTypes: [
 		{ id: "tee", label: "T 恤" },
@@ -70,8 +94,27 @@ export const catalogMeta: CatalogMeta = {
 
 const now = "2026-12-13T00:00:00.000Z";
 
+function wovenMaterialRecord(
+	seed: (typeof STANDARD_WOVEN_MATERIAL_SEEDS)[number],
+): MaterialRecord {
+	return {
+		id: seed.id,
+		slug: seed.slug,
+		name: seed.name,
+		imageAssetKey: null,
+		colors: [{ id: "natural", label: "本白", swatch: "#f5f2eb" }],
+		composition: seed.composition,
+		description: seed.description,
+		compatibleProductTypes: MVP_MATERIALS,
+		status: "published",
+		createdAt: now,
+		updatedAt: now,
+	};
+}
+
 /** 材料主数据种子（图/颜色/成分；可跨类型复用） */
 export const materialSeed: MaterialRecord[] = [
+	...STANDARD_WOVEN_MATERIAL_SEEDS.map(wovenMaterialRecord),
 	{
 		id: "mat-poly-damask",
 		slug: "polyester-damask",
@@ -148,20 +191,23 @@ function sizeLabel(spec: ReturnType<typeof defaultTemplateSewingSpec>): string {
 }
 
 function foldLabel(mt: MaterialType): string {
-	switch (mt) {
-		case "double_end_main_label":
-			return "两端折";
-		case "single_end_main_label":
-			return "单端折";
-		case "single_end_size_label":
-			return "顶缝折";
-		case "single_end_care_label":
-			return "中折";
-	}
+	const spec = defaultTemplateSewingSpec(mt);
+	return WOVEN_FOLD_LABELS[
+		resolveWovenTaxonomyFromSpec(mt, spec).wovenFoldMethod
+	];
 }
 
-/** 实物参考模板种子：绑定材料 + 类型 + 规格数值 */
-export const styleSeed: StyleCard[] = [
+function attachWovenTaxonomy(
+	card: Omit<StyleCard, "wovenTaxonomy">,
+): StyleCard {
+	const spec = defaultTemplateSewingSpec(card.materialType);
+	return {
+		...card,
+		wovenTaxonomy: resolveWovenTaxonomyFromSpec(card.materialType, spec),
+	};
+}
+
+const styleSeedBase: Omit<StyleCard, "wovenTaxonomy">[] = [
 	{
 		id: "tpl-double-end-main-minimal",
 		slug: "double-end-main-minimal-white",
@@ -342,6 +388,8 @@ export const styleSeed: StyleCard[] = [
 		status: "published",
 	},
 ];
+
+export const styleSeed: StyleCard[] = styleSeedBase.map(attachWovenTaxonomy);
 
 export const suiteSeed: SuiteCard[] = [
 	{

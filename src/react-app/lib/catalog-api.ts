@@ -18,6 +18,11 @@ export interface CatalogFilters {
 	category?: string;
 	style?: string | null;
 	materialType?: string | null;
+	labelKind?: string | null;
+	foldMethod?: string | null;
+	fixMethod?: string | null;
+	installPlacement?: string | null;
+	materialId?: string | null;
 	garment?: string | null;
 }
 
@@ -28,6 +33,13 @@ function buildQuery(filters: CatalogFilters): string {
 	}
 	if (filters.style) params.set("style", filters.style);
 	if (filters.materialType) params.set("materialType", filters.materialType);
+	if (filters.labelKind) params.set("labelKind", filters.labelKind);
+	if (filters.foldMethod) params.set("foldMethod", filters.foldMethod);
+	if (filters.fixMethod) params.set("fixMethod", filters.fixMethod);
+	if (filters.installPlacement) {
+		params.set("installPlacement", filters.installPlacement);
+	}
+	if (filters.materialId) params.set("materialId", filters.materialId);
 	if (filters.garment) params.set("garment", filters.garment);
 	const qs = params.toString();
 	return qs ? `?${qs}` : "";

@@ -824,6 +824,11 @@ export function CanvasWorkbench({
 							}
 						/>
 					) : null}
+					{selectedItem?.params.wovenSpecSummary ? (
+						<p className="border-b border-line bg-linen/60 px-3 py-1.5 text-[length:var(--text-meta)] text-ink">
+							{selectedItem.params.wovenSpecSummary}
+						</p>
+					) : null}
 					{selectedItem?.params.physicalCaseAssetKey ? (
 						<div className="border-b border-line bg-paper px-3 py-2">
 							<PhysicalCasePhoto

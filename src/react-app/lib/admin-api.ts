@@ -89,6 +89,8 @@ export function createAdminTemplate(body: {
 	name: string;
 	materialType: MaterialType;
 	slug?: string;
+	materialId?: string | null;
+	defaultMaterial?: string;
 }): Promise<{ template: ProductTemplateRecord }> {
 	return json("/api/admin/templates", {
 		method: "POST",

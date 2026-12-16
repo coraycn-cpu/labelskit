@@ -11,6 +11,8 @@ import type {
 } from "../../shared/materials";
 import type { Db } from "../db";
 import { schema } from "../db";
+import { STANDARD_WOVEN_MATERIAL_SEEDS } from "../../shared/woven-taxonomy";
+import { MVP_MATERIALS } from "./seed";
 import { materialSeed } from "./seed";
 
 function parseJson<T>(raw: string, fallback: T): T {
@@ -83,8 +85,37 @@ export async function ensureMaterialsTable(db: Db): Promise<void> {
 	materialsTableReady = true;
 }
 
+export async function ensureStandardWovenMaterials(db: Db): Promise<void> {
+	await ensureMaterialsTable(db);
+	const now = Date.now();
+	for (const seed of STANDARD_WOVEN_MATERIAL_SEEDS) {
+		const row = await db
+			.select()
+			.from(schema.materials)
+			.where(eq(schema.materials.id, seed.id))
+			.get();
+		if (row) continue;
+		await db.insert(schema.materials).values({
+			id: seed.id,
+			slug: seed.slug,
+			name: seed.name,
+			imageAssetKey: null,
+			colorsJson: JSON.stringify([
+				{ id: "natural", label: "本白", swatch: "#f5f2eb" },
+			]),
+			composition: seed.composition,
+			description: seed.description,
+			compatibleProductTypesJson: JSON.stringify(MVP_MATERIALS),
+			status: "published",
+			createdAt: new Date(now),
+			updatedAt: new Date(now),
+		});
+	}
+}
+
 export async function seedMaterialsIfEmpty(db: Db): Promise<void> {
 	await ensureMaterialsTable(db);
+	await ensureStandardWovenMaterials(db);
 	const existing = await db.select().from(schema.materials).all();
 	if (existing.length > 0) return;
 	for (const m of materialSeed) {
