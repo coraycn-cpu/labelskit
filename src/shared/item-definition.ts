@@ -76,6 +76,19 @@ export function requiredLogoImageParamKeys(
 		.map((p) => p.key);
 }
 
+/** 画布 Logo 图元素对应的上传参数键（必传优先，否则第一个可传 Logo 项）。 */
+export function primaryLogoImageParamKey(
+	spec: ProductTypeSpec,
+): string | undefined {
+	const required = requiredLogoImageParamKeys(spec);
+	if (required[0]) return required[0];
+	for (const key of LOGO_PARAM_KEYS) {
+		const p = spec.params.find((x) => x.key === key);
+		if (p && p.imageRule !== "none") return p.key;
+	}
+	return undefined;
+}
+
 export function customerProvidedLogoImage(
 	content: ItemContent,
 	spec: ProductTypeSpec,

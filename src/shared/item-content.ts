@@ -37,6 +37,8 @@ export interface ItemContent {
 	textStyles?: TextStylesMap;
 	/** 可编辑区内各元素的毫米布局（相对可编辑区左上角） */
 	canvasElements?: CanvasElementsMap;
+	/** 附加图标槽 id（与 canvasElements `extraIcon:{id}`、paramImages `extraIcon_{id}` 对应） */
+	extraIconSlotIds?: string[];
 	/** Phase 8：上传识别与确认状态（非可生产源文件） */
 	uploadSource?: ItemUploadSource;
 	/** 按产品参数键存 R2 参考图 / 必传图 */

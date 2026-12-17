@@ -82,6 +82,7 @@ export function checkRequiredParamImagesForItem(
 export type ParamImagePreviewRole = "logo" | "material" | "color";
 
 export function previewRoleForParamKey(paramKey: string): ParamImagePreviewRole {
+	if (paramKey.startsWith("extraIcon_")) return "logo";
 	if (
 		paramKey === "logoGraphic" ||
 		paramKey === "logoIcon" ||

@@ -884,6 +884,9 @@ export function CanvasWorkbench({
 										onContentChange={(patch) =>
 											updateItemContent(selectedItem.id, patch)
 										}
+										projectId={projectId}
+										itemId={selectedItem.id}
+										onUploadFlowComplete={reloadBundle}
 									/>
 									<ItemContentDrawer
 										materialType={selectedItem.materialType}
@@ -894,9 +897,6 @@ export function CanvasWorkbench({
 										saving={
 											savingContentItemId === selectedItem.id
 										}
-										projectId={projectId}
-										itemId={selectedItem.id}
-										onUploadFlowComplete={reloadBundle}
 										onChange={(patch) =>
 											updateItemContent(selectedItem.id, patch)
 										}
