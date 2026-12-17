@@ -14,6 +14,22 @@ export type CanvasElementKey =
 	| "sizeLabel"
 	| "careSymbols";
 
+/** 右侧元素列表面板 / 图层面板显示名 */
+export const CANVAS_ELEMENT_LABELS: Record<CanvasElementKey, string> = {
+	logoImage: "Logo 图",
+	logoText: "文字",
+	brandName: "品牌名",
+	composition: "成分",
+	sizeLabel: "尺码",
+	careSymbols: "洗涤符号",
+};
+
+export interface CanvasElementVisibilityContext {
+	policy: CanvasContentPolicy;
+	hasLogoImage: boolean;
+	logoImageRequired: boolean;
+}
+
 export interface CanvasElementRect {
 	xMm: number;
 	yMm: number;
@@ -178,6 +194,64 @@ export function mergeCanvasElementPatch(
 	patch: CanvasElementsMap,
 ): CanvasElementsMap {
 	return { ...current, ...patch };
+}
+
+/** 与画板 EditableRegionContent 一致：仅列出当前标种会绘制的元素。 */
+export function canvasElementIsVisible(
+	key: CanvasElementKey,
+	ctx: CanvasElementVisibilityContext,
+): boolean {
+	switch (key) {
+		case "logoImage":
+			if (!ctx.policy.logoImage) return false;
+			return ctx.hasLogoImage || ctx.logoImageRequired;
+		case "logoText":
+			return ctx.policy.logoText !== false;
+		case "brandName":
+			return Boolean(ctx.policy.brandName);
+		case "composition":
+			return Boolean(ctx.policy.composition);
+		case "sizeLabel":
+			return Boolean(ctx.policy.sizeLabel);
+		case "careSymbols":
+			return Boolean(ctx.policy.careSymbols);
+		default:
+			return false;
+	}
+}
+
+/** 按 zIndex 降序（列表顶部 = 上层 / 前景）。 */
+export function sortCanvasElementKeysFrontFirst(
+	keys: CanvasElementKey[],
+	elements: Record<CanvasElementKey, CanvasElementRect>,
+): CanvasElementKey[] {
+	return [...keys].sort(
+		(a, b) => (elements[b]?.zIndex ?? 0) - (elements[a]?.zIndex ?? 0),
+	);
+}
+
+export function listPresentCanvasElementKeys(
+	content: ItemContent,
+	materialType: MaterialType,
+	regionW: number,
+	regionH: number,
+	ctx: CanvasElementVisibilityContext,
+	hasLogoImage: boolean,
+	logoRequired = false,
+): CanvasElementKey[] {
+	const elements = resolveCanvasElements(
+		content,
+		materialType,
+		regionW,
+		regionH,
+		ctx.policy,
+		hasLogoImage,
+		logoRequired,
+	);
+	const keys = (Object.keys(elements) as CanvasElementKey[]).filter((key) =>
+		canvasElementIsVisible(key, ctx),
+	);
+	return sortCanvasElementKeysFrontFirst(keys, elements);
 }
 
 export function bumpZIndex(

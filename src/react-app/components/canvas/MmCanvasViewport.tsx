@@ -35,6 +35,9 @@ import {
 	type TextStyle,
 	type TextStyleField,
 } from "../../../shared/text-styles";
+import {
+	type CanvasElementKey,
+} from "../../../shared/canvas-element-layout";
 import { deriveEditableRegionMm } from "../../../shared/canvas-editable-region";
 import { suiteLayoutOffsetMm } from "../../lib/canvas-ui-storage";
 import { TextStyleControls } from "./TextStyleControls";
@@ -70,6 +73,8 @@ interface ViewportProps {
 		itemId: string,
 		patch: Partial<ItemContent>,
 	) => void;
+	selectedCanvasElement?: CanvasElementKey | null;
+	onSelectCanvasElement?: (key: CanvasElementKey | null) => void;
 	resolveProductTypeSpec?: (materialType: DesignItemRecord["materialType"]) => ProductTypeSpec;
 }
 
@@ -111,6 +116,8 @@ export function MmCanvasViewport({
 	onItemPositionChange,
 	onItemParamsChange,
 	onItemContentChange,
+	selectedCanvasElement = null,
+	onSelectCanvasElement,
 	resolveProductTypeSpec,
 }: ViewportProps) {
 	const specFor = (materialType: DesignItemRecord["materialType"]) =>
@@ -297,6 +304,16 @@ export function MmCanvasViewport({
 									}
 									onContentChange={(patch) =>
 										onItemContentChange(item.id, patch)
+									}
+									selectedCanvasElement={
+										selected
+											? selectedCanvasElement
+											: null
+									}
+									onSelectCanvasElement={
+										selected
+											? onSelectCanvasElement
+											: undefined
 									}
 								/>
 							</div>
@@ -599,6 +616,8 @@ function CanvasLabelItem({
 	onMove,
 	onParamsChange,
 	onContentChange,
+	selectedCanvasElement,
+	onSelectCanvasElement,
 }: {
 	item: DesignItemRecord;
 	zoom: number;
@@ -616,9 +635,19 @@ function CanvasLabelItem({
 	onMove: (next: CanvasItemPosition) => void;
 	onParamsChange: (patch: Partial<DesignItemParams>) => void;
 	onContentChange: (patch: Partial<ItemContent>) => void;
+	selectedCanvasElement: CanvasElementKey | null;
+	onSelectCanvasElement?: (key: CanvasElementKey | null) => void;
 }) {
 	const [selectedTextField, setSelectedTextField] =
 		useState<TextStyleField | null>(null);
+	const canvasElementToTextField: Partial<
+		Record<CanvasElementKey, TextStyleField>
+	> = {
+		logoText: "logoText",
+		brandName: "brandName",
+		composition: "composition",
+		sizeLabel: "sizeLabel",
+	};
 	const p = withParamDefaults(item.params);
 	const bounds = productSpec.dimensionBounds;
 	const w = p.finishedWidthMm;
@@ -629,8 +658,20 @@ function CanvasLabelItem({
 	const allowContentEdit = selected && (guidesEditable || liteMode);
 
 	useEffect(() => {
-		if (!allowContentEdit) setSelectedTextField(null);
-	}, [allowContentEdit]);
+		if (!allowContentEdit) {
+			setSelectedTextField(null);
+			onSelectCanvasElement?.(null);
+			return;
+		}
+		const field = selectedCanvasElement
+			? canvasElementToTextField[selectedCanvasElement]
+			: null;
+		setSelectedTextField(field ?? null);
+	}, [
+		allowContentEdit,
+		selectedCanvasElement,
+		onSelectCanvasElement,
+	]);
 	const previewImages = resolveCanvasPreviewImages(item.content, productSpec, {
 		material: p.material,
 		baseColorHex: visual.baseColor,
@@ -1118,6 +1159,8 @@ function CanvasLabelItem({
 					showLayoutGuides={previewMode === "spec"}
 					logoImageUrl={previewImages.logoUrl}
 					darkSurface={darkLabel}
+					selectedElement={selectedCanvasElement}
+					onSelectElement={(key) => onSelectCanvasElement?.(key)}
 					selectedTextField={selectedTextField}
 					onSelectTextField={setSelectedTextField}
 					onContentChange={onContentChange}

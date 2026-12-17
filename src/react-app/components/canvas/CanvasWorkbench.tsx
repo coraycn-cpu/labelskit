@@ -65,13 +65,15 @@ import {
 } from "../../../shared/suite-roles";
 import { ProjectQuotePanel } from "./ProjectQuotePanel";
 import { WorkOrderPreview } from "./WorkOrderPreview";
+import type { CanvasElementKey } from "../../../shared/canvas-element-layout";
+import { CanvasElementLayersPanel } from "./CanvasElementLayersPanel";
 import { ItemContentDrawer } from "./ItemContentDrawer";
 import { CustomerSpecsDrawer } from "./CustomerSpecsDrawer";
 import { PhysicalCasePhoto } from "../PhysicalCasePhoto";
 import { LiteEditorBar } from "./LiteEditorBar";
 import { MmCanvasViewport } from "./MmCanvasViewport";
 
-type RightPanelTab = "content" | "specs";
+type RightPanelTab = "elements" | "specs";
 
 interface CanvasWorkbenchProps {
 	projectId: string;
@@ -94,7 +96,9 @@ export function CanvasWorkbench({
 	const [savingContentItemId, setSavingContentItemId] = useState<
 		string | null
 	>(null);
-	const [rightTab, setRightTab] = useState<RightPanelTab>("content");
+	const [rightTab, setRightTab] = useState<RightPanelTab>("elements");
+	const [selectedCanvasElement, setSelectedCanvasElement] =
+		useState<CanvasElementKey | null>(null);
 	const [saveNotice, setSaveNotice] = useState<string | null>(null);
 	const [productTypeSpecs, setProductTypeSpecs] = useState<
 		Record<MaterialType, ProductTypeSpec>
@@ -196,6 +200,17 @@ export function CanvasWorkbench({
 	const selectedItem = useMemo(
 		() => bundle.items.find((i) => i.id === ui.selectedItemId) ?? bundle.items[0],
 		[bundle.items, ui.selectedItemId],
+	);
+
+	useEffect(() => {
+		setSelectedCanvasElement(null);
+	}, [ui.selectedItemId]);
+
+	const handleSelectCanvasElement = useCallback(
+		(key: CanvasElementKey | null) => {
+			setSelectedCanvasElement(key);
+		},
+		[],
 	);
 
 	const projectQuoteLabel = useMemo(() => {
@@ -550,7 +565,7 @@ export function CanvasWorkbench({
 				leftPanelOpen: true,
 				itemPositions,
 			});
-			setRightTab("content");
+			setRightTab("elements");
 		} catch (err: unknown) {
 			setAddError(err instanceof Error ? err.message : "add_failed");
 		} finally {
@@ -815,6 +830,8 @@ export function CanvasWorkbench({
 						onItemPositionChange={setItemPosition}
 						onItemParamsChange={updateItemParams}
 						onItemContentChange={updateItemContent}
+						selectedCanvasElement={selectedCanvasElement}
+						onSelectCanvasElement={handleSelectCanvasElement}
 					/>
 					{selectedItem ? (
 						<DefinitionStatusBar
@@ -840,7 +857,7 @@ export function CanvasWorkbench({
 					{selectedItem ? (
 						<>
 							<div className="mb-2 flex rounded-[var(--radius-sm)] border border-line p-0.5">
-								{(["content", "specs"] as const).map((tab) => (
+								{(["elements", "specs"] as const).map((tab) => (
 									<button
 										key={tab}
 										type="button"
@@ -851,27 +868,40 @@ export function CanvasWorkbench({
 												: "text-brown"
 										}`}
 									>
-										{tab === "content" ? "内容" : "规格"}
+										{tab === "elements" ? "元素" : "规格"}
 									</button>
 								))}
 							</div>
-							{rightTab === "content" ? (
-								<ItemContentDrawer
-									materialType={selectedItem.materialType}
-									content={selectedItem.content}
-									productSpec={
-										productTypeSpecs[selectedItem.materialType]
-									}
-									saving={
-										savingContentItemId === selectedItem.id
-									}
-									projectId={projectId}
-									itemId={selectedItem.id}
-									onUploadFlowComplete={reloadBundle}
-									onChange={(patch) =>
-										updateItemContent(selectedItem.id, patch)
-									}
-								/>
+							{rightTab === "elements" ? (
+								<div className="flex flex-col gap-3">
+									<CanvasElementLayersPanel
+										item={selectedItem}
+										productSpec={
+											productTypeSpecs[selectedItem.materialType]
+										}
+										selectedKey={selectedCanvasElement}
+										onSelectKey={handleSelectCanvasElement}
+										onContentChange={(patch) =>
+											updateItemContent(selectedItem.id, patch)
+										}
+									/>
+									<ItemContentDrawer
+										materialType={selectedItem.materialType}
+										content={selectedItem.content}
+										productSpec={
+											productTypeSpecs[selectedItem.materialType]
+										}
+										saving={
+											savingContentItemId === selectedItem.id
+										}
+										projectId={projectId}
+										itemId={selectedItem.id}
+										onUploadFlowComplete={reloadBundle}
+										onChange={(patch) =>
+											updateItemContent(selectedItem.id, patch)
+										}
+									/>
+								</div>
 							) : (
 								<CustomerSpecsDrawer
 									item={selectedItem}
@@ -884,7 +914,7 @@ export function CanvasWorkbench({
 						</>
 					) : (
 						<p className="text-[length:var(--text-mark)] text-brown">
-							选择物料以编辑内容与参数
+							选择物料以编辑元素与规格
 						</p>
 					)}
 				</SideRail>
