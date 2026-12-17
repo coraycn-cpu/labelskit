@@ -62,9 +62,9 @@ function dimArrowV(
 			<polygon points={`${x},${y1} ${x - 2.5},${y1 + 4} ${x + 2.5},${y1 + 4}`} />
 			<polygon points={`${x},${y2} ${x - 2.5},${y2 - 4} ${x + 2.5},${y2 - 4}`} />
 			<text
-				x={x - 5}
+				x={x + 5}
 				y={mid + 3}
-				textAnchor="end"
+				textAnchor="start"
 				fill={SPEC_RED}
 				style={{ fontSize: 8, fontWeight: 500 }}
 			>
@@ -86,11 +86,18 @@ export function SpecAnnotationOverlay({
 	const foldBack = p.foldBackMm ?? 0;
 	const sizePip = p.sizePipMm ?? 0;
 	const seam = p.seamAllowanceMm ?? 0;
+	const seamDrawMm = seam > 0 ? Math.min(seam, h * 0.4) : 0;
 	const isDoubleEnd = p.materialType === "double_end_main_label";
 	const isSize = p.materialType === "single_end_size_label";
 	const pxW = mm(w);
 	const pxH = mm(h);
 
+	const foldLabel =
+		foldBack > 0 ? `折回 ${foldBack}mm` : "";
+	const seamLabel = seam > 0 ? `缝份 ${seam}mm` : "";
+	const pipLabel = sizePip > 0 ? `可见高 ${sizePip}mm` : "";
+
+	/** 无标外箭头时，用短文标注在引导线旁 */
 	const captions: {
 		key: string;
 		text: string;
@@ -98,53 +105,57 @@ export function SpecAnnotationOverlay({
 		y: number;
 		anchor: "start" | "middle" | "end";
 	}[] = [];
-	if (foldBack > 0 && isDoubleEnd) {
+
+	const useDimArrows = showExternalDimensions;
+
+	if (foldBack > 0 && isDoubleEnd && !useDimArrows) {
 		const narrow = w < foldBack * 2 + 10;
 		captions.push(
 			{
 				key: "fb-l",
-				text: `${foldBack}mm`,
+				text: foldLabel,
 				x: narrow ? 3 : mm(foldBack / 2),
 				y: pxH + 18,
 				anchor: narrow ? "start" : "middle",
 			},
 			{
 				key: "fb-r",
-				text: `${foldBack}mm`,
+				text: foldLabel,
 				x: narrow ? pxW - 3 : mm(w - foldBack / 2),
 				y: pxH + 18,
 				anchor: narrow ? "end" : "middle",
 			},
 		);
-	} else if (foldBack > 0) {
+	} else if (foldBack > 0 && !isDoubleEnd && !useDimArrows) {
 		captions.push({
 			key: "fb-t",
-			text: `折回 ${foldBack}mm`,
+			text: foldLabel,
 			x: mm(w / 2),
 			y: -6,
 			anchor: "middle",
 		});
 	}
-	if (sizePip > 0 && isSize) {
+	if (sizePip > 0 && isSize && !useDimArrows) {
 		captions.push({
 			key: "pip",
-			text: `${sizePip}mm`,
+			text: pipLabel,
 			x: mm(w / 2),
 			y: mm(Math.min(sizePip, h)) + 14,
 			anchor: "middle",
 		});
 	}
-	if (seam > 0) {
+	if (seam > 0 && !useDimArrows) {
 		captions.push({
 			key: "sa",
-			text: `${seam}mm`,
+			text: seamLabel,
 			x: pxW + 8,
-			y: mm(Math.min(seam, h * 0.4)) + 3,
+			y: mm(seamDrawMm) + 3,
 			anchor: "start",
 		});
 	}
 
-	const extPad = showExternalDimensions ? 28 : 0;
+	const extPad = showExternalDimensions ? 36 : 0;
+	const foldArrowY = pxH + 26;
 
 	return (
 		<svg
@@ -170,7 +181,7 @@ export function SpecAnnotationOverlay({
 							pxH + 14,
 							2,
 							pxW - 2,
-							`${w}mm`,
+							`成品宽 ${w}mm`,
 							"dim-w",
 						)
 					: null}
@@ -179,8 +190,45 @@ export function SpecAnnotationOverlay({
 							-12,
 							2,
 							pxH - 2,
-							`${h}mm`,
+							`成品高 ${h}mm`,
 							"dim-h",
+						)
+					: null}
+
+				{useDimArrows && foldBack > 0 && isDoubleEnd
+					? dimArrowH(foldArrowY, 0, mm(foldBack), foldLabel, "dim-fb-l")
+					: null}
+				{useDimArrows && foldBack > 0 && isDoubleEnd
+					? dimArrowH(
+							foldArrowY,
+							mm(w - foldBack),
+							pxW,
+							foldLabel,
+							"dim-fb-r",
+						)
+					: null}
+
+				{useDimArrows && foldBack > 0 && !isDoubleEnd
+					? dimArrowV(
+							pxW + 14,
+							0,
+							mm(Math.min(foldBack, h * 0.35)),
+							foldLabel,
+							"dim-fb-t",
+						)
+					: null}
+
+				{useDimArrows && seam > 0
+					? dimArrowV(pxW + 14, 0, mm(seamDrawMm), seamLabel, "dim-sa")
+					: null}
+
+				{useDimArrows && sizePip > 0 && isSize
+					? dimArrowV(
+							-12,
+							0,
+							mm(Math.min(sizePip, h)),
+							pipLabel,
+							"dim-pip",
 						)
 					: null}
 
@@ -237,9 +285,9 @@ export function SpecAnnotationOverlay({
 				{seam > 0 ? (
 					<line
 						x1={0}
-						y1={mm(Math.min(seam, h * 0.4))}
+						y1={mm(seamDrawMm)}
 						x2={pxW}
-						y2={mm(Math.min(seam, h * 0.4))}
+						y2={mm(seamDrawMm)}
 						stroke={GUIDE_GREY}
 						strokeWidth={0.75}
 						strokeDasharray="3 2"
@@ -249,7 +297,7 @@ export function SpecAnnotationOverlay({
 				{p.sewPlacement ? (
 					<text
 						x={pxW / 2}
-						y={pxH + (showExternalDimensions ? 32 : 22)}
+						y={pxH + (showExternalDimensions ? 40 : 22)}
 						textAnchor="middle"
 						fill="#6b7280"
 						style={{ fontSize: 8 }}
