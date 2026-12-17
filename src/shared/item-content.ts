@@ -37,6 +37,8 @@ export interface ItemContent {
 	textStyles?: TextStylesMap;
 	/** 可编辑区内各元素的毫米布局（相对可编辑区左上角） */
 	canvasElements?: CanvasElementsMap;
+	/** 客户从画布/列表移除的固定槽位元素键（可再通过「添加」类入口加回） */
+	dismissedCanvasElementKeys?: string[];
 	/** 附加图片槽 id（与 canvasElements `extraIcon:{id}`、paramImages `extraIcon_{id}` 对应） */
 	extraIconSlotIds?: string[];
 	/** 自由文字槽（`text:{id}`） */
@@ -105,14 +107,20 @@ export function contentFromProjectBrand(
 }
 
 /** 客户内容合并：禁止通过 PATCH 改写模板入库时的公司展示快照。 */
+export type ItemContentMergePatch = Partial<ItemContent> & {
+	/** 从 canvasElements 中删除这些键（merge 时 spread 无法删键） */
+	removeCanvasElementKeys?: string[];
+};
+
 export function mergeItemContent(
 	current: ItemContent,
-	patch: Partial<ItemContent>,
+	patch: ItemContentMergePatch,
 ): ItemContent {
 	const {
 		companyPresetContent: _dropped,
 		textStyles: textStylesPatch,
 		canvasElements: canvasElementsPatch,
+		removeCanvasElementKeys,
 		...customerPatch
 	} = patch;
 	const next: ItemContent = {
@@ -123,11 +131,19 @@ export function mergeItemContent(
 	if (textStylesPatch !== undefined) {
 		next.textStyles = mergeTextStylesMap(current.textStyles, textStylesPatch);
 	}
-	if (canvasElementsPatch !== undefined) {
-		next.canvasElements = {
-			...current.canvasElements,
-			...canvasElementsPatch,
-		};
+	if (
+		canvasElementsPatch !== undefined ||
+		(removeCanvasElementKeys?.length ?? 0) > 0
+	) {
+		const merged = { ...current.canvasElements };
+		if (canvasElementsPatch) {
+			Object.assign(merged, canvasElementsPatch);
+		}
+		for (const k of removeCanvasElementKeys ?? []) {
+			delete merged[k];
+		}
+		next.canvasElements =
+			Object.keys(merged).length > 0 ? merged : undefined;
 	}
 	return next;
 }

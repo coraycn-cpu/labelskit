@@ -4,6 +4,8 @@ import {
 	buildAddCustomerImagePatch,
 	buildAddPresetIconPatch,
 	buildAddTextSlotPatch,
+	buildRemoveCanvasElementPatch,
+	canvasElementIsDeletable,
 	CANVAS_ELEMENT_LABELS,
 	canvasElementPanelKind,
 	extraIconParamKey,
@@ -140,6 +142,19 @@ export function CanvasElementLayersPanel({
 	}
 
 	function addText() {
+		if (
+			policy.logoText !== false &&
+			c.dismissedCanvasElementKeys?.includes("logoText") &&
+			!layerKeys.includes("logoText")
+		) {
+			onContentChange({
+				dismissedCanvasElementKeys: (
+					c.dismissedCanvasElementKeys ?? []
+				).filter((k) => k !== "logoText"),
+			});
+			onSelectKey("logoText");
+			return;
+		}
 		const patch = buildAddTextSlotPatch(
 			c,
 			mt,
@@ -157,26 +172,56 @@ export function CanvasElementLayersPanel({
 	}
 
 	function addImage() {
-		if (layerKeys.includes("logoImage") || !policy.logoImage) {
-			const patch = buildAddCustomerImagePatch(
-				c,
-				mt,
-				editableRegion.width,
-				editableRegion.height,
-				policy,
-				hasLogoImage,
-				missing.has("logo_image"),
-			);
-			if (Object.keys(patch).length === 0) return;
-			onContentChange(patch);
-			const ids = patch.extraIconSlotIds;
-			const newId = ids?.length ? ids[ids.length - 1] : undefined;
-			if (newId) {
-				onSelectKey(`extraIcon:${newId}` as CanvasElementKey);
+		if (policy.logoImage) {
+			const logoDismissed =
+				c.dismissedCanvasElementKeys?.includes("logoImage");
+			if (!layerKeys.includes("logoImage") && logoDismissed) {
+				onContentChange({
+					dismissedCanvasElementKeys: (
+						c.dismissedCanvasElementKeys ?? []
+					).filter((k) => k !== "logoImage"),
+				});
+				onSelectKey("logoImage");
+				return;
 			}
+			if (layerKeys.includes("logoImage")) {
+				const patch = buildAddCustomerImagePatch(
+					c,
+					mt,
+					editableRegion.width,
+					editableRegion.height,
+					policy,
+					hasLogoImage,
+					missing.has("logo_image"),
+				);
+				if (Object.keys(patch).length === 0) return;
+				onContentChange(patch);
+				const ids = patch.extraIconSlotIds;
+				const newId = ids?.length ? ids[ids.length - 1] : undefined;
+				if (newId) {
+					onSelectKey(`extraIcon:${newId}` as CanvasElementKey);
+				}
+				return;
+			}
+			onSelectKey("logoImage");
 			return;
 		}
-		onSelectKey("logoImage");
+		const patch = buildAddCustomerImagePatch(
+			c,
+			mt,
+			editableRegion.width,
+			editableRegion.height,
+			policy,
+			hasLogoImage,
+			missing.has("logo_image"),
+		);
+		if (Object.keys(patch).length === 0) return;
+		onContentChange(patch);
+		const ids = patch.extraIconSlotIds;
+		const newId = ids?.length ? ids[ids.length - 1] : undefined;
+		if (newId) {
+			onSelectKey(`extraIcon:${newId}` as CanvasElementKey);
+		}
 	}
 
 	function insertPreset(presetIconId: string) {
@@ -316,11 +361,39 @@ export function CanvasElementLayersPanel({
 		);
 	}
 
+	function removeLayer(key: CanvasElementKey) {
+		const patch = buildRemoveCanvasElementPatch(
+			c,
+			key,
+			ctx,
+			logoParamKey,
+		);
+		if (Object.keys(patch).length === 0) return;
+		onContentChange(patch);
+		if (selectedKey === key) onSelectKey(null);
+	}
+
+	function selectRowFromBackground(
+		e: React.PointerEvent,
+		key: CanvasElementKey,
+	) {
+		if (
+			(e.target as HTMLElement).closest(
+				"input, textarea, select, button, a, [data-layer-control]",
+			)
+		) {
+			return;
+		}
+		e.preventDefault();
+		onSelectKey(key);
+	}
+
 	function renderLayerRow(key: CanvasElementKey, idx: number) {
 		const rect = elements[key];
 		const selected = selectedKey === key;
 		const atFront = idx === frontIndex;
 		const atBack = idx === backIndex;
+		const deletable = canvasElementIsDeletable(key, ctx);
 		const typeLabel = labelForCanvasElementKey(
 			key,
 			ordinalWithinPanelKind(layerKeys, key),
@@ -328,17 +401,22 @@ export function CanvasElementLayersPanel({
 		return (
 			<li
 				key={key}
-				className={`rounded-[var(--radius-sm)] border px-1.5 py-1 ${
+				role="button"
+				tabIndex={0}
+				className={`cursor-pointer rounded-[var(--radius-sm)] border px-1.5 py-1 outline-none focus-visible:ring-1 focus-visible:ring-brick/40 ${
 					selected
 						? "border-brick/50 bg-linen"
 						: "border-line/80 bg-paper"
 				}`}
+				onPointerDown={(e) => selectRowFromBackground(e, key)}
+				onKeyDown={(e) => {
+					if (e.key === "Enter" || e.key === " ") {
+						e.preventDefault();
+						onSelectKey(key);
+					}
+				}}
 			>
-				<button
-					type="button"
-					className="mb-0.5 flex w-full items-center gap-1 text-left"
-					onClick={() => onSelectKey(key)}
-				>
+				<div className="mb-0.5 flex w-full items-center gap-1 text-left">
 					<span className="shrink-0 text-[9px] text-brown">
 						{typeLabel}
 					</span>
@@ -347,10 +425,26 @@ export function CanvasElementLayersPanel({
 							{formatCanvasElementPosition(rect)}
 						</span>
 					) : null}
-				</button>
+				</div>
 				<div className="flex items-center gap-1">
 					{rowMainContent(key)}
-					<div className="flex shrink-0 flex-col gap-0.5">
+					<div
+						className="flex shrink-0 flex-col gap-0.5"
+						data-layer-control=""
+					>
+						{deletable ? (
+							<button
+								type="button"
+								title="删除图层"
+								className="rounded border border-line px-1 py-0.5 text-[9px] text-brown hover:border-brick hover:text-brick"
+								onClick={(e) => {
+									e.stopPropagation();
+									removeLayer(key);
+								}}
+							>
+								删除
+							</button>
+						) : null}
 						<button
 							type="button"
 							title="前移（更靠前）"
