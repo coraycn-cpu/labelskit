@@ -39,7 +39,7 @@ export const DEFAULT_CANVAS_UI: CanvasUiState = {
 	selectedItemId: null,
 	leftPanelOpen: true,
 	rightPanelOpen: true,
-	showGrid: true,
+	showGrid: false,
 	showDimensions: true,
 	previewMode: "sewn",
 	viewport: {

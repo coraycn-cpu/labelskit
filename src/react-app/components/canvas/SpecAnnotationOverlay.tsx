@@ -10,15 +10,74 @@ import { CANVAS_PX_PER_MM } from "../../../shared/canvas-ui";
 interface SpecAnnotationOverlayProps {
 	params: DesignItemParams;
 	visible: boolean;
+	/** 成品宽×高红色标注在标外（规格线稿模式） */
+	showExternalDimensions?: boolean;
 }
+
+const SPEC_RED = "#b91c1c";
+const GUIDE_GREY = "#9ca3af";
+const GUIDE_FILL = "color-mix(in srgb, #9ca3af 12%, transparent)";
 
 function mm(n: number): number {
 	return n * CANVAS_PX_PER_MM;
 }
 
+function dimArrowH(
+	y: number,
+	x1: number,
+	x2: number,
+	label: string,
+	key: string,
+) {
+	const mid = (x1 + x2) / 2;
+	return (
+		<g key={key} stroke={SPEC_RED} fill={SPEC_RED} strokeWidth={0.75}>
+			<line x1={x1} y1={y} x2={x2} y2={y} />
+			<polygon points={`${x1},${y} ${x1 + 4},${y - 2.5} ${x1 + 4},${y + 2.5}`} />
+			<polygon points={`${x2},${y} ${x2 - 4},${y - 2.5} ${x2 - 4},${y + 2.5}`} />
+			<text
+				x={mid}
+				y={y - 4}
+				textAnchor="middle"
+				fill={SPEC_RED}
+				style={{ fontSize: 8, fontWeight: 500 }}
+			>
+				{label}
+			</text>
+		</g>
+	);
+}
+
+function dimArrowV(
+	x: number,
+	y1: number,
+	y2: number,
+	label: string,
+	key: string,
+) {
+	const mid = (y1 + y2) / 2;
+	return (
+		<g key={key} stroke={SPEC_RED} fill={SPEC_RED} strokeWidth={0.75}>
+			<line x1={x} y1={y1} x2={x} y2={y2} />
+			<polygon points={`${x},${y1} ${x - 2.5},${y1 + 4} ${x + 2.5},${y1 + 4}`} />
+			<polygon points={`${x},${y2} ${x - 2.5},${y2 - 4} ${x + 2.5},${y2 - 4}`} />
+			<text
+				x={x - 5}
+				y={mid + 3}
+				textAnchor="end"
+				fill={SPEC_RED}
+				style={{ fontSize: 8, fontWeight: 500 }}
+			>
+				{label}
+			</text>
+		</g>
+	);
+}
+
 export function SpecAnnotationOverlay({
 	params,
 	visible,
+	showExternalDimensions = false,
 }: SpecAnnotationOverlayProps) {
 	if (!visible) return null;
 	const p = withParamDefaults(params);
@@ -29,6 +88,8 @@ export function SpecAnnotationOverlay({
 	const seam = p.seamAllowanceMm ?? 0;
 	const isDoubleEnd = p.materialType === "double_end_main_label";
 	const isSize = p.materialType === "single_end_size_label";
+	const pxW = mm(w);
+	const pxH = mm(h);
 
 	const captions: {
 		key: string;
@@ -42,16 +103,16 @@ export function SpecAnnotationOverlay({
 		captions.push(
 			{
 				key: "fb-l",
-				text: `Fold Back ${foldBack}mm`,
+				text: `${foldBack}mm`,
 				x: narrow ? 3 : mm(foldBack / 2),
-				y: mm(h) + 12,
+				y: pxH + 18,
 				anchor: narrow ? "start" : "middle",
 			},
 			{
 				key: "fb-r",
-				text: `Fold Back ${foldBack}mm`,
-				x: narrow ? mm(w) - 3 : mm(w - foldBack / 2),
-				y: mm(h) + 12,
+				text: `${foldBack}mm`,
+				x: narrow ? pxW - 3 : mm(w - foldBack / 2),
+				y: pxH + 18,
 				anchor: narrow ? "end" : "middle",
 			},
 		);
@@ -60,133 +121,156 @@ export function SpecAnnotationOverlay({
 			key: "fb-t",
 			text: `折回 ${foldBack}mm`,
 			x: mm(w / 2),
-			y: -8,
+			y: -6,
 			anchor: "middle",
 		});
 	}
 	if (sizePip > 0 && isSize) {
 		captions.push({
 			key: "pip",
-			text: `Size Pip ${sizePip}mm`,
+			text: `${sizePip}mm`,
 			x: mm(w / 2),
-			y: mm(Math.min(sizePip, h)) + 12,
+			y: mm(Math.min(sizePip, h)) + 14,
 			anchor: "middle",
 		});
 	}
 	if (seam > 0) {
 		captions.push({
 			key: "sa",
-			text: `Seam ${seam}mm`,
-			x: mm(w) + 4,
+			text: `${seam}mm`,
+			x: pxW + 8,
 			y: mm(Math.min(seam, h * 0.4)) + 3,
 			anchor: "start",
 		});
 	}
 
+	const extPad = showExternalDimensions ? 28 : 0;
+
 	return (
 		<svg
-			className="pointer-events-none absolute inset-0 z-10 overflow-visible"
-			width={mm(w)}
-			height={mm(h)}
+			className="pointer-events-none absolute z-10 overflow-visible"
+			style={{ left: -extPad, top: -extPad }}
+			width={pxW + extPad * 2}
+			height={pxH + extPad * 2}
 			aria-hidden
 		>
-			<rect
-				x={0.5}
-				y={0.5}
-				width={mm(w) - 1}
-				height={mm(h) - 1}
-				fill="none"
-				stroke="#b54a3a"
-				strokeWidth={1}
-				strokeDasharray="4 3"
-				opacity={0.85}
-			/>
+			<g transform={`translate(${extPad}, ${extPad})`}>
+				<rect
+					x={0.5}
+					y={0.5}
+					width={pxW - 1}
+					height={pxH - 1}
+					fill="none"
+					stroke={GUIDE_GREY}
+					strokeWidth={0.75}
+				/>
 
-			{foldBack > 0 && isDoubleEnd ? (
-				<>
+				{showExternalDimensions
+					? dimArrowH(
+							pxH + 14,
+							2,
+							pxW - 2,
+							`${w}mm`,
+							"dim-w",
+						)
+					: null}
+				{showExternalDimensions
+					? dimArrowV(
+							-12,
+							2,
+							pxH - 2,
+							`${h}mm`,
+							"dim-h",
+						)
+					: null}
+
+				{foldBack > 0 && isDoubleEnd ? (
+					<>
+						<rect
+							x={0}
+							y={0}
+							width={mm(foldBack)}
+							height={pxH}
+							fill={GUIDE_FILL}
+							stroke={GUIDE_GREY}
+							strokeWidth={0.75}
+							strokeDasharray="3 2"
+						/>
+						<rect
+							x={mm(w - foldBack)}
+							y={0}
+							width={mm(foldBack)}
+							height={pxH}
+							fill={GUIDE_FILL}
+							stroke={GUIDE_GREY}
+							strokeWidth={0.75}
+							strokeDasharray="3 2"
+						/>
+					</>
+				) : null}
+
+				{foldBack > 0 && !isDoubleEnd ? (
 					<rect
 						x={0}
 						y={0}
-						width={mm(foldBack)}
-						height={mm(h)}
-						fill="color-mix(in srgb, #b54a3a 18%, transparent)"
-						stroke="#b54a3a"
-						strokeWidth={1}
+						width={pxW}
+						height={mm(Math.min(foldBack, h * 0.35))}
+						fill={GUIDE_FILL}
+						stroke={GUIDE_GREY}
+						strokeWidth={0.75}
 						strokeDasharray="3 2"
 					/>
-					<rect
-						x={mm(w - foldBack)}
-						y={0}
-						width={mm(foldBack)}
-						height={mm(h)}
-						fill="color-mix(in srgb, #b54a3a 18%, transparent)"
-						stroke="#b54a3a"
-						strokeWidth={1}
+				) : null}
+
+				{sizePip > 0 && isSize ? (
+					<line
+						x1={2}
+						y1={mm(Math.min(sizePip, h))}
+						x2={pxW - 2}
+						y2={mm(Math.min(sizePip, h))}
+						stroke={GUIDE_GREY}
+						strokeWidth={0.75}
+						strokeDasharray="4 3"
+					/>
+				) : null}
+
+				{seam > 0 ? (
+					<line
+						x1={0}
+						y1={mm(Math.min(seam, h * 0.4))}
+						x2={pxW}
+						y2={mm(Math.min(seam, h * 0.4))}
+						stroke={GUIDE_GREY}
+						strokeWidth={0.75}
 						strokeDasharray="3 2"
 					/>
-				</>
-			) : null}
+				) : null}
 
-			{foldBack > 0 && !isDoubleEnd ? (
-				<rect
-					x={0}
-					y={0}
-					width={mm(w)}
-					height={mm(Math.min(foldBack, h * 0.35))}
-					fill="color-mix(in srgb, #b54a3a 16%, transparent)"
-					stroke="#b54a3a"
-					strokeWidth={1}
-					strokeDasharray="3 2"
-				/>
-			) : null}
+				{p.sewPlacement ? (
+					<text
+						x={pxW / 2}
+						y={pxH + (showExternalDimensions ? 32 : 22)}
+						textAnchor="middle"
+						fill="#6b7280"
+						style={{ fontSize: 8 }}
+					>
+						车缝：{p.sewPlacement}
+					</text>
+				) : null}
 
-			{sizePip > 0 && isSize ? (
-				<line
-					x1={2}
-					y1={mm(Math.min(sizePip, h))}
-					x2={mm(w) - 2}
-					y2={mm(Math.min(sizePip, h))}
-					stroke="#2f5d50"
-					strokeWidth={1.5}
-					strokeDasharray="5 3"
-				/>
-			) : null}
-
-			{seam > 0 ? (
-				<line
-					x1={0}
-					y1={mm(Math.min(seam, h * 0.4))}
-					x2={mm(w)}
-					y2={mm(Math.min(seam, h * 0.4))}
-					stroke="#c47b2c"
-					strokeWidth={1.25}
-				/>
-			) : null}
-
-			{p.sewPlacement ? (
-				<text
-					x={mm(w / 2)}
-					y={mm(h) + 26}
-					textAnchor="middle"
-					fill="#5c4a3a"
-					style={{ fontSize: 9 }}
-				>
-					车缝：{p.sewPlacement}
-				</text>
-			) : null}
-
-			{captions.map((l) => (
-				<text
-					key={l.key}
-					x={l.x}
-					y={l.y}
-					textAnchor={l.anchor}
-					fill="#b54a3a"
-					style={{ fontSize: 8 }}
-				>
-					{l.text}
-				</text>
-			))}
+				{captions.map((l) => (
+					<text
+						key={l.key}
+						x={l.x}
+						y={l.y}
+						textAnchor={l.anchor}
+						fill={SPEC_RED}
+						style={{ fontSize: 7.5 }}
+					>
+						{l.text}
+					</text>
+				))}
+			</g>
 		</svg>
 	);
 }

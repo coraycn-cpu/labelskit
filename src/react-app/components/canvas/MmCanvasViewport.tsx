@@ -173,10 +173,10 @@ export function MmCanvasViewport({
 	const gridStyle = showGrid
 		? {
 				backgroundImage: `
-          linear-gradient(to right, color-mix(in srgb, var(--color-line) 55%, transparent) 1px, transparent 1px),
-          linear-gradient(to bottom, color-mix(in srgb, var(--color-line) 55%, transparent) 1px, transparent 1px),
-          linear-gradient(to right, color-mix(in srgb, var(--color-brown) 35%, transparent) 1px, transparent 1px),
-          linear-gradient(to bottom, color-mix(in srgb, var(--color-brown) 35%, transparent) 1px, transparent 1px)
+          linear-gradient(to right, color-mix(in srgb, var(--color-line) 32%, transparent) 1px, transparent 1px),
+          linear-gradient(to bottom, color-mix(in srgb, var(--color-line) 32%, transparent) 1px, transparent 1px),
+          linear-gradient(to right, color-mix(in srgb, var(--color-brown) 18%, transparent) 1px, transparent 1px),
+          linear-gradient(to bottom, color-mix(in srgb, var(--color-brown) 18%, transparent) 1px, transparent 1px)
         `,
 				backgroundSize: `
           ${mmToPx(5) * zoom}px ${mmToPx(5) * zoom}px,
@@ -321,7 +321,7 @@ function HorizontalRuler({
 	for (let mm = 0; mm <= widthMm; mm += 5) ticks.push(mm);
 	return (
 		<div
-			className="relative h-full w-full overflow-hidden text-[10px] text-brown"
+			className="relative h-full w-full overflow-hidden text-[10px] text-brown/65"
 			aria-hidden
 		>
 			<div
@@ -335,7 +335,7 @@ function HorizontalRuler({
 				{ticks.map((mm) => (
 					<div
 						key={mm}
-						className="absolute bottom-0 border-l border-brown/40"
+						className="absolute bottom-0 border-l border-line/55"
 						style={{
 							left: mmToPx(mm),
 							height: mm % 25 === 0 ? 14 : 7,
@@ -366,7 +366,7 @@ function VerticalRuler({
 	for (let mm = 0; mm <= heightMm; mm += 5) ticks.push(mm);
 	return (
 		<div
-			className="relative h-full w-full overflow-hidden text-[10px] text-brown"
+			className="relative h-full w-full overflow-hidden text-[10px] text-brown/65"
 			aria-hidden
 		>
 			<div
@@ -380,7 +380,7 @@ function VerticalRuler({
 				{ticks.map((mm) => (
 					<div
 						key={mm}
-						className="absolute left-0 border-t border-brown/40"
+						className="absolute left-0 border-t border-line/55"
 						style={{
 							top: mmToPx(mm),
 							width: mm % 25 === 0 ? 14 : 7,
@@ -829,7 +829,7 @@ function CanvasLabelItem({
 	};
 
 	const handleClass =
-		"absolute z-30 box-border border border-brick bg-paper shadow-sm";
+		"absolute z-30 box-border h-2.5 w-2.5 border border-line/70 bg-paper";
 
 	const activeTextStyle =
 		selectedTextField != null
@@ -890,7 +890,7 @@ function CanvasLabelItem({
 				}
 			}}
 			onPointerDown={startMoveDrag}
-			className={`relative block border-2 p-0 text-left ${frameEditable ? "cursor-move" : "cursor-pointer"} ${selected ? "border-brick ring-2 ring-brick/30" : "border-ink/80 hover:border-brick"} ${dimmed ? "opacity-40" : ""} ${visual.surfaceFinish === "哑膜" ? "shadow-inner" : ""} ${darkLabel ? "text-paper" : "text-ink"}`}
+			className={`relative block border p-0 text-left ${frameEditable ? "cursor-move" : "cursor-pointer"} ${selected ? "border-line/80 ring-1 ring-brick/20" : "border-line/55 hover:border-line/75"} ${dimmed ? "opacity-40" : ""} ${visual.surfaceFinish === "哑膜" ? "shadow-inner" : ""} ${darkLabel ? "text-paper" : "text-ink"}`}
 			style={{
 				width: mmToPx(w),
 				height: mmToPx(h),
@@ -901,21 +901,22 @@ function CanvasLabelItem({
 		>
 			<SpecAnnotationOverlay
 				params={item.params}
-				visible={selected && previewMode === "spec"}
+				visible={showGuides && previewMode === "spec"}
+				showExternalDimensions={showDimensions}
 			/>
-			{showDimensions ? (
+			{showDimensions && previewMode === "sewn" ? (
 				<span
 					data-canvas-chrome="dimension"
-					className="pointer-events-none absolute top-0 left-full z-30 ml-1.5 whitespace-nowrap rounded-sm border border-line bg-paper/95 px-1.5 py-0.5 text-[10px] tabular-nums text-brown shadow-sm"
+					className="pointer-events-none absolute top-0 left-full z-30 ml-2 whitespace-nowrap text-[10px] font-medium tabular-nums text-[#b91c1c]"
 					aria-hidden
 				>
 					{dimLabel}
 				</span>
 			) : null}
-			{showGuides ? (
+			{showGuides && previewMode === "spec" ? (
 				<>
 					<div
-						className="pointer-events-none absolute bg-ink/[0.06]"
+						className="pointer-events-none absolute bg-ink/[0.04]"
 						style={{
 							left: 0,
 							top: 0,
@@ -925,7 +926,7 @@ function CanvasLabelItem({
 						aria-hidden
 					/>
 					<div
-						className="pointer-events-none absolute bg-ink/[0.06]"
+						className="pointer-events-none absolute bg-ink/[0.04]"
 						style={{
 							left: 0,
 							top: mmToPx(editableRegion.top + editableRegion.height),
@@ -937,7 +938,7 @@ function CanvasLabelItem({
 						aria-hidden
 					/>
 					<div
-						className="pointer-events-none absolute bg-ink/[0.06]"
+						className="pointer-events-none absolute bg-ink/[0.04]"
 						style={{
 							left: 0,
 							top: mmToPx(editableRegion.top),
@@ -947,7 +948,7 @@ function CanvasLabelItem({
 						aria-hidden
 					/>
 					<div
-						className="pointer-events-none absolute bg-ink/[0.06]"
+						className="pointer-events-none absolute bg-ink/[0.04]"
 						style={{
 							left: mmToPx(editableRegion.left + editableRegion.width),
 							top: mmToPx(editableRegion.top),
@@ -959,7 +960,7 @@ function CanvasLabelItem({
 						aria-hidden
 					/>
 					<div
-						className="pointer-events-none absolute border border-ochre/55 bg-ochre/14"
+						className="pointer-events-none absolute border border-dashed border-line/50"
 						style={{
 							left: mmToPx(editableRegion.left),
 							top: mmToPx(editableRegion.top),
@@ -967,14 +968,23 @@ function CanvasLabelItem({
 							height: mmToPx(editableRegion.height),
 						}}
 						aria-label={`可编辑区 ${editableRegion.width.toFixed(1)}×${editableRegion.height.toFixed(1)} mm`}
-					>
-						<span
-							className={`absolute -top-3 left-0 max-w-[min(140px,90%)] text-[7px] leading-tight tracking-wide ${darkLabel ? "text-paper/75" : "text-ochre"}`}
-						>
-							可编辑区 · 成品内缩避折位/车缝
-						</span>
-					</div>
+					/>
 				</>
+			) : null}
+			{showGuides &&
+			selected &&
+			allowContentEdit &&
+			previewMode === "sewn" ? (
+				<div
+					className="pointer-events-none absolute border border-dashed border-line/40"
+					style={{
+						left: mmToPx(editableRegion.left),
+						top: mmToPx(editableRegion.top),
+						width: mmToPx(editableRegion.width),
+						height: mmToPx(editableRegion.height),
+					}}
+					aria-hidden
+				/>
 			) : null}
 			{showGuides && previewMode === "sewn" ? (
 				<>
@@ -982,14 +992,14 @@ function CanvasLabelItem({
 					(p.foldBackMm ?? 0) > 0 ? (
 						<>
 							<div
-								className="pointer-events-none absolute bottom-0 top-0 border-r-2 border-dashed border-line/90"
+								className="pointer-events-none absolute bottom-0 top-0 border-r border-dashed border-line/45"
 								style={{
 									left: mmToPx(p.foldBackMm ?? 0),
 								}}
 								aria-hidden
 							/>
 							<div
-								className="pointer-events-none absolute bottom-0 top-0 border-l-2 border-dashed border-line/90"
+								className="pointer-events-none absolute bottom-0 top-0 border-l border-dashed border-line/45"
 								style={{
 									right: mmToPx(p.foldBackMm ?? 0),
 								}}
@@ -1004,7 +1014,7 @@ function CanvasLabelItem({
 							aria-label={`折线 ${Math.round(p.foldLineRatio * h * 10) / 10} mm`}
 							title={`折线 ${Math.round(p.foldLineRatio * h * 10) / 10} mm`}
 							onPointerDown={(e) => startGuideDrag(e, "fold")}
-							className={`absolute inset-x-0 -mt-2 h-4 border-t-2 border-dashed border-line ${guidesEditable ? "cursor-row-resize" : "pointer-events-none"}`}
+							className={`absolute inset-x-0 -mt-2 h-4 border-t border-dashed border-line/45 ${guidesEditable ? "cursor-row-resize" : "pointer-events-none"}`}
 							style={{ top: `${p.foldLineRatio * 100}%` }}
 						/>
 					) : null}
@@ -1014,7 +1024,7 @@ function CanvasLabelItem({
 						aria-label={`车缝边 上缘偏移 ${Math.round(p.sewGuideOffsetMm * 10) / 10} mm`}
 						title={`车缝边上缘偏移 ${Math.round(p.sewGuideOffsetMm * 10) / 10} mm`}
 						onPointerDown={(e) => startGuideDrag(e, "sew")}
-						className={`absolute inset-x-1 -mt-2 h-4 border-t-2 border-brick/80 ${guidesEditable ? "cursor-row-resize" : "pointer-events-none"}`}
+						className={`absolute inset-x-1 -mt-2 h-4 border-t border-dashed border-line/50 ${guidesEditable ? "cursor-row-resize" : "pointer-events-none"}`}
 						style={{ top: mmToPx(p.sewGuideOffsetMm) }}
 					/>
 				</>
@@ -1105,6 +1115,7 @@ function CanvasLabelItem({
 					heightMm={editableRegion.height}
 					pxPerMm={pxPerMm}
 					editable={allowContentEdit}
+					showLayoutGuides={previewMode === "spec"}
 					logoImageUrl={previewImages.logoUrl}
 					darkSurface={darkLabel}
 					selectedTextField={selectedTextField}
