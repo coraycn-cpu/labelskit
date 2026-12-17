@@ -26,7 +26,10 @@ import { CANVAS_ELEMENT_KIND_UI } from "../../../shared/canvas-element-kind";
 import { findParamImage, paramImageFileUrl } from "../../../shared/param-images";
 import { canvasContentPolicy } from "../../../shared/customer-canvas-policy";
 import type { ItemContent } from "../../../shared/item-content";
-import { CARE_SYMBOL_LABELS } from "../../../shared/item-content";
+import {
+	CARE_SYMBOL_IDS,
+	CARE_SYMBOL_LABELS,
+} from "../../../shared/care-symbols";
 import {
 	glyphForCareSymbol,
 	presetIconIdForCareSymbol,
@@ -385,7 +388,7 @@ export function EditableRegionContent({
 		);
 	}
 
-	const CARE_OPTIONS = Object.keys(CARE_SYMBOL_LABELS);
+	const CARE_OPTIONS = CARE_SYMBOL_IDS;
 
 	const selectedOutside =
 		selectedElement != null &&

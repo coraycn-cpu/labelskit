@@ -82,20 +82,7 @@ export const DEFAULT_ITEM_CONTENT: ItemContent = {
 	layoutHint: "stacked",
 };
 
-export const CARE_SYMBOL_LABELS: Record<string, string> = {
-	wash_30: "30°",
-	wash_40: "40°",
-	hand_wash: "手洗",
-	no_bleach: "✕漂白",
-	bleach_non_chlorine: "非氯漂",
-	tumble_low: "低温烘干",
-	line_dry: "晾干",
-	lay_flat: "平铺晾干",
-	iron_low: "低温熨烫",
-	iron_medium: "中温熨烫",
-	dry_clean: "干洗",
-	dryclean_P: "干洗 P",
-};
+export { CARE_SYMBOL_LABELS } from "./care-symbols";
 
 export function contentFromProjectBrand(
 	brandName: string,

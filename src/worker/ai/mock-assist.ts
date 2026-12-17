@@ -2,7 +2,7 @@ import type {
 	AiAssistRequest,
 	AiAssistResponse,
 } from "../../shared/ai-assist";
-import { CARE_SYMBOL_LABELS } from "../../shared/item-content";
+import { CARE_SYMBOL_LABELS } from "../../shared/care-symbols";
 
 export function runMockAiAssist(req: AiAssistRequest): AiAssistResponse {
 	switch (req.action) {
