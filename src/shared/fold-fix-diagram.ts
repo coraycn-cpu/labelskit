@@ -3,6 +3,11 @@
  */
 
 import type { FixMethod, WovenFoldMethod } from "./woven-taxonomy";
+import {
+	foldFixPairHint,
+	isRecommendedFix,
+	isWeakRecommendedFix,
+} from "./woven-taxonomy";
 
 export type DiagramLine = {
 	x1: number;
@@ -21,12 +26,17 @@ export type DiagramRect = {
 	dashed?: boolean;
 };
 
+export type FoldFixPairTier = "recommended" | "weak" | "uncommon";
+
 export interface FoldFixDiagramModel {
 	foldLines: DiagramLine[];
 	sewLines: DiagramLine[];
 	pressZones: DiagramRect[];
 	endFoldBands?: { left: boolean; right: boolean };
 	centerFoldY?: number;
+	pairTier: FoldFixPairTier;
+	hint: string | null;
+	emphasizeEndFoldBands: boolean;
 }
 
 export function foldFixDiagram(
@@ -39,6 +49,12 @@ export function foldFixDiagram(
 	let endFoldBands: FoldFixDiagramModel["endFoldBands"];
 	let centerFoldY: number | undefined;
 
+	const showDoubleEndEars =
+		fix === "double_end_sew" &&
+		(fold === "end_fold" || fold === "loop_fold" || fold === "manhattan_fold");
+	const uncommonPair =
+		!isRecommendedFix(fold, fix) && !isWeakRecommendedFix(fold, fix);
+
 	switch (fold) {
 		case "straight_cut":
 			break;
@@ -47,7 +63,9 @@ export function foldFixDiagram(
 				{ x1: 0.18, y1: 0, x2: 0.18, y2: 1, dashed: true },
 				{ x1: 0.82, y1: 0, x2: 0.82, y2: 1, dashed: true },
 			);
-			endFoldBands = { left: true, right: true };
+			if (showDoubleEndEars) {
+				endFoldBands = { left: true, right: true };
+			}
 			break;
 		case "center_fold":
 			centerFoldY = 0.5;
@@ -58,14 +76,18 @@ export function foldFixDiagram(
 				{ x1: 0.15, y1: 0.08, x2: 0.15, y2: 0.92, dashed: true },
 				{ x1: 0.85, y1: 0.08, x2: 0.85, y2: 0.92, dashed: true },
 			);
-			endFoldBands = { left: true, right: true };
+			if (showDoubleEndEars) {
+				endFoldBands = { left: true, right: true };
+			}
 			break;
 		case "manhattan_fold":
 			foldLines.push(
 				{ x1: 0.25, y1: 0, x2: 0.25, y2: 1, dashed: true },
 				{ x1: 0.75, y1: 0, x2: 0.75, y2: 1, dashed: true },
 			);
-			endFoldBands = { left: true, right: true };
+			if (showDoubleEndEars) {
+				endFoldBands = { left: true, right: true };
+			}
 			break;
 		case "m_fold":
 			foldLines.push(
@@ -78,23 +100,46 @@ export function foldFixDiagram(
 
 	if (fix === "heat_press") {
 		pressZones.push({
-			x: 0.08,
-			y: 0.12,
-			w: 0.84,
-			h: 0.76,
+			x: 0.1,
+			y: 0.14,
+			w: 0.8,
+			h: 0.72,
 			filled: true,
 			dashed: true,
 		});
 	} else {
 		switch (fix) {
 			case "double_end_sew":
-				sewLines.push(
-					{ x1: 0.05, y1: 0.35, x2: 0.05, y2: 0.65 },
-					{ x1: 0.95, y1: 0.35, x2: 0.95, y2: 0.65 },
-				);
+				if (showDoubleEndEars) {
+					sewLines.push(
+						{ x1: 0.05, y1: 0.28, x2: 0.05, y2: 0.72 },
+						{ x1: 0.95, y1: 0.28, x2: 0.95, y2: 0.72 },
+					);
+				} else {
+					sewLines.push(
+						{
+							x1: 0.05,
+							y1: 0.35,
+							x2: 0.05,
+							y2: 0.65,
+							dashed: uncommonPair,
+						},
+						{
+							x1: 0.95,
+							y1: 0.35,
+							x2: 0.95,
+							y2: 0.65,
+							dashed: uncommonPair,
+						},
+					);
+				}
 				break;
 			case "top_sew":
-				sewLines.push({ x1: 0.12, y1: 0.08, x2: 0.88, y2: 0.08 });
+				if (fold === "center_fold" || fold === "m_fold") {
+					sewLines.push({ x1: 0.12, y1: 0.52, x2: 0.88, y2: 0.52 });
+				} else {
+					sewLines.push({ x1: 0.12, y1: 0.08, x2: 0.88, y2: 0.08 });
+				}
 				break;
 			case "four_side_sew":
 				sewLines.push(
@@ -107,7 +152,22 @@ export function foldFixDiagram(
 		}
 	}
 
-	return { foldLines, sewLines, pressZones, endFoldBands, centerFoldY };
+	const pairTier: FoldFixPairTier = isRecommendedFix(fold, fix)
+		? "recommended"
+		: isWeakRecommendedFix(fold, fix)
+			? "weak"
+			: "uncommon";
+
+	return {
+		foldLines,
+		sewLines,
+		pressZones,
+		endFoldBands,
+		centerFoldY,
+		pairTier,
+		hint: foldFixPairHint(fold, fix),
+		emphasizeEndFoldBands: isDoubleEndFoldVisual(fold, fix),
+	};
 }
 
 export function isDoubleEndFoldVisual(

@@ -20,6 +20,7 @@ export function WovenFoldFixDiagram({
 	const model = foldFixDiagram(fold, fix);
 	const w = 160;
 	const h = 96;
+	const diagramMuted = model.pairTier === "uncommon";
 
 	return (
 		<div
@@ -27,13 +28,27 @@ export function WovenFoldFixDiagram({
 		>
 			<p className="mb-1 text-[length:var(--text-mark)] text-brown">
 				{WOVEN_FOLD_LABELS[fold]} · {FIX_METHOD_LABELS[fix]}
+				{model.pairTier === "recommended" ? (
+					<span className="ml-1 text-moss">· 常见搭配</span>
+				) : null}
+				{model.pairTier === "weak" ? (
+					<span className="ml-1 text-ochre">· 较少见</span>
+				) : null}
+				{model.pairTier === "uncommon" ? (
+					<span className="ml-1 text-brick">· 不常见组合</span>
+				) : null}
 			</p>
+			{model.hint ? (
+				<p className="mb-1 text-[length:var(--text-meta)] text-brown">
+					{model.hint}
+				</p>
+			) : null}
 			<svg
 				viewBox={`0 0 ${w} ${h}`}
 				width={w}
 				height={h}
 				aria-hidden
-				className="text-brick"
+				className={`text-brick ${diagramMuted ? "opacity-60" : ""}`}
 			>
 				<rect
 					x={8}
@@ -52,20 +67,28 @@ export function WovenFoldFixDiagram({
 							y={12}
 							width={(w - 16) * 0.18}
 							height={h - 24}
-							fill="color-mix(in srgb, currentColor 12%, transparent)"
+							fill={
+								model.emphasizeEndFoldBands
+									? "color-mix(in srgb, currentColor 18%, transparent)"
+									: "color-mix(in srgb, currentColor 12%, transparent)"
+							}
 							stroke="currentColor"
 							strokeDasharray="3 2"
-							strokeWidth={0.8}
+							strokeWidth={model.emphasizeEndFoldBands ? 1 : 0.8}
 						/>
 						<rect
 							x={8 + (w - 16) * 0.82}
 							y={12}
 							width={(w - 16) * 0.18}
 							height={h - 24}
-							fill="color-mix(in srgb, currentColor 12%, transparent)"
+							fill={
+								model.emphasizeEndFoldBands
+									? "color-mix(in srgb, currentColor 18%, transparent)"
+									: "color-mix(in srgb, currentColor 12%, transparent)"
+							}
 							stroke="currentColor"
 							strokeDasharray="3 2"
-							strokeWidth={0.8}
+							strokeWidth={model.emphasizeEndFoldBands ? 1 : 0.8}
 						/>
 					</>
 				) : null}
@@ -113,7 +136,8 @@ export function WovenFoldFixDiagram({
 						x2={8 + (w - 16) * line.x2}
 						y2={12 + (h - 24) * line.y2}
 						stroke="#2f5d50"
-						strokeWidth={1.4}
+						strokeDasharray={line.dashed ? "4 2" : undefined}
+						strokeWidth={line.dashed ? 1 : 1.4}
 					/>
 				))}
 			</svg>
