@@ -36,6 +36,10 @@ import { canvasContentPolicy } from "../../../shared/customer-canvas-policy";
 import { deriveEditableRegionMm } from "../../../shared/canvas-editable-region";
 import type { ItemContent } from "../../../shared/item-content";
 import { CARE_SYMBOL_LABELS } from "../../../shared/care-symbols";
+import {
+	effectiveCareSymbols,
+	effectiveContentText,
+} from "../../../shared/item-definition";
 import { missingCustomerFieldCodes, primaryLogoImageParamKey } from "../../../shared/item-definition";
 import { resolveCanvasPreviewImages } from "../../../shared/param-images";
 import type { ProductTypeSpec } from "../../../shared/product-types";
@@ -311,7 +315,7 @@ export function CanvasElementLayersPanel({
 		}
 		const textField = TEXT_FIELDS[key as CoreCanvasElementKey];
 		if (textField) {
-			const value = c[textField] as string;
+			const value = effectiveContentText(c, textField);
 			const placeholder =
 				textField === "logoText"
 					? "文字（画布双击编辑）"
@@ -322,12 +326,12 @@ export function CanvasElementLayersPanel({
 							: "画布双击编辑";
 			return (
 				<span className="line-clamp-2 block min-w-0 text-[8px] leading-snug text-ink">
-					{value.trim() ? value : placeholder}
+					{value ? value : placeholder}
 				</span>
 			);
 		}
 		if (key === "careSymbols") {
-			const care = c.careSymbols
+			const care = effectiveCareSymbols(c)
 				.map((s) => CARE_SYMBOL_LABELS[s] ?? s)
 				.join(" ");
 			return (

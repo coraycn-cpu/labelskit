@@ -4,8 +4,8 @@ import {
 } from "./garment-fabric-presets";
 import type { ItemContent } from "./item-content";
 
-function normalizeCareSymbols(symbols: string[]): string[] {
-	return [...symbols];
+function normalizeCareSymbols(symbols: string[] | undefined): string[] {
+	return Array.isArray(symbols) ? [...symbols] : [];
 }
 
 function careSymbolsEqual(a: string[], b: string[]): boolean {
