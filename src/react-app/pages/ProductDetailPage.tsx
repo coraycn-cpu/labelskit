@@ -401,7 +401,7 @@ export function ProductDetailPage() {
 								</p>
 							) : null}
 							<p className="text-[length:var(--text-meta)] text-brown">
-								空白标已带好材料、尺寸档与折位/车缝示意；进画板后仅改允许的内容与尺寸档，数量等在画板侧确认。
+								空白标已带好材料、成品尺寸与折位/车缝示意；进画板后仅改可编辑区内容与数量等，换尺寸请回样式库另选空白标。
 							</p>
 						</div>
 					</div>

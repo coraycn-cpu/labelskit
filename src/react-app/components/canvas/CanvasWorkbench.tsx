@@ -766,9 +766,6 @@ export function CanvasWorkbench({
 							onPreviewModeChange={(mode) =>
 								patchUi({ previewMode: mode })
 							}
-							onParamsChange={(patch) =>
-								updateItemParams(selectedItem.id, patch)
-							}
 						/>
 					) : null}
 					{selectedItem?.params.wovenSpecSummary ? (
