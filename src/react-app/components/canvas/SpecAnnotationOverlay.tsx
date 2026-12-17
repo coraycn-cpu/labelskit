@@ -25,8 +25,7 @@ const GUIDE_FILL = "color-mix(in srgb, #9ca3af 12%, transparent)";
 export const SPEC_DIM_FONT_STACK =
 	'"Inter", "Helvetica Neue", "Noto Sans SC", system-ui, sans-serif';
 export const SPEC_DIM_FONT_WEIGHT = 200;
-const SPEC_DIM_ARROW_FONT_SIZE = 7;
-const SPEC_DIM_CAPTION_FONT_SIZE = 6.5;
+const SPEC_DIM_LABEL_FONT_SIZE = 7;
 
 function SpecDimText({
 	x,
@@ -83,7 +82,7 @@ function dimArrowH(
 				x={mid}
 				y={y - 4}
 				textAnchor="middle"
-				fontSize={SPEC_DIM_ARROW_FONT_SIZE}
+				fontSize={SPEC_DIM_LABEL_FONT_SIZE}
 			>
 				{label}
 			</SpecDimText>
@@ -108,7 +107,7 @@ function dimArrowV(
 				x={x + 5}
 				y={mid + 3}
 				textAnchor="start"
-				fontSize={SPEC_DIM_ARROW_FONT_SIZE}
+				fontSize={SPEC_DIM_LABEL_FONT_SIZE}
 			>
 				{label}
 			</SpecDimText>
@@ -139,64 +138,10 @@ export function SpecAnnotationOverlay({
 	const seamLabel = seam > 0 ? `缝份 ${seam}mm` : "";
 	const pipLabel = sizePip > 0 ? `可见高 ${sizePip}mm` : "";
 
-	/** 无标外箭头时，用短文标注在引导线旁 */
-	const captions: {
-		key: string;
-		text: string;
-		x: number;
-		y: number;
-		anchor: "start" | "middle" | "end";
-	}[] = [];
+	/** 红色 mm 标注仅一条路径：标外箭头 + SpecDimText；关「尺寸」时全部隐藏，保留灰色引导线。 */
+	const showDimLabels = showExternalDimensions;
 
-	const useDimArrows = showExternalDimensions;
-
-	if (foldBack > 0 && isDoubleEnd && !useDimArrows) {
-		const narrow = w < foldBack * 2 + 10;
-		captions.push(
-			{
-				key: "fb-l",
-				text: foldLabel,
-				x: narrow ? 3 : mm(foldBack / 2),
-				y: pxH + 18,
-				anchor: narrow ? "start" : "middle",
-			},
-			{
-				key: "fb-r",
-				text: foldLabel,
-				x: narrow ? pxW - 3 : mm(w - foldBack / 2),
-				y: pxH + 18,
-				anchor: narrow ? "end" : "middle",
-			},
-		);
-	} else if (foldBack > 0 && !isDoubleEnd && !useDimArrows) {
-		captions.push({
-			key: "fb-t",
-			text: foldLabel,
-			x: mm(w / 2),
-			y: -6,
-			anchor: "middle",
-		});
-	}
-	if (sizePip > 0 && isSize && !useDimArrows) {
-		captions.push({
-			key: "pip",
-			text: pipLabel,
-			x: mm(w / 2),
-			y: mm(Math.min(sizePip, h)) + 14,
-			anchor: "middle",
-		});
-	}
-	if (seam > 0 && !useDimArrows) {
-		captions.push({
-			key: "sa",
-			text: seamLabel,
-			x: pxW + 8,
-			y: mm(seamDrawMm) + 3,
-			anchor: "start",
-		});
-	}
-
-	const extPad = showExternalDimensions ? 36 : 0;
+	const extPad = showDimLabels ? 36 : 0;
 	const foldArrowY = pxH + 26;
 
 	return (
@@ -218,7 +163,7 @@ export function SpecAnnotationOverlay({
 					strokeWidth={0.75}
 				/>
 
-				{showExternalDimensions
+				{showDimLabels
 					? dimArrowH(
 							pxH + 14,
 							2,
@@ -227,7 +172,7 @@ export function SpecAnnotationOverlay({
 							"dim-w",
 						)
 					: null}
-				{showExternalDimensions
+				{showDimLabels
 					? dimArrowV(
 							-12,
 							2,
@@ -237,10 +182,10 @@ export function SpecAnnotationOverlay({
 						)
 					: null}
 
-				{useDimArrows && foldBack > 0 && isDoubleEnd
+				{showDimLabels && foldBack > 0 && isDoubleEnd
 					? dimArrowH(foldArrowY, 0, mm(foldBack), foldLabel, "dim-fb-l")
 					: null}
-				{useDimArrows && foldBack > 0 && isDoubleEnd
+				{showDimLabels && foldBack > 0 && isDoubleEnd
 					? dimArrowH(
 							foldArrowY,
 							mm(w - foldBack),
@@ -250,7 +195,7 @@ export function SpecAnnotationOverlay({
 						)
 					: null}
 
-				{useDimArrows && foldBack > 0 && !isDoubleEnd
+				{showDimLabels && foldBack > 0 && !isDoubleEnd
 					? dimArrowV(
 							pxW + 14,
 							0,
@@ -260,11 +205,11 @@ export function SpecAnnotationOverlay({
 						)
 					: null}
 
-				{useDimArrows && seam > 0
+				{showDimLabels && seam > 0
 					? dimArrowV(pxW + 14, 0, mm(seamDrawMm), seamLabel, "dim-sa")
 					: null}
 
-				{useDimArrows && sizePip > 0 && isSize
+				{showDimLabels && sizePip > 0 && isSize
 					? dimArrowV(
 							-12,
 							0,
@@ -339,7 +284,7 @@ export function SpecAnnotationOverlay({
 				{p.sewPlacement ? (
 					<text
 						x={pxW / 2}
-						y={pxH + (showExternalDimensions ? 40 : 22)}
+						y={pxH + (showDimLabels ? 40 : 22)}
 						textAnchor="middle"
 						fill="#6b7280"
 						style={{ fontSize: 8 }}
@@ -348,17 +293,6 @@ export function SpecAnnotationOverlay({
 					</text>
 				) : null}
 
-				{captions.map((l) => (
-					<SpecDimText
-						key={l.key}
-						x={l.x}
-						y={l.y}
-						textAnchor={l.anchor}
-						fontSize={SPEC_DIM_CAPTION_FONT_SIZE}
-					>
-						{l.text}
-					</SpecDimText>
-				))}
 			</g>
 		</svg>
 	);
