@@ -3,6 +3,7 @@
  */
 
 import type { MaterialType } from "./catalog";
+import { findPresetIconDefinition } from "./canvas-preset-icons";
 import type { CanvasContentPolicy } from "./customer-canvas-policy";
 import type { ItemContent } from "./item-content";
 import { removeParamImage } from "./param-images";
@@ -183,32 +184,48 @@ export type CanvasElementsMap = Partial<
 
 const MIN_W = 2;
 const MIN_H = 1.5;
+const PRESET_MIN_W = 1.4;
+const PRESET_MIN_H = 1.4;
 
+/** 仅规范尺寸与取整；不强制压在可编辑区内，便于小图标贴边与部分出界排版。 */
 export function clampElementRect(
 	rect: CanvasElementRect,
 	regionW: number,
 	regionH: number,
+	opts?: { presetGlyph?: boolean },
 ): CanvasElementRect {
+	const minW = opts?.presetGlyph ? PRESET_MIN_W : MIN_W;
+	const minH = opts?.presetGlyph ? PRESET_MIN_H : MIN_H;
 	const widthMm = Math.max(
-		MIN_W,
-		Math.min(rect.widthMm, regionW),
+		minW,
+		Math.min(rect.widthMm, regionW * 2),
 	);
 	const heightMm = Math.max(
-		MIN_H,
-		Math.min(rect.heightMm, regionH),
+		minH,
+		Math.min(rect.heightMm, regionH * 2),
 	);
-	let xMm = rect.xMm;
-	let yMm = rect.yMm;
-	xMm = Math.max(0, Math.min(xMm, regionW - widthMm));
-	yMm = Math.max(0, Math.min(yMm, regionH - heightMm));
 	return {
 		...rect,
-		xMm: Math.round(xMm * 10) / 10,
-		yMm: Math.round(yMm * 10) / 10,
+		xMm: Math.round(rect.xMm * 10) / 10,
+		yMm: Math.round(rect.yMm * 10) / 10,
 		widthMm: Math.round(widthMm * 10) / 10,
 		heightMm: Math.round(heightMm * 10) / 10,
 		zIndex: rect.zIndex,
 	};
+}
+
+export function elementRectOutsideEditableRegion(
+	rect: CanvasElementRect,
+	regionW: number,
+	regionH: number,
+	epsilonMm = 0.05,
+): boolean {
+	return (
+		rect.xMm < -epsilonMm ||
+		rect.yMm < -epsilonMm ||
+		rect.xMm + rect.widthMm > regionW + epsilonMm ||
+		rect.yMm + rect.heightMm > regionH + epsilonMm
+	);
 }
 
 function centerX(regionW: number, widthMm: number): number {
@@ -316,6 +333,42 @@ function defaultExtraIconRect(
 	};
 }
 
+export function defaultPresetIconRect(
+	regionW: number,
+	_regionH: number,
+	index: number,
+	zIndex: number,
+	presetIconId?: string,
+): CanvasElementRect {
+	const def = presetIconId
+		? findPresetIconDefinition(presetIconId)
+		: undefined;
+	let widthMm = 3.2;
+	let heightMm = 3.2;
+	if (def?.category === "line") {
+		if (def.id === "line_vertical") {
+			widthMm = 1.2;
+			heightMm = Math.min(12, Math.max(4, _regionH * 0.25));
+		} else {
+			widthMm = Math.min(14, Math.max(6, regionW * 0.35));
+			heightMm = 1.4;
+		}
+	} else if (def?.category === "care") {
+		widthMm = 5;
+		heightMm = 5;
+	}
+	const pad = 0.3;
+	const col = index % 4;
+	const row = Math.floor(index / 4);
+	return {
+		xMm: pad + col * (widthMm + pad),
+		yMm: pad + row * (heightMm + pad),
+		widthMm,
+		heightMm,
+		zIndex,
+	};
+}
+
 function collectExtraIconSlotIds(content: ItemContent): string[] {
 	const stored = content.canvasElements ?? {};
 	const fromSlots = content.extraIconSlotIds ?? [];
@@ -335,11 +388,15 @@ function collectTextSlotIds(content: ItemContent): string[] {
 }
 
 function collectPresetIconSlotIds(content: ItemContent): string[] {
+	const bySlot = content.presetIconBySlot ?? {};
+	const fromSlots = (content.presetIconSlotIds ?? []).filter(
+		(id) => bySlot[id] != null,
+	);
 	const stored = content.canvasElements ?? {};
-	const fromSlots = content.presetIconSlotIds ?? [];
 	const fromKeys = Object.keys(stored)
 		.filter(isPresetIconElementKey)
-		.map((k) => presetIconSlotIdFromElementKey(k));
+		.map((k) => presetIconSlotIdFromElementKey(k))
+		.filter((id) => bySlot[id] != null);
 	return [...new Set([...fromSlots, ...fromKeys])];
 }
 
@@ -410,10 +467,19 @@ export function resolveCanvasElements(
 	for (let i = 0; i < presetIds.length; i++) {
 		const id = presetIds[i];
 		const elKey = presetIconElementKey(id);
+		const presetId = content.presetIconBySlot?.[id];
 		const base =
 			stored[elKey] ??
-			defaultExtraIconRect(regionW, regionH, i, maxZ + 1 + i);
-		out[elKey] = clampElementRect(base, regionW, regionH);
+			defaultPresetIconRect(
+				regionW,
+				regionH,
+				i,
+				maxZ + 1 + i,
+				presetId,
+			);
+		out[elKey] = clampElementRect(base, regionW, regionH, {
+			presetGlyph: true,
+		});
 	}
 
 	return out;
@@ -558,8 +624,8 @@ export function buildRemoveCanvasElementPatch(
 		const slotId = textSlotIdFromElementKey(key);
 		const ids = collectTextSlotIds(content).filter((id) => id !== slotId);
 		const { [slotId]: _drop, ...restText } = content.textSlotText ?? {};
-		patch.textSlotIds = ids.length ? ids : undefined;
-		patch.textSlotText = Object.keys(restText).length ? restText : undefined;
+		patch.textSlotIds = ids;
+		patch.textSlotText = Object.keys(restText).length ? restText : {};
 		return patch;
 	}
 
@@ -568,7 +634,7 @@ export function buildRemoveCanvasElementPatch(
 		const ids = collectExtraIconSlotIds(content).filter(
 			(id) => id !== slotId,
 		);
-		patch.extraIconSlotIds = ids.length ? ids : undefined;
+		patch.extraIconSlotIds = ids;
 		const stripped = removeParamImage(
 			content,
 			extraIconParamKey(slotId),
@@ -584,9 +650,8 @@ export function buildRemoveCanvasElementPatch(
 		);
 		const { [slotId]: _drop, ...restPreset } =
 			content.presetIconBySlot ?? {};
-		patch.presetIconSlotIds = ids.length ? ids : undefined;
-		patch.presetIconBySlot =
-			Object.keys(restPreset).length > 0 ? restPreset : undefined;
+		patch.presetIconSlotIds = ids;
+		patch.presetIconBySlot = restPreset;
 		return patch;
 	}
 
@@ -632,11 +697,12 @@ export function buildAddPresetIconPatch(
 		logoRequired,
 	);
 	const maxZ = Math.max(0, ...Object.values(elements).map((r) => r.zIndex));
-	const rect = defaultExtraIconRect(
+	const rect = defaultPresetIconRect(
 		regionW,
 		regionH,
 		slots.length,
 		maxZ + 1,
+		presetIconId,
 	);
 
 	return {
@@ -670,7 +736,10 @@ export function canvasElementIsVisible(
 	}
 	if (isExtraIconElementKey(key)) return true;
 	if (isTextSlotElementKey(key)) return true;
-	if (isPresetIconElementKey(key)) return true;
+	if (isPresetIconElementKey(key)) {
+		const slotId = presetIconSlotIdFromElementKey(key);
+		return Boolean(content?.presetIconBySlot?.[slotId]);
+	}
 	switch (key) {
 		case "logoImage":
 			if (!ctx.policy.logoImage) return false;

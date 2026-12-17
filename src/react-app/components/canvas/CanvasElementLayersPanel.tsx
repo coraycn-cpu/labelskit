@@ -27,6 +27,7 @@ import {
 	type CanvasElementPanelKind,
 	type CoreCanvasElementKey,
 } from "../../../shared/canvas-element-layout";
+import { CANVAS_ELEMENT_KIND_UI } from "../../../shared/canvas-element-kind";
 import {
 	findPresetIconDefinition,
 	presetIconsForLabelKind,
@@ -280,7 +281,7 @@ export function CanvasElementLayersPanel({
 			const value = c.textSlotText?.[slotId] ?? "";
 			return (
 				<input
-					className="min-w-0 flex-1 border border-line/60 bg-paper px-1 py-0.5 text-[length:var(--text-mark)] text-ink"
+					className="min-w-0 w-full border border-line/60 bg-paper px-1 py-px text-[8px] text-ink"
 					value={value}
 					onPointerDown={(e) => e.stopPropagation()}
 					onFocus={() => onSelectKey(key)}
@@ -317,10 +318,10 @@ export function CanvasElementLayersPanel({
 			const value = c[textField] as string;
 			const isLong = textField === "composition";
 			const sharedClass =
-				"min-w-0 flex-1 border border-line/60 bg-paper px-1 py-0.5 text-[length:var(--text-mark)] text-ink";
+				"min-w-0 w-full border border-line/60 bg-paper px-1 py-px text-[8px] leading-snug text-ink";
 			return isLong ? (
 				<textarea
-					rows={2}
+					rows={1}
 					className={`${sharedClass} resize-none`}
 					value={value}
 					onPointerDown={(e) => e.stopPropagation()}
@@ -394,19 +395,21 @@ export function CanvasElementLayersPanel({
 		const atFront = idx === frontIndex;
 		const atBack = idx === backIndex;
 		const deletable = canvasElementIsDeletable(key, ctx);
+		const kind = canvasElementPanelKind(key);
+		const kindUi = CANVAS_ELEMENT_KIND_UI[kind];
 		const typeLabel = labelForCanvasElementKey(
 			key,
 			ordinalWithinPanelKind(layerKeys, key),
 		);
+		const layerBtn =
+			"rounded border border-line/70 px-1 py-px text-[8px] leading-tight text-brown hover:border-brick disabled:opacity-35";
 		return (
 			<li
 				key={key}
 				role="button"
 				tabIndex={0}
-				className={`cursor-pointer rounded-[var(--radius-sm)] border px-1.5 py-1 outline-none focus-visible:ring-1 focus-visible:ring-brick/40 ${
-					selected
-						? "border-brick/50 bg-linen"
-						: "border-line/80 bg-paper"
+				className={`cursor-pointer rounded-[var(--radius-sm)] border px-1 py-0.5 outline-none focus-visible:ring-1 focus-visible:ring-brick/35 ${
+					selected ? kindUi.rowSelected : kindUi.rowIdle
 				}`}
 				onPointerDown={(e) => selectRowFromBackground(e, key)}
 				onKeyDown={(e) => {
@@ -416,27 +419,31 @@ export function CanvasElementLayersPanel({
 					}
 				}}
 			>
-				<div className="mb-0.5 flex w-full items-center gap-1 text-left">
-					<span className="shrink-0 text-[9px] text-brown">
-						{typeLabel}
-					</span>
-					{rect ? (
-						<span className="ml-auto shrink-0 text-[9px] text-brown/75">
-							{formatCanvasElementPosition(rect)}
-						</span>
-					) : null}
-				</div>
 				<div className="flex items-center gap-1">
-					{rowMainContent(key)}
+					<div className="flex min-w-0 flex-1 flex-col gap-px">
+						<div className="flex items-center gap-1 text-left">
+							<span
+								className={`shrink-0 text-[8px] font-medium ${kindUi.kindBadge}`}
+							>
+								{typeLabel}
+							</span>
+							{rect ? (
+								<span className="min-w-0 truncate text-[8px] text-brown/70">
+									{formatCanvasElementPosition(rect)}
+								</span>
+							) : null}
+						</div>
+						<div className="min-w-0">{rowMainContent(key)}</div>
+					</div>
 					<div
-						className="flex shrink-0 flex-col gap-0.5"
+						className="flex shrink-0 flex-row flex-wrap justify-end gap-px"
 						data-layer-control=""
 					>
 						{deletable ? (
 							<button
 								type="button"
 								title="删除图层"
-								className="rounded border border-line px-1 py-0.5 text-[9px] text-brown hover:border-brick hover:text-brick"
+								className={layerBtn}
 								onClick={(e) => {
 									e.stopPropagation();
 									removeLayer(key);
@@ -449,7 +456,7 @@ export function CanvasElementLayersPanel({
 							type="button"
 							title="前移（更靠前）"
 							disabled={atFront}
-							className="rounded border border-line px-1 py-0.5 text-[9px] text-brown hover:border-brick disabled:opacity-35"
+							className={layerBtn}
 							onClick={(e) => {
 								e.stopPropagation();
 								bump(key, "forward");
@@ -461,7 +468,7 @@ export function CanvasElementLayersPanel({
 							type="button"
 							title="后移（更靠后）"
 							disabled={atBack}
-							className="rounded border border-line px-1 py-0.5 text-[9px] text-brown hover:border-brick disabled:opacity-35"
+							className={layerBtn}
 							onClick={(e) => {
 								e.stopPropagation();
 								bump(key, "back");
