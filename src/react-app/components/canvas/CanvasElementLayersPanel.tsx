@@ -35,7 +35,7 @@ import {
 import { canvasContentPolicy } from "../../../shared/customer-canvas-policy";
 import { deriveEditableRegionMm } from "../../../shared/canvas-editable-region";
 import type { ItemContent } from "../../../shared/item-content";
-import { CARE_SYMBOL_LABELS } from "../../../shared/item-content";
+import { CARE_SYMBOL_LABELS } from "../../../shared/care-symbols";
 import { missingCustomerFieldCodes, primaryLogoImageParamKey } from "../../../shared/item-definition";
 import { resolveCanvasPreviewImages } from "../../../shared/param-images";
 import type { ProductTypeSpec } from "../../../shared/product-types";
