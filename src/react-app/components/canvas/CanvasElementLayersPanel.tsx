@@ -484,97 +484,97 @@ export function CanvasElementLayersPanel({
 				</ul>
 			)}
 
-			{PANEL_KIND_ORDER.map((kind) => {
-				const keys = keysByKind[kind];
-				return (
-					<div
-						key={kind}
-						className="space-y-1 border-t border-line/50 pt-2"
+			<div className="space-y-1 border-t border-line/50 pt-2">
+				<div className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5 text-[10px] font-medium text-brown">
+					<span>
+						{PANEL_KIND_LABELS.text}
+						{keysByKind.text.length > 0 ? (
+							<span className="font-normal text-brown/70">
+								{" "}
+								· {keysByKind.text.length} 项
+							</span>
+						) : null}
+					</span>
+					<span>
+						{PANEL_KIND_LABELS.image}
+						{keysByKind.image.length > 0 ? (
+							<span className="font-normal text-brown/70">
+								{" "}
+								· {keysByKind.image.length} 项
+							</span>
+						) : null}
+					</span>
+				</div>
+				<div className="flex gap-1.5">
+					<button
+						type="button"
+						className="min-w-0 flex-1 rounded-[var(--radius-sm)] border border-dashed border-line px-2 py-1 text-[length:var(--text-mark)] text-brown hover:border-brick hover:text-ink"
+						disabled={textSlotCount >= MAX_TEXT_SLOTS}
+						onClick={() => addText()}
 					>
-						<p className="text-[10px] font-medium text-brown">
-							{PANEL_KIND_LABELS[kind]}
-							{keys.length > 0 ? (
-								<span className="font-normal text-brown/70">
-									{" "}
-									· {keys.length} 项
-								</span>
-							) : null}
-						</p>
+						添加文字
+					</button>
+					<button
+						type="button"
+						className="min-w-0 flex-1 rounded-[var(--radius-sm)] border border-dashed border-line px-2 py-1 text-[length:var(--text-mark)] text-brown hover:border-brick hover:text-ink"
+						disabled={
+							policy.logoImage
+								? layerKeys.includes("logoImage") &&
+									extraImageSlots >= MAX_EXTRA_ICON_SLOTS
+								: extraImageSlots >= MAX_EXTRA_ICON_SLOTS
+						}
+						onClick={() => addImage()}
+					>
+						添加图片
+					</button>
+				</div>
+				<p className="text-[9px] text-brown/75">
+					客户图各独立图层，最多{" "}
+					{MAX_EXTRA_ICON_SLOTS + (policy.logoImage ? 1 : 0)} 张。
+				</p>
+			</div>
 
-						{kind === "text" ? (
+			<div className="space-y-1 border-t border-line/50 pt-2">
+				<p className="text-[10px] font-medium text-brown">
+					{PANEL_KIND_LABELS.presetIcon}
+					{keysByKind.presetIcon.length > 0 ? (
+						<span className="font-normal text-brown/70">
+							{" "}
+							· {keysByKind.presetIcon.length} 项
+						</span>
+					) : null}
+				</p>
+				<div className="space-y-1">
+					<p className="text-[9px] text-brown/75">
+						{labelKind === "main"
+							? "主唛可插入 ® 与线条；不展示洗水符号。"
+							: "点选插入图标，每项单独图层。"}
+					</p>
+					<div className="flex flex-wrap gap-1">
+						{presetCatalog.map((preset) => (
 							<button
+								key={preset.id}
 								type="button"
-								className="w-full rounded-[var(--radius-sm)] border border-dashed border-line px-2 py-1 text-[length:var(--text-mark)] text-brown hover:border-brick hover:text-ink"
-								disabled={textSlotCount >= MAX_TEXT_SLOTS}
-								onClick={() => addText()}
+								title={preset.label}
+								className="flex h-8 min-w-[2.25rem] items-center justify-center rounded border border-line/80 bg-paper px-1 text-[length:var(--text-mark)] text-ink hover:border-brick"
+								onClick={() => insertPreset(preset.id)}
 							>
-								添加文字
+								<span className="inline-flex h-6 w-6 items-center justify-center">
+									<PresetIconGlyph presetIconId={preset.id} />
+								</span>
 							</button>
-						) : null}
-
-						{kind === "image" ? (
-							<div className="space-y-0.5">
-								<button
-									type="button"
-									className="w-full rounded-[var(--radius-sm)] border border-dashed border-line px-2 py-1 text-[length:var(--text-mark)] text-brown hover:border-brick hover:text-ink"
-									disabled={
-										policy.logoImage
-											? layerKeys.includes("logoImage") &&
-												extraImageSlots >=
-													MAX_EXTRA_ICON_SLOTS
-											: extraImageSlots >=
-													MAX_EXTRA_ICON_SLOTS
-									}
-									onClick={() => addImage()}
-								>
-									添加图片
-								</button>
-								<p className="text-[9px] text-brown/75">
-									客户图片（非 Logo 文案）；必传位与附加图各独立图层，最多{" "}
-									{MAX_EXTRA_ICON_SLOTS + (policy.logoImage ? 1 : 0)}{" "}
-									张。
-								</p>
-							</div>
-						) : null}
-
-						{kind === "presetIcon" ? (
-							<div className="space-y-1">
-								<p className="text-[9px] text-brown/75">
-									{labelKind === "main"
-										? "主唛可插入 ® 与线条；不展示洗水符号。"
-										: "点选插入图标，每项单独图层。"}
-								</p>
-								<div className="flex flex-wrap gap-1">
-									{presetCatalog.map((preset) => (
-										<button
-											key={preset.id}
-											type="button"
-											title={preset.label}
-											className="flex h-8 min-w-[2.25rem] items-center justify-center rounded border border-line/80 bg-paper px-1 text-[length:var(--text-mark)] text-ink hover:border-brick"
-											onClick={() =>
-												insertPreset(preset.id)
-											}
-										>
-											<span className="inline-flex h-6 w-6 items-center justify-center">
-												<PresetIconGlyph
-													presetIconId={preset.id}
-												/>
-											</span>
-										</button>
-									))}
-								</div>
-								<p className="text-[9px] text-brown/65">
-									已插入 {keys.filter(isPresetIconElementKey).length} /{" "}
-									{MAX_PRESET_ICON_SLOTS}
-									{keys.includes("careSymbols")
-										? "（含洗标默认洗涤符号组）"
-										: ""}
-								</p>
-							</div>
-						) : null}
+						))}
 					</div>
-				);
-			})}
+					<p className="text-[9px] text-brown/65">
+						已插入{" "}
+						{keysByKind.presetIcon.filter(isPresetIconElementKey).length}{" "}
+						/ {MAX_PRESET_ICON_SLOTS}
+						{keysByKind.presetIcon.includes("careSymbols")
+							? "（含洗标默认洗涤符号组）"
+							: ""}
+					</p>
+				</div>
+			</div>
 
 			{layerKeys.includes("logoImage") &&
 			!logoParamKey &&
