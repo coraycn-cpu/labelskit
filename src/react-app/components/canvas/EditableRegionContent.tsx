@@ -37,8 +37,8 @@ function mmToPx(mm: number): number {
 }
 
 function missingRing(missing: boolean, selected: boolean): string {
-	if (selected) return "ring-1 ring-brick/80 bg-brick/5";
-	if (missing) return "bg-brick/8 outline outline-1 outline-brick/50";
+	if (selected) return "ring-1 ring-brick/35";
+	if (missing) return "outline outline-1 outline-dashed outline-brick/40";
 	return "";
 }
 
@@ -49,6 +49,8 @@ interface Props {
 	heightMm: number;
 	pxPerMm: number;
 	editable: boolean;
+	/** 洗标分区虚线等版式引导（规格线稿）；实缝效果下隐藏 */
+	showLayoutGuides?: boolean;
 	logoImageUrl?: string;
 	darkSurface?: boolean;
 	selectedTextField: TextStyleField | null;
@@ -63,6 +65,7 @@ export function EditableRegionContent({
 	heightMm,
 	pxPerMm,
 	editable,
+	showLayoutGuides = false,
 	logoImageUrl,
 	darkSurface = false,
 	selectedTextField,
@@ -220,7 +223,7 @@ export function EditableRegionContent({
 	).sort((a, b) => (elements[a]?.zIndex ?? 0) - (elements[b]?.zIndex ?? 0));
 
 	const handleClass =
-		"absolute z-20 box-border h-2 w-2 border border-brick bg-paper shadow-sm";
+		"absolute z-20 box-border h-1.5 w-1.5 border border-line/75 bg-paper";
 
 	function renderResizeHandles(key: CanvasElementKey, rect: CanvasElementRect) {
 		if (!editable || selectedElement !== key) return null;
@@ -296,15 +299,15 @@ export function EditableRegionContent({
 				if (e.target === e.currentTarget) selectElement(null);
 			}}
 		>
-			{careLayout ? (
+			{careLayout && showLayoutGuides ? (
 				<>
 					<div
-						className="pointer-events-none absolute inset-x-1 border-t border-dashed border-brown/20"
+						className="pointer-events-none absolute inset-x-1 border-t border-dashed border-line/40"
 						style={{ top: "30%" }}
 						aria-hidden
 					/>
 					<div
-						className="pointer-events-none absolute inset-x-1 border-t border-dashed border-brown/20"
+						className="pointer-events-none absolute inset-x-1 border-t border-dashed border-line/40"
 						style={{ top: "62%" }}
 						aria-hidden
 					/>
