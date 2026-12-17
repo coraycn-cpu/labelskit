@@ -22,6 +22,7 @@ export type CoreCanvasElementKey =
 	| "logoText"
 	| "brandName"
 	| "composition"
+	| "careTextZh"
 	| "sizeLabel"
 	| "careSymbols";
 
@@ -39,6 +40,7 @@ export const CANVAS_ELEMENT_LABELS: Record<CoreCanvasElementKey, string> = {
 	logoText: "文字",
 	brandName: "品牌名",
 	composition: "成分",
+	careTextZh: "中文护理",
 	sizeLabel: "尺码",
 	careSymbols: "洗涤符号组",
 };
@@ -111,6 +113,7 @@ export function canvasElementPanelKind(
 		key === "logoText" ||
 		key === "brandName" ||
 		key === "composition" ||
+		key === "careTextZh" ||
 		key === "sizeLabel"
 	) {
 		return "text";
@@ -245,20 +248,37 @@ export function defaultCanvasElements(
 	let z = 1;
 
 	if (materialType === "single_end_care_label") {
-		const bandH = regionH / 3;
-		if (policy.composition) {
-			map.composition = {
+		const bands = 4;
+		const bandH = regionH / bands;
+		if (policy.sizeLabel) {
+			map.sizeLabel = {
 				xMm: pad,
-				yMm: bandH + pad * 0.5,
+				yMm: pad * 0.5,
 				widthMm: regionW - pad * 2,
-				heightMm: bandH - pad,
+				heightMm: bandH - pad * 0.5,
 				zIndex: z++,
 			};
 		}
-		if (policy.careSymbols || policy.sizeLabel) {
+		if (policy.composition) {
+			map.composition = {
+				xMm: pad,
+				yMm: bandH + pad * 0.3,
+				widthMm: regionW - pad * 2,
+				heightMm: bandH - pad * 0.4,
+				zIndex: z++,
+			};
+		}
+		map.careTextZh = {
+			xMm: pad,
+			yMm: bandH * 2 + pad * 0.2,
+			widthMm: regionW - pad * 2,
+			heightMm: bandH - pad * 0.3,
+			zIndex: z++,
+		};
+		if (policy.careSymbols) {
 			map.careSymbols = {
 				xMm: pad,
-				yMm: bandH * 2 + pad * 0.3,
+				yMm: bandH * 3 + pad * 0.2,
 				widthMm: regionW - pad * 2,
 				heightMm: bandH - pad * 0.5,
 				zIndex: z++,
@@ -749,6 +769,8 @@ export function canvasElementIsVisible(
 		case "brandName":
 			return Boolean(ctx.policy.brandName);
 		case "composition":
+			return Boolean(ctx.policy.composition);
+		case "careTextZh":
 			return Boolean(ctx.policy.composition);
 		case "sizeLabel":
 			return Boolean(ctx.policy.sizeLabel);

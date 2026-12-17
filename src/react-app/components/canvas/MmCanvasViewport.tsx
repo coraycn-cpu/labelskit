@@ -646,6 +646,7 @@ function CanvasLabelItem({
 		logoText: "logoText",
 		brandName: "brandName",
 		composition: "composition",
+		careTextZh: "careTextZh",
 		sizeLabel: "sizeLabel",
 	};
 	const p = withParamDefaults(item.params);
