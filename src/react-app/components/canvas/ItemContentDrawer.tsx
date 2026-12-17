@@ -19,7 +19,7 @@ interface ItemContentDrawerProps {
 }
 
 /**
- * 右侧只留「画布不好做」的补充输入：长文案/语言、必传图片。
+ * 右侧只留「画布不好做」的补充输入：长文案、必传图片。
  * Logo/品牌/尺码/符号/样式等已在画布就地改，此处不再重复。
  */
 export function ItemContentDrawer({
@@ -98,21 +98,6 @@ export function ItemContentDrawer({
 						/>
 					</label>
 				) : null}
-				<label className="block">
-					<span className="text-brown">语言（逗号分隔）</span>
-					<input
-						className="mt-0.5 w-full border border-line bg-paper px-2 py-1 text-ink"
-						value={content.languages.join(", ")}
-						onChange={(e) =>
-							onChange({
-								languages: e.target.value
-									.split(/[,，]/)
-									.map((s) => s.trim())
-									.filter(Boolean),
-							})
-						}
-					/>
-				</label>
 				{!showComposition && !showHangtagNote ? (
 					<p className="text-brown/80">
 						品牌与短文案请在画布标签内直接改。

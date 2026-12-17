@@ -1,7 +1,6 @@
-import { useMemo, useState, type CSSProperties } from "react";
+import { useMemo, type CSSProperties } from "react";
 import type { DesignItemRecord } from "../../../shared/design";
 import {
-	bumpZIndex,
 	clampElementRect,
 	type CanvasElementKey,
 	type CanvasElementRect,
@@ -53,6 +52,8 @@ interface Props {
 	showLayoutGuides?: boolean;
 	logoImageUrl?: string;
 	darkSurface?: boolean;
+	selectedElement: CanvasElementKey | null;
+	onSelectElement: (key: CanvasElementKey | null) => void;
 	selectedTextField: TextStyleField | null;
 	onSelectTextField: (field: TextStyleField | null) => void;
 	onContentChange: (patch: Partial<ItemContent>) => void;
@@ -68,6 +69,8 @@ export function EditableRegionContent({
 	showLayoutGuides = false,
 	logoImageUrl,
 	darkSurface = false,
+	selectedElement,
+	onSelectElement,
 	selectedTextField,
 	onSelectTextField,
 	onContentChange,
@@ -95,9 +98,6 @@ export function EditableRegionContent({
 		[c, mt, widthMm, heightMm, policy, hasLogoImage, missing],
 	);
 
-	const [selectedElement, setSelectedElement] =
-		useState<CanvasElementKey | null>(null);
-
 	const displayLogoText = effectiveContentText(c, "logoText");
 	const displayBrand = effectiveContentText(c, "brandName");
 	const displayComposition = effectiveContentText(c, "composition");
@@ -120,7 +120,7 @@ export function EditableRegionContent({
 	}
 
 	function selectElement(key: CanvasElementKey | null) {
-		setSelectedElement(key);
+		onSelectElement(key);
 		const field = key ? ELEMENT_FIELD[key] : undefined;
 		onSelectTextField(field ?? null);
 	}
@@ -312,45 +312,6 @@ export function EditableRegionContent({
 						aria-hidden
 					/>
 				</>
-			) : null}
-
-			{editable && selectedElement ? (
-				<div
-					data-canvas-chrome="z-order"
-					className="pointer-events-none absolute right-0 top-0 z-50 flex gap-0.5 p-0.5 [&_button]:pointer-events-auto"
-					onPointerDown={(e) => e.stopPropagation()}
-				>
-					<button
-						type="button"
-						className="rounded border border-line bg-paper/95 px-1 py-0.5 text-[8px] text-brown hover:border-brick"
-						onClick={() => {
-							onContentChange({
-								canvasElements: bumpZIndex(
-									{ ...elements, ...c.canvasElements },
-									selectedElement,
-									"forward",
-								),
-							});
-						}}
-					>
-						前移
-					</button>
-					<button
-						type="button"
-						className="rounded border border-line bg-paper/95 px-1 py-0.5 text-[8px] text-brown hover:border-brick"
-						onClick={() => {
-							onContentChange({
-								canvasElements: bumpZIndex(
-									{ ...elements, ...c.canvasElements },
-									selectedElement,
-									"back",
-								),
-							});
-						}}
-					>
-						后移
-					</button>
-				</div>
 			) : null}
 
 			{sortedKeys.map((key) => {
