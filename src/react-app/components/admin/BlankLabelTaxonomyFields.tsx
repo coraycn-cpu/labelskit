@@ -11,6 +11,10 @@ import {
 	INSTALL_PLACEMENT_LABELS,
 	LABEL_KIND_IDS,
 	LABEL_KIND_LABELS,
+	foldFixPairHint,
+	installPlacementHint,
+	isRecommendedFix,
+	isWeakRecommendedFix,
 	showsCenterFoldMmField,
 	showsFoldBackMmField,
 	type FixMethod,
@@ -68,6 +72,14 @@ export function BlankLabelTaxonomyFields({
 
 	const showFoldBack = showsFoldBackMmField(taxonomy.wovenFoldMethod);
 	const showCenter = showsCenterFoldMmField(taxonomy.wovenFoldMethod);
+	const foldFixHint = foldFixPairHint(
+		taxonomy.wovenFoldMethod,
+		taxonomy.fixMethod,
+	);
+	const placementHint = installPlacementHint(
+		taxonomy.labelKind,
+		taxonomy.installPlacement,
+	);
 
 	return (
 		<div className="sm:col-span-2 space-y-4 rounded-[var(--radius-sm)] border border-dashed border-line bg-linen/30 p-3">
@@ -148,12 +160,40 @@ export function BlankLabelTaxonomyFields({
 							})
 						}
 					>
-						{FIX_METHOD_IDS.map((id) => (
-							<option key={id} value={id}>
-								{FIX_METHOD_LABELS[id]}
-							</option>
-						))}
+						{FIX_METHOD_IDS.map((id) => {
+							const recommended = isRecommendedFix(
+								taxonomy.wovenFoldMethod,
+								id,
+							);
+							const weak = isWeakRecommendedFix(taxonomy.wovenFoldMethod, id);
+							const suffix = recommended
+								? ""
+								: weak
+									? "（较少见）"
+									: "（不常见）";
+							return (
+								<option
+									key={id}
+									value={id}
+									className={
+										recommended ? "" : "text-brown/70"
+									}
+								>
+									{FIX_METHOD_LABELS[id]}
+									{suffix}
+								</option>
+							);
+						})}
 					</select>
+					{foldFixHint ? (
+						<span className="mt-1 block text-[length:var(--text-meta)] text-brown">
+							{foldFixHint}
+						</span>
+					) : (
+						<span className="mt-1 block text-[length:var(--text-meta)] text-moss">
+							与当前折叠方式为常见工厂搭配。
+						</span>
+					)}
 				</label>
 
 				<label className="block text-[length:var(--text-mark)] text-brown sm:col-span-2">
@@ -173,6 +213,11 @@ export function BlankLabelTaxonomyFields({
 							</option>
 						))}
 					</select>
+					{placementHint ? (
+						<span className="mt-1 block text-[length:var(--text-meta)] text-brown">
+							{placementHint}
+						</span>
+					) : null}
 				</label>
 			</div>
 

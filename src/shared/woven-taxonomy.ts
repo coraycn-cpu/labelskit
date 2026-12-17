@@ -83,6 +83,77 @@ export const INSTALL_PLACEMENT_LABELS: Record<InstallPlacement, string> = {
 	waist: "腰标",
 };
 
+/** 折叠 → 推荐固定（工厂常见组合，仅后台套色/提示，不拦发布） */
+export const RECOMMENDED_FIX_BY_FOLD: Record<
+	WovenFoldMethod,
+	readonly FixMethod[]
+> = {
+	straight_cut: ["top_sew", "four_side_sew", "heat_press"],
+	end_fold: ["double_end_sew", "top_sew"],
+	center_fold: ["top_sew"],
+	loop_fold: ["double_end_sew", "top_sew"],
+	manhattan_fold: ["double_end_sew", "top_sew"],
+	m_fold: ["top_sew"],
+};
+
+/** 次常见但仍可接受（如端折 + 热压），不比「不常见」项更灰 */
+export const WEAK_RECOMMENDED_FIX_BY_FOLD: Partial<
+	Record<WovenFoldMethod, readonly FixMethod[]>
+> = {
+	end_fold: ["heat_press"],
+};
+
+/** 标种 → 常见安装位置（软提示，不拦保存） */
+export const RECOMMENDED_INSTALL_BY_LABEL_KIND: Partial<
+	Record<LabelKind, InstallPlacement>
+> = {
+	main: "back_neck",
+	care: "side_seam",
+};
+
+export function recommendedFixMethodsForFold(
+	fold: WovenFoldMethod,
+): FixMethod[] {
+	return [...RECOMMENDED_FIX_BY_FOLD[fold]];
+}
+
+export function isRecommendedFix(
+	fold: WovenFoldMethod,
+	fix: FixMethod,
+): boolean {
+	return RECOMMENDED_FIX_BY_FOLD[fold].includes(fix);
+}
+
+export function isWeakRecommendedFix(
+	fold: WovenFoldMethod,
+	fix: FixMethod,
+): boolean {
+	return WEAK_RECOMMENDED_FIX_BY_FOLD[fold]?.includes(fix) ?? false;
+}
+
+export function foldFixPairHint(
+	fold: WovenFoldMethod,
+	fix: FixMethod,
+): string | null {
+	if (isRecommendedFix(fold, fix)) return null;
+	if (isWeakRecommendedFix(fold, fix)) {
+		return "较少见的固定搭配，请与工厂确认工艺。";
+	}
+	const rec = recommendedFixMethodsForFold(fold)
+		.map((id) => FIX_METHOD_LABELS[id])
+		.join("、");
+	return `不常见的固定搭配；${WOVEN_FOLD_LABELS[fold]} 更常见为：${rec}。仍可保存发布。`;
+}
+
+export function installPlacementHint(
+	labelKind: LabelKind,
+	placement: InstallPlacement,
+): string | null {
+	const typical = RECOMMENDED_INSTALL_BY_LABEL_KIND[labelKind];
+	if (!typical || placement === typical) return null;
+	return `${LABEL_KIND_LABELS[labelKind]} 常见为「${INSTALL_PLACEMENT_LABELS[typical]}」，当前选择仍可保存。`;
+}
+
 /** 新建主唛缺省四轴（Damask 缎纹在材料种子 id，表单层绑定） */
 export const DEFAULT_MAIN_LABEL_TAXONOMY = {
 	labelKind: "main" as const,
