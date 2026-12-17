@@ -1,4 +1,10 @@
-import { useMemo, useState, type CSSProperties } from "react";
+import {
+	useEffect,
+	useMemo,
+	useRef,
+	useState,
+	type CSSProperties,
+} from "react";
 import type { DesignItemRecord } from "../../../shared/design";
 import {
 	canvasElementPanelKind,
@@ -46,6 +52,16 @@ const ELEMENT_FIELD: Partial<Record<CanvasElementKey, TextStyleField>> = {
 
 function mmToPx(mm: number): number {
 	return mm * CANVAS_PX_PER_MM;
+}
+
+function isCanvasTextElementKey(key: CanvasElementKey): boolean {
+	if (isTextSlotElementKey(key)) return true;
+	return (
+		key === "logoText" ||
+		key === "brandName" ||
+		key === "composition" ||
+		key === "sizeLabel"
+	);
 }
 
 function elementChromeClass(
@@ -141,10 +157,32 @@ export function EditableRegionContent({
 		return clamped;
 	}
 
+	const [editingKey, setEditingKey] = useState<CanvasElementKey | null>(null);
+	const editingRef = useRef<HTMLInputElement | HTMLTextAreaElement | null>(
+		null,
+	);
+
+	function captureEditingRef(
+		el: HTMLInputElement | HTMLTextAreaElement | null,
+	) {
+		editingRef.current = el;
+	}
+
+	useEffect(() => {
+		if (editingKey && editingRef.current) {
+			editingRef.current.focus();
+		}
+	}, [editingKey]);
+
 	function selectElement(key: CanvasElementKey | null) {
 		onSelectElement(key);
-		const field = key ? ELEMENT_FIELD[key] : undefined;
-		onSelectTextField(field ?? null);
+		if (key !== editingKey) setEditingKey(null);
+	}
+
+	function beginTextEdit(key: CanvasElementKey) {
+		if (!editable || !isCanvasTextElementKey(key)) return;
+		onSelectElement(key);
+		setEditingKey(key);
 	}
 
 	function startDrag(
@@ -309,9 +347,18 @@ export function EditableRegionContent({
 					zIndex: rect.zIndex,
 				}}
 				onPointerDown={(e) => {
+					const target = e.target as HTMLElement;
+					if (target.closest("[data-resize-handle]")) return;
 					if (
-						(e.target as HTMLElement).closest(
-							"input, textarea, select, button, [data-resize-handle]",
+						editingKey === key &&
+						target.closest("input, textarea")
+					) {
+						selectElement(key);
+						return;
+					}
+					if (
+						target.closest(
+							"input, textarea, select, button",
 						)
 					) {
 						selectElement(key);
@@ -319,6 +366,10 @@ export function EditableRegionContent({
 					}
 					selectElement(key);
 					startDrag(e, key, rect);
+				}}
+				onDoubleClick={(e) => {
+					e.stopPropagation();
+					beginTextEdit(key);
 				}}
 				onClick={(e) => e.stopPropagation()}
 			>
@@ -432,21 +483,31 @@ export function EditableRegionContent({
 						key,
 						rect,
 						editable ? (
-							<input
-								className="h-full w-full border-0 bg-transparent p-0 text-center outline-none"
-								value={value}
-								placeholder="文字"
-								onPointerDown={(e) => e.stopPropagation()}
-								onFocus={() => selectElement(key)}
-								onChange={(e) =>
-									onContentChange({
-										textSlotText: {
-											...(c.textSlotText ?? {}),
-											[slotId]: e.target.value,
-										},
-									})
-								}
-							/>
+							editingKey === key ? (
+								<input
+									ref={captureEditingRef}
+									className="h-full w-full border-0 bg-transparent p-0 text-center outline-none"
+									value={value}
+									placeholder="文字"
+									onPointerDown={(e) => e.stopPropagation()}
+									onBlur={() => setEditingKey(null)}
+									onKeyDown={(e) => {
+										if (e.key === "Escape") setEditingKey(null);
+									}}
+									onChange={(e) =>
+										onContentChange({
+											textSlotText: {
+												...(c.textSlotText ?? {}),
+												[slotId]: e.target.value,
+											},
+										})
+									}
+								/>
+							) : (
+								<span className="pointer-events-none flex h-full w-full items-center justify-center truncate px-0.5 text-center">
+									{value || "文字"}
+								</span>
+							)
 						) : (
 							<span className="block h-full w-full truncate text-center">
 								{value || "文字"}
@@ -472,20 +533,31 @@ export function EditableRegionContent({
 						key,
 						rect,
 						editable ? (
-							<input
-								className="h-full w-full border-0 bg-transparent p-0 text-center outline-none"
-								style={fieldCss(field)}
-								value={c.logoText}
-								placeholder={displayLogoText || "文字"}
-								onPointerDown={(e) => e.stopPropagation()}
-								onFocus={() => {
-									selectElement(key);
-									onSelectTextField(field);
-								}}
-								onChange={(e) =>
-									onContentChange({ logoText: e.target.value })
-								}
-							/>
+							editingKey === key ? (
+								<input
+									ref={captureEditingRef}
+									className="h-full w-full border-0 bg-transparent p-0 text-center outline-none"
+									style={fieldCss(field)}
+									value={c.logoText}
+									placeholder={displayLogoText || "文字"}
+									onPointerDown={(e) => e.stopPropagation()}
+									onFocus={() => onSelectTextField(field)}
+									onBlur={() => setEditingKey(null)}
+									onKeyDown={(e) => {
+										if (e.key === "Escape") setEditingKey(null);
+									}}
+									onChange={(e) =>
+										onContentChange({ logoText: e.target.value })
+									}
+								/>
+							) : (
+								<span
+									className="pointer-events-none flex h-full w-full items-center justify-center truncate px-0.5 text-center tracking-wide"
+									style={fieldCss(field)}
+								>
+									{displayLogoText || "文字"}
+								</span>
+							)
 						) : (
 							<span
 								className="block h-full w-full truncate text-center tracking-wide"
@@ -504,19 +576,30 @@ export function EditableRegionContent({
 						key,
 						rect,
 						editable ? (
-							<input
-								className="h-full w-full border-0 bg-transparent p-0 text-center outline-none"
-								style={fieldCss(field)}
-								value={c.brandName}
-								onPointerDown={(e) => e.stopPropagation()}
-								onFocus={() => {
-									selectElement(key);
-									onSelectTextField(field);
-								}}
-								onChange={(e) =>
-									onContentChange({ brandName: e.target.value })
-								}
-							/>
+							editingKey === key ? (
+								<input
+									ref={captureEditingRef}
+									className="h-full w-full border-0 bg-transparent p-0 text-center outline-none"
+									style={fieldCss(field)}
+									value={c.brandName}
+									onPointerDown={(e) => e.stopPropagation()}
+									onFocus={() => onSelectTextField(field)}
+									onBlur={() => setEditingKey(null)}
+									onKeyDown={(e) => {
+										if (e.key === "Escape") setEditingKey(null);
+									}}
+									onChange={(e) =>
+										onContentChange({ brandName: e.target.value })
+									}
+								/>
+							) : (
+								<span
+									className="pointer-events-none flex h-full w-full items-center justify-center truncate px-0.5 text-center"
+									style={fieldCss(field)}
+								>
+									{displayBrand}
+								</span>
+							)
 						) : (
 							<span
 								className="block h-full w-full truncate text-center"
@@ -539,20 +622,33 @@ export function EditableRegionContent({
 						key,
 						rect,
 						editable ? (
-							<textarea
-								className="h-full w-full resize-none border-0 bg-transparent p-0 text-center text-[9px] leading-snug outline-none"
-								style={fieldCss(field)}
-								value={c.composition}
-								rows={3}
-								onPointerDown={(e) => e.stopPropagation()}
-								onFocus={() => {
-									selectElement(key);
-									onSelectTextField(field);
-								}}
-								onChange={(e) =>
-									onContentChange({ composition: e.target.value })
-								}
-							/>
+							editingKey === key ? (
+								<textarea
+									ref={captureEditingRef}
+									className="h-full w-full resize-none border-0 bg-transparent p-0 text-center text-[9px] leading-snug outline-none"
+									style={fieldCss(field)}
+									value={c.composition}
+									rows={3}
+									onPointerDown={(e) => e.stopPropagation()}
+									onFocus={() => onSelectTextField(field)}
+									onBlur={() => setEditingKey(null)}
+									onKeyDown={(e) => {
+										if (e.key === "Escape") setEditingKey(null);
+									}}
+									onChange={(e) =>
+										onContentChange({ composition: e.target.value })
+									}
+								/>
+							) : (
+								<span
+									className="pointer-events-none flex h-full w-full items-center justify-center px-0.5 text-center text-[9px] leading-snug"
+									style={fieldCss(field)}
+								>
+									<span className="line-clamp-6 break-words">
+										{displayComposition}
+									</span>
+								</span>
+							)
 						) : (
 							<span
 								className="line-clamp-6 block break-words text-[9px] leading-snug"
@@ -571,19 +667,30 @@ export function EditableRegionContent({
 						key,
 						rect,
 						editable ? (
-							<input
-								className="h-full w-full border-0 bg-transparent p-0 text-center outline-none"
-								style={fieldCss(field)}
-								value={c.sizeLabel}
-								onPointerDown={(e) => e.stopPropagation()}
-								onFocus={() => {
-									selectElement(key);
-									onSelectTextField(field);
-								}}
-								onChange={(e) =>
-									onContentChange({ sizeLabel: e.target.value })
-								}
-							/>
+							editingKey === key ? (
+								<input
+									ref={captureEditingRef}
+									className="h-full w-full border-0 bg-transparent p-0 text-center outline-none"
+									style={fieldCss(field)}
+									value={c.sizeLabel}
+									onPointerDown={(e) => e.stopPropagation()}
+									onFocus={() => onSelectTextField(field)}
+									onBlur={() => setEditingKey(null)}
+									onKeyDown={(e) => {
+										if (e.key === "Escape") setEditingKey(null);
+									}}
+									onChange={(e) =>
+										onContentChange({ sizeLabel: e.target.value })
+									}
+								/>
+							) : (
+								<span
+									className="pointer-events-none flex h-full w-full items-center justify-center truncate px-0.5 text-center"
+									style={fieldCss(field)}
+								>
+									{displaySize}
+								</span>
+							)
 						) : (
 							<span
 								className="block h-full w-full truncate text-center"
