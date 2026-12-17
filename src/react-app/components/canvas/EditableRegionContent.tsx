@@ -5,10 +5,15 @@ import {
 	extraIconParamKey,
 	extraIconSlotIdFromElementKey,
 	isExtraIconElementKey,
+	isPresetIconElementKey,
+	isTextSlotElementKey,
+	presetIconSlotIdFromElementKey,
+	textSlotIdFromElementKey,
 	type CanvasElementKey,
 	type CanvasElementRect,
 	resolveCanvasElements,
 } from "../../../shared/canvas-element-layout";
+import { PresetIconGlyph } from "./PresetIconGlyph";
 import { findParamImage, paramImageFileUrl } from "../../../shared/param-images";
 import { canvasContentPolicy } from "../../../shared/customer-canvas-policy";
 import type { ItemContent } from "../../../shared/item-content";
@@ -330,7 +335,7 @@ export function EditableRegionContent({
 							key,
 							rect,
 							<span className="flex h-full w-full items-center justify-center text-center text-[8px] text-brick">
-								须上传 Logo
+								须上传图片
 							</span>,
 							{ missing: true },
 						);
@@ -358,7 +363,7 @@ export function EditableRegionContent({
 							key,
 							rect,
 							<span className="flex h-full w-full items-center justify-center text-center text-[7px] text-brown">
-								上传图标
+								上传图片
 							</span>,
 						);
 					}
@@ -374,6 +379,47 @@ export function EditableRegionContent({
 					);
 				}
 
+				if (isTextSlotElementKey(key)) {
+					const slotId = textSlotIdFromElementKey(key);
+					const value = c.textSlotText?.[slotId] ?? "";
+					return elementBox(
+						key,
+						rect,
+						editable ? (
+							<input
+								className="h-full w-full border-0 bg-transparent p-0 text-center outline-none"
+								value={value}
+								placeholder="文字"
+								onPointerDown={(e) => e.stopPropagation()}
+								onFocus={() => selectElement(key)}
+								onChange={(e) =>
+									onContentChange({
+										textSlotText: {
+											...(c.textSlotText ?? {}),
+											[slotId]: e.target.value,
+										},
+									})
+								}
+							/>
+						) : (
+							<span className="block h-full w-full truncate text-center">
+								{value || "文字"}
+							</span>
+						),
+					);
+				}
+
+				if (isPresetIconElementKey(key)) {
+					const slotId = presetIconSlotIdFromElementKey(key);
+					const presetId = c.presetIconBySlot?.[slotId];
+					if (!presetId) return null;
+					return elementBox(
+						key,
+						rect,
+						<PresetIconGlyph presetIconId={presetId} />,
+					);
+				}
+
 				if (key === "logoText" && policy.logoText !== false) {
 					const field = "logoText";
 					return elementBox(
@@ -384,7 +430,7 @@ export function EditableRegionContent({
 								className="h-full w-full border-0 bg-transparent p-0 text-center outline-none"
 								style={fieldCss(field)}
 								value={c.logoText}
-								placeholder={displayLogoText || "Logo 文字"}
+								placeholder={displayLogoText || "文字"}
 								onPointerDown={(e) => e.stopPropagation()}
 								onFocus={() => {
 									selectElement(key);
@@ -399,7 +445,7 @@ export function EditableRegionContent({
 								className="block h-full w-full truncate text-center tracking-wide"
 								style={fieldCss(field)}
 							>
-								{displayLogoText || "Logo 文字"}
+								{displayLogoText || "文字"}
 							</span>
 						),
 						{ missing: !c.logoText.trim() },

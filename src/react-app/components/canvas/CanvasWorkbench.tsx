@@ -842,7 +842,7 @@ export function CanvasWorkbench({
 						/>
 					) : null}
 					<p className="border-t border-line bg-linen/50 px-3 py-1.5 text-[length:var(--text-mark)] text-brown">
-						虚线框内为可编辑区：文字、Logo、洗涤符号与字体样式；区外材料/折缝/四轴只读。更换空白标请返回样式库。
+						虚线框内为可编辑区：文字、图片与预设图标；区外材料/折缝/四轴只读。更换空白标请返回样式库。
 					</p>
 				</div>
 
