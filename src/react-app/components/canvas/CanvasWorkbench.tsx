@@ -43,15 +43,13 @@ import {
 	saveCanvasUi,
 	suiteLayoutOffsetMm,
 } from "../../lib/canvas-ui-storage";
-import type {
-	AiAssistAction,
-	AiAssistResponse,
-	AiUndoSnapshot,
-} from "../../../shared/ai-assist";
 import type { ItemContent } from "../../../shared/item-content";
 import { definitionSummaryLabel, listItemDefinitionGaps } from "../../../shared/item-definition";
-import { mergeItemContent } from "../../../shared/item-content";
-import { requestAiAssist } from "../../lib/ai-api";
+import {
+	mergeItemContent,
+	seedCustomerCanvasDefaults,
+} from "../../../shared/item-content";
+import { foldFixPairHint, LABEL_KIND_LABELS } from "../../../shared/woven-taxonomy";
 import {
 	addProjectItem,
 	fetchProjectBundle,
@@ -67,21 +65,13 @@ import {
 } from "../../../shared/suite-roles";
 import { ProjectQuotePanel } from "./ProjectQuotePanel";
 import { WorkOrderPreview } from "./WorkOrderPreview";
-import { AiAssistPanel } from "./AiAssistPanel";
 import { ItemContentDrawer } from "./ItemContentDrawer";
-import { ItemParamDrawer } from "./ItemParamDrawer";
+import { CustomerSpecsDrawer } from "./CustomerSpecsDrawer";
 import { PhysicalCasePhoto } from "../PhysicalCasePhoto";
 import { LiteEditorBar } from "./LiteEditorBar";
 import { MmCanvasViewport } from "./MmCanvasViewport";
 
-type RightPanelTab = "params" | "content";
-
-const MATERIAL_LABELS: Record<MaterialType, string> = {
-	double_end_main_label: "两端缝主唛",
-	single_end_main_label: "单端缝主唛",
-	single_end_size_label: "单端缝码标",
-	single_end_care_label: "单端缝洗水标",
-};
+type RightPanelTab = "content" | "specs";
 
 interface CanvasWorkbenchProps {
 	projectId: string;
@@ -106,9 +96,6 @@ export function CanvasWorkbench({
 	>(null);
 	const [rightTab, setRightTab] = useState<RightPanelTab>("content");
 	const [saveNotice, setSaveNotice] = useState<string | null>(null);
-	const [aiLoading, setAiLoading] = useState(false);
-	const [aiPending, setAiPending] = useState<AiAssistResponse | null>(null);
-	const [undoStack, setUndoStack] = useState<AiUndoSnapshot[]>([]);
 	const [productTypeSpecs, setProductTypeSpecs] = useState<
 		Record<MaterialType, ProductTypeSpec>
 	>(() =>
@@ -387,87 +374,37 @@ export function CanvasWorkbench({
 		[bundle.items, scheduleItemSave],
 	);
 
-	const runAiAssist = useCallback(
-		async (action: AiAssistAction) => {
-			if (!selectedItem) return;
-			setAiLoading(true);
-			setAiPending(null);
-			try {
-				const response = await requestAiAssist({
-					action,
-					projectId,
-					itemId: selectedItem.id,
-					content: selectedItem.content,
-					params: selectedItem.params,
-					projectBrandName: bundle.project.context.brandName,
-				});
-				setAiPending(response);
-			} catch {
-				setAiPending(null);
-			} finally {
-				setAiLoading(false);
-			}
-		},
-		[selectedItem, projectId, bundle.project.context.brandName],
-	);
+	const canvasSeedRef = useRef<Set<string>>(new Set());
+	useEffect(() => {
+		if (!selectedItem) return;
+		if (canvasSeedRef.current.has(selectedItem.id)) return;
+		const ctx = bundle.project.context;
+		const seeded = seedCustomerCanvasDefaults(
+			selectedItem.content,
+			selectedItem.materialType,
+			ctx.brandName,
+			ctx.targetLanguages,
+		);
+		canvasSeedRef.current.add(selectedItem.id);
+		if (seeded === selectedItem.content) return;
+		setBundle((prev) => ({
+			...prev,
+			items: prev.items.map((item) =>
+				item.id === selectedItem.id
+					? { ...item, content: seeded }
+					: item,
+			),
+		}));
+		void patchDesignItemContent(projectId, selectedItem.id, seeded);
+	}, [selectedItem, bundle.project.context, projectId]);
 
-	const confirmAiPending = useCallback(() => {
-		if (!selectedItem || !aiPending) return;
-		const snapshot: AiUndoSnapshot = {
-			itemId: selectedItem.id,
-			content: { ...selectedItem.content },
-			params: aiPending.sewingProposal
-				? {
-						sewPlacement: selectedItem.params.sewPlacement,
-						sewGuideOffsetMm: selectedItem.params.sewGuideOffsetMm,
-					}
-				: undefined,
-		};
-		setUndoStack((prev) => [...prev, snapshot]);
-
-		if (aiPending.contentProposal) {
-			updateItemContent(
-				selectedItem.id,
-				aiPending.contentProposal.contentPatch,
-			);
-		}
-		if (aiPending.sewingProposal) {
-			updateItemParams(selectedItem.id, {
-				sewPlacement: aiPending.sewingProposal.sewPlacement,
-				sewGuideOffsetMm: aiPending.sewingProposal.sewGuideOffsetMm,
-			});
-		}
-		setAiPending(null);
-	}, [selectedItem, aiPending, updateItemContent, updateItemParams]);
-
-	const undoAiConfirm = useCallback(() => {
-		setUndoStack((prev) => {
-			const last = prev[prev.length - 1];
-			if (!last) return prev;
-			setBundle((b) => ({
-				...b,
-				items: b.items.map((item) => {
-					if (item.id !== last.itemId) return item;
-					let next = {
-						...item,
-						content: last.content,
-					};
-					if (last.params) {
-						next = {
-							...next,
-							params: applyItemParamPatch(item.params, last.params),
-						};
-					}
-					return next;
-				}),
-			}));
-			void patchDesignItemContent(projectId, last.itemId, last.content);
-			if (last.params) {
-				void patchDesignItemParams(projectId, last.itemId, last.params);
-			}
-			return prev.slice(0, -1);
-		});
-	}, [projectId]);
+	const foldFixHint = useMemo(() => {
+		const tax = selectedItem?.params.wovenTaxonomy;
+		if (!tax) return null;
+		const hint = foldFixPairHint(tax.wovenFoldMethod, tax.fixMethod);
+		if (!hint) return null;
+		return hint.replace(/仍可保存发布。?$/, "画布无法修改四轴。");
+	}, [selectedItem?.params.wovenTaxonomy]);
 
 	const setViewMode = (viewMode: CanvasViewMode) => {
 		patchUi({ viewMode });
@@ -621,9 +558,15 @@ export function CanvasWorkbench({
 		}
 	}
 
-	const missingTypes = (
-		["double_end_main_label", "single_end_size_label", "single_end_care_label"] as const
-	).filter((mt) => !bundle.items.some((i) => i.materialType === mt));
+	const missingSuiteRoles = SUITE_ROLE_ORDER.filter(
+		(role) =>
+			!bundle.items.some(
+				(i) => suiteRoleFor(i.materialType) === role,
+			),
+	);
+	const suiteCatalogHref = bundle.project.context.sourceSuiteId
+		? `/?suite=${encodeURIComponent(bundle.project.context.sourceSuiteId)}`
+		: "/";
 
 	const activeSuiteRole: SuiteRole = selectedItem
 		? suiteRoleFor(selectedItem.materialType)
@@ -777,23 +720,33 @@ export function CanvasWorkbench({
 					/>
 					<div className="mt-4 border-t border-line pt-3">
 						<p className="text-[length:var(--text-mark)] text-brown">
-							添加物料
+							添加配套
 						</p>
+						<Link
+							to={suiteCatalogHref}
+							className="mt-2 block rounded-[var(--radius-sm)] border border-line px-2 py-1.5 text-center text-[length:var(--text-mark)] text-brick no-underline hover:border-brown"
+						>
+							从样式库选同套装/材料
+						</Link>
 						<div className="mt-2 flex flex-col gap-1">
-							{missingTypes.map((mt) => (
+							{missingSuiteRoles.map((role) => (
 								<button
-									key={mt}
+									key={role}
 									type="button"
 									disabled={adding}
-									onClick={() => void addCompanion(mt)}
+									onClick={() =>
+										void addCompanion(
+											preferredMaterialTypeForRole(role),
+										)
+									}
 									className="rounded-[var(--radius-sm)] border border-line px-2 py-1 text-left text-[length:var(--text-mark)] hover:border-brown disabled:opacity-50"
 								>
-									＋ {MATERIAL_LABELS[mt]}
+									＋ {SUITE_ROLE_LABELS[role]}（快速占位）
 								</button>
 							))}
-							{missingTypes.length === 0 ? (
+							{missingSuiteRoles.length === 0 ? (
 								<p className="text-[length:var(--text-mark)] text-brown/70">
-									套装物料已齐全
+									三件套已齐
 								</p>
 							) : null}
 						</div>
@@ -809,9 +762,6 @@ export function CanvasWorkbench({
 					{selectedItem ? (
 						<LiteEditorBar
 							item={selectedItem}
-							productSpec={
-								productTypeSpecs[selectedItem.materialType]
-							}
 							previewMode={ui.previewMode}
 							onPreviewModeChange={(mode) =>
 								patchUi({ previewMode: mode })
@@ -819,15 +769,15 @@ export function CanvasWorkbench({
 							onParamsChange={(patch) =>
 								updateItemParams(selectedItem.id, patch)
 							}
-							onContentChange={(patch) =>
-								updateItemContent(selectedItem.id, patch)
-							}
 						/>
 					) : null}
 					{selectedItem?.params.wovenSpecSummary ? (
-						<p className="border-b border-line bg-linen/60 px-3 py-1.5 text-[length:var(--text-meta)] text-ink">
-							{selectedItem.params.wovenSpecSummary}
-						</p>
+						<div className="border-b border-line bg-linen/60 px-3 py-1.5 text-[length:var(--text-meta)] text-ink">
+							<p>{selectedItem.params.wovenSpecSummary}</p>
+							{foldFixHint ? (
+								<p className="mt-0.5 text-brown/90">{foldFixHint}</p>
+							) : null}
+						</div>
 					) : null}
 					{selectedItem?.params.physicalCaseAssetKey ? (
 						<div className="border-b border-line bg-paper px-3 py-2">
@@ -878,8 +828,7 @@ export function CanvasWorkbench({
 						/>
 					) : null}
 					<p className="border-t border-line bg-linen/50 px-3 py-1.5 text-[length:var(--text-mark)] text-brown">
-						空白标已锁定材料、折位与车缝示意；可在尺寸档内选成品规格，画布改内容（主唛
-						Logo、码标尺码、洗标成分/洗涤），折线/车缝引导线不可拖。
+						虚线框内为可编辑区：文字、Logo、洗涤符号与字体样式；区外材料/折缝/四轴只读。更换空白标请返回样式库。
 					</p>
 				</div>
 
@@ -894,7 +843,7 @@ export function CanvasWorkbench({
 					{selectedItem ? (
 						<>
 							<div className="mb-2 flex rounded-[var(--radius-sm)] border border-line p-0.5">
-								{(["content", "params"] as const).map((tab) => (
+								{(["content", "specs"] as const).map((tab) => (
 									<button
 										key={tab}
 										type="button"
@@ -905,9 +854,7 @@ export function CanvasWorkbench({
 												: "text-brown"
 										}`}
 									>
-										{tab === "content"
-											? "内容"
-											: "生产参数"}
+										{tab === "content" ? "内容" : "规格"}
 									</button>
 								))}
 							</div>
@@ -929,7 +876,7 @@ export function CanvasWorkbench({
 									}
 								/>
 							) : (
-								<ItemParamDrawer
+								<CustomerSpecsDrawer
 									item={selectedItem}
 									saving={savingItemId === selectedItem.id}
 									onChange={(patch) =>
@@ -955,15 +902,6 @@ export function CanvasWorkbench({
 				}
 			/>
 
-			<AiAssistPanel
-				loading={aiLoading}
-				pending={aiPending}
-				canUndo={undoStack.length > 0}
-				onRun={(action) => void runAiAssist(action)}
-				onConfirm={confirmAiPending}
-				onDismiss={() => setAiPending(null)}
-				onUndo={undoAiConfirm}
-			/>
 			<div className="px-3 pb-2">
 				<WorkOrderPreview bundle={bundle} />
 			</div>
@@ -1104,7 +1042,10 @@ function ItemList({
 									: "border-line hover:border-brown"
 							}`}
 						>
-							{MATERIAL_LABELS[item.materialType]} · {item.name}
+							<span className="text-brown">
+								{LABEL_KIND_LABELS[suiteRoleFor(item.materialType)]}
+							</span>{" "}
+							· {item.params.templateName || item.name}
 							{customerPending ? (
 								<span className="ml-1 text-brick">· 待补</span>
 							) : null}

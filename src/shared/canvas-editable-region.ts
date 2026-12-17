@@ -1,0 +1,77 @@
+/**
+ * 客户画板可编辑区（毫米，相对成品左上角）。
+ * 后台暂无独立 editableRegion 字段时，由成品尺寸 + 安全区 + 折/缝分段推算。
+ */
+
+import type { MaterialType } from "./catalog";
+import { isSizeLabelType } from "./catalog";
+import type { DesignItemParams, EditableRegionMm } from "./design";
+import { withParamDefaults } from "./item-params";
+
+/** 用于 internal 文档与调试 */
+export type EditableRegionSource =
+	| "explicit_template"
+	| "finished_inset_fold_sew";
+
+export interface EditableRegionResult extends EditableRegionMm {
+	source: EditableRegionSource;
+}
+
+/**
+ * 从空白标锁定的 params 推算可编辑矩形。
+ * 显式字段 `editableRegionMm`（未来后台）优先；否则 safetyInset + foldBack + 车缝引导 + 码标 pip。
+ */
+export function deriveEditableRegionMm(
+	materialType: MaterialType,
+	params: DesignItemParams,
+): EditableRegionResult {
+	const explicit = params.editableRegionMm;
+	if (
+		explicit &&
+		Number.isFinite(explicit.left) &&
+		Number.isFinite(explicit.top) &&
+		Number.isFinite(explicit.width) &&
+		Number.isFinite(explicit.height) &&
+		explicit.width > 0 &&
+		explicit.height > 0
+	) {
+		return { ...explicit, source: "explicit_template" };
+	}
+
+	const p = withParamDefaults(params);
+	const w = p.finishedWidthMm;
+	const h = p.finishedHeightMm;
+
+	let insetL = p.safetyInsetMm;
+	let insetT = p.safetyInsetMm;
+	let insetR = p.safetyInsetMm;
+	let insetB = p.safetyInsetMm;
+
+	if (
+		materialType === "double_end_main_label" &&
+		(p.foldBackMm ?? 0) > 0
+	) {
+		const fb = p.foldBackMm ?? 0;
+		insetL = Math.max(insetL, fb);
+		insetR = Math.max(insetR, fb);
+	}
+
+	if (p.sewGuideOffsetMm > 0.5) {
+		insetT = Math.max(insetT, p.sewGuideOffsetMm + 1);
+	}
+
+	if (isSizeLabelType(materialType) && (p.sizePipMm ?? 0) > 0) {
+		insetB = Math.max(insetB, p.sizePipMm ?? 0);
+	}
+
+	const width = Math.max(0, w - insetL - insetR);
+	const height = Math.max(0, h - insetT - insetB);
+
+	return {
+		left: insetL,
+		top: insetT,
+		width,
+		height,
+		source: "finished_inset_fold_sew",
+	};
+}
