@@ -4,7 +4,6 @@ import {
 	GARMENT_FABRIC_PRESETS,
 	findGarmentFabricPreset,
 } from "../../../shared/garment-fabric-presets";
-import { ParamImagesPanel } from "./ParamImagesPanel";
 import type { ProductTypeSpec } from "../../../shared/product-types";
 
 interface ItemContentDrawerProps {
@@ -13,24 +12,17 @@ interface ItemContentDrawerProps {
 	productSpec?: ProductTypeSpec;
 	onChange: (patch: Partial<ItemContent>) => void;
 	saving?: boolean;
-	projectId?: string;
-	itemId?: string;
-	onUploadFlowComplete?: () => void;
 }
 
 /**
- * 右侧只留「画布不好做」的补充输入：长文案、必传图片。
- * Logo/品牌/尺码/符号/样式等已在画布就地改，此处不再重复。
+ * 右侧只留「画布不好做」的补充输入：洗标长文案等。
+ * 短文案、Logo/图标上传在「元素」列表行内编辑。
  */
 export function ItemContentDrawer({
 	materialType,
 	content,
-	productSpec,
 	onChange,
 	saving,
-	projectId,
-	itemId,
-	onUploadFlowComplete,
 }: ItemContentDrawerProps) {
 	const showComposition = isCareLabelType(materialType);
 	const showHangtagNote = false;
@@ -105,19 +97,6 @@ export function ItemContentDrawer({
 				) : null}
 			</section>
 
-			{projectId && itemId && onUploadFlowComplete && productSpec ? (
-				<section className="space-y-2 border-t border-line pt-3">
-					<p className="font-medium text-ink">必传图片</p>
-					<ParamImagesPanel
-						projectId={projectId}
-						itemId={itemId}
-						content={content}
-						params={productSpec.params}
-						requiredOnly
-						onUpdated={onUploadFlowComplete}
-					/>
-				</section>
-			) : null}
 		</div>
 	);
 }

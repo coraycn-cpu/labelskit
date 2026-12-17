@@ -2,10 +2,14 @@ import { useMemo, type CSSProperties } from "react";
 import type { DesignItemRecord } from "../../../shared/design";
 import {
 	clampElementRect,
+	extraIconParamKey,
+	extraIconSlotIdFromElementKey,
+	isExtraIconElementKey,
 	type CanvasElementKey,
 	type CanvasElementRect,
 	resolveCanvasElements,
 } from "../../../shared/canvas-element-layout";
+import { findParamImage, paramImageFileUrl } from "../../../shared/param-images";
 import { canvasContentPolicy } from "../../../shared/customer-canvas-policy";
 import type { ItemContent } from "../../../shared/item-content";
 import { CARE_SYMBOL_LABELS } from "../../../shared/item-content";
@@ -336,6 +340,33 @@ export function EditableRegionContent({
 						rect,
 						<img
 							src={logoImageUrl}
+							alt=""
+							className="h-full w-full object-contain"
+							draggable={false}
+						/>,
+					);
+				}
+
+				if (isExtraIconElementKey(key)) {
+					const slotId = extraIconSlotIdFromElementKey(key);
+					const asset = findParamImage(c, extraIconParamKey(slotId));
+					const iconUrl = asset
+						? paramImageFileUrl(asset.assetKey)
+						: undefined;
+					if (!iconUrl) {
+						return elementBox(
+							key,
+							rect,
+							<span className="flex h-full w-full items-center justify-center text-center text-[7px] text-brown">
+								上传图标
+							</span>,
+						);
+					}
+					return elementBox(
+						key,
+						rect,
+						<img
+							src={iconUrl}
 							alt=""
 							className="h-full w-full object-contain"
 							draggable={false}

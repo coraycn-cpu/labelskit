@@ -6,7 +6,12 @@ import type { MaterialType } from "./catalog";
 import type { CanvasContentPolicy } from "./customer-canvas-policy";
 import type { ItemContent } from "./item-content";
 
-export type CanvasElementKey =
+/** 附加图标槽数量上限（洗涤符号图、额外地标等） */
+export const MAX_EXTRA_ICON_SLOTS = 8;
+
+const EXTRA_ICON_ELEMENT_PREFIX = "extraIcon:" as const;
+
+export type CoreCanvasElementKey =
 	| "logoImage"
 	| "logoText"
 	| "brandName"
@@ -14,8 +19,10 @@ export type CanvasElementKey =
 	| "sizeLabel"
 	| "careSymbols";
 
-/** 右侧元素列表面板 / 图层面板显示名 */
-export const CANVAS_ELEMENT_LABELS: Record<CanvasElementKey, string> = {
+export type CanvasElementKey = CoreCanvasElementKey | `extraIcon:${string}`;
+
+/** 右侧元素列表面板 / 图层面板显示名（固定槽位） */
+export const CANVAS_ELEMENT_LABELS: Record<CoreCanvasElementKey, string> = {
 	logoImage: "Logo 图",
 	logoText: "文字",
 	brandName: "品牌名",
@@ -23,6 +30,46 @@ export const CANVAS_ELEMENT_LABELS: Record<CanvasElementKey, string> = {
 	sizeLabel: "尺码",
 	careSymbols: "洗涤符号",
 };
+
+export function isExtraIconElementKey(
+	key: string,
+): key is `extraIcon:${string}` {
+	return key.startsWith(EXTRA_ICON_ELEMENT_PREFIX);
+}
+
+export function extraIconSlotIdFromElementKey(
+	key: `extraIcon:${string}`,
+): string {
+	return key.slice(EXTRA_ICON_ELEMENT_PREFIX.length);
+}
+
+export function extraIconElementKey(slotId: string): `extraIcon:${string}` {
+	return `${EXTRA_ICON_ELEMENT_PREFIX}${slotId}`;
+}
+
+export function extraIconParamKey(slotId: string): string {
+	return `extraIcon_${slotId}`;
+}
+
+export function isExtraIconParamKey(paramKey: string): boolean {
+	return paramKey.startsWith("extraIcon_");
+}
+
+export function labelForCanvasElementKey(
+	key: CanvasElementKey,
+	extraIconOrdinal?: number,
+): string {
+	if (isExtraIconElementKey(key)) {
+		return extraIconOrdinal != null
+			? `图标 ${extraIconOrdinal + 1}`
+			: "图标";
+	}
+	return CANVAS_ELEMENT_LABELS[key];
+}
+
+export function formatCanvasElementPosition(rect: CanvasElementRect): string {
+	return `左 ${rect.xMm} · 上 ${rect.yMm} mm`;
+}
 
 export interface CanvasElementVisibilityContext {
 	policy: CanvasContentPolicy;
@@ -39,7 +86,7 @@ export interface CanvasElementRect {
 }
 
 export type CanvasElementsMap = Partial<
-	Record<CanvasElementKey, CanvasElementRect>
+	Record<string, CanvasElementRect>
 >;
 
 const MIN_W = 2;
@@ -158,6 +205,34 @@ export function defaultCanvasElements(
 	return map;
 }
 
+function defaultExtraIconRect(
+	regionW: number,
+	_regionH: number,
+	index: number,
+	zIndex: number,
+): CanvasElementRect {
+	const size = Math.min(10, Math.max(6, regionW * 0.2));
+	const pad = 0.6;
+	const col = index % 4;
+	const row = Math.floor(index / 4);
+	return {
+		xMm: pad + col * (size + pad),
+		yMm: pad + row * (size + pad),
+		widthMm: size,
+		heightMm: size,
+		zIndex,
+	};
+}
+
+function collectExtraIconSlotIds(content: ItemContent): string[] {
+	const stored = content.canvasElements ?? {};
+	const fromSlots = content.extraIconSlotIds ?? [];
+	const fromKeys = Object.keys(stored)
+		.filter(isExtraIconElementKey)
+		.map((k) => extraIconSlotIdFromElementKey(k));
+	return [...new Set([...fromSlots, ...fromKeys])];
+}
+
 export function resolveCanvasElements(
 	content: ItemContent,
 	materialType: MaterialType,
@@ -166,7 +241,7 @@ export function resolveCanvasElements(
 	policy: CanvasContentPolicy,
 	hasLogoImage: boolean,
 	logoRequired = false,
-): Record<CanvasElementKey, CanvasElementRect> {
+): Record<string, CanvasElementRect> {
 	const defaults = defaultCanvasElements(
 		materialType,
 		regionW,
@@ -175,18 +250,69 @@ export function resolveCanvasElements(
 		{ hasLogoImage, logoRequired },
 	);
 	const stored = content.canvasElements ?? {};
-	const keys = new Set<CanvasElementKey>([
+	const keys = new Set<string>([
 		...Object.keys(defaults),
-		...Object.keys(stored),
-	] as CanvasElementKey[]);
+		...Object.keys(stored).filter((k) => !isExtraIconElementKey(k)),
+	]);
 
-	const out: Partial<Record<CanvasElementKey, CanvasElementRect>> = {};
+	const out: Record<string, CanvasElementRect> = {};
 	for (const key of keys) {
-		const base = stored[key] ?? defaults[key];
+		const base = stored[key] ?? defaults[key as CoreCanvasElementKey];
 		if (!base) continue;
 		out[key] = clampElementRect(base, regionW, regionH);
 	}
-	return out as Record<CanvasElementKey, CanvasElementRect>;
+
+	const slotIds = collectExtraIconSlotIds(content);
+	let maxZ = Math.max(0, ...Object.values(out).map((r) => r.zIndex));
+	for (let i = 0; i < slotIds.length; i++) {
+		const id = slotIds[i];
+		const elKey = extraIconElementKey(id);
+		const base =
+			stored[elKey] ??
+			defaultExtraIconRect(regionW, regionH, i, maxZ + 1 + i);
+		out[elKey] = clampElementRect(base, regionW, regionH);
+	}
+
+	return out;
+}
+
+/** 在可编辑区内新增一个附加图标槽（须自行 merge 到 ItemContent）。 */
+export function buildAddExtraIconPatch(
+	content: ItemContent,
+	materialType: MaterialType,
+	regionW: number,
+	regionH: number,
+	policy: CanvasContentPolicy,
+	hasLogoImage: boolean,
+	logoRequired: boolean,
+): Partial<ItemContent> {
+	const slots = collectExtraIconSlotIds(content);
+	if (slots.length >= MAX_EXTRA_ICON_SLOTS) return {};
+
+	const id =
+		typeof crypto !== "undefined" && crypto.randomUUID
+			? crypto.randomUUID().replace(/-/g, "").slice(0, 10)
+			: `i${Date.now().toString(36)}`;
+
+	const elements = resolveCanvasElements(
+		content,
+		materialType,
+		regionW,
+		regionH,
+		policy,
+		hasLogoImage,
+		logoRequired,
+	);
+	const maxZ = Math.max(0, ...Object.values(elements).map((r) => r.zIndex));
+	const rect = defaultExtraIconRect(regionW, regionH, slots.length, maxZ + 1);
+
+	return {
+		extraIconSlotIds: [...slots, id],
+		canvasElements: {
+			...content.canvasElements,
+			[extraIconElementKey(id)]: rect,
+		},
+	};
 }
 
 export function mergeCanvasElementPatch(
@@ -201,6 +327,7 @@ export function canvasElementIsVisible(
 	key: CanvasElementKey,
 	ctx: CanvasElementVisibilityContext,
 ): boolean {
+	if (isExtraIconElementKey(key)) return true;
 	switch (key) {
 		case "logoImage":
 			if (!ctx.policy.logoImage) return false;
@@ -223,7 +350,7 @@ export function canvasElementIsVisible(
 /** 按 zIndex 降序（列表顶部 = 上层 / 前景）。 */
 export function sortCanvasElementKeysFrontFirst(
 	keys: CanvasElementKey[],
-	elements: Record<CanvasElementKey, CanvasElementRect>,
+	elements: Record<string, CanvasElementRect>,
 ): CanvasElementKey[] {
 	return [...keys].sort(
 		(a, b) => (elements[b]?.zIndex ?? 0) - (elements[a]?.zIndex ?? 0),
@@ -256,12 +383,11 @@ export function listPresentCanvasElementKeys(
 
 export function bumpZIndex(
 	elements: CanvasElementsMap,
-	key: CanvasElementKey,
+	key: string,
 	direction: "forward" | "back",
 ): CanvasElementsMap {
 	const rects = Object.entries(elements).filter(
-		(entry): entry is [CanvasElementKey, CanvasElementRect] =>
-			entry[1] != null,
+		(entry): entry is [string, CanvasElementRect] => entry[1] != null,
 	);
 	if (!rects.length) return elements;
 	const target = elements[key];

@@ -774,7 +774,8 @@ projectRoutes.post(
 
 		const spec = await getResolvedProductTypeSpec(db, item.materialType);
 		const paramDef = spec.params.find((p) => p.key === paramKey);
-		if (!paramDef || paramDef.imageRule === "none") {
+		const extraIconSlot = paramKey.startsWith("extraIcon_");
+		if ((!paramDef || paramDef.imageRule === "none") && !extraIconSlot) {
 			return c.json({ error: "param_image_not_allowed" }, 400);
 		}
 
