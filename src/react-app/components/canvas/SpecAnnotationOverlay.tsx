@@ -18,13 +18,49 @@ const SPEC_RED = "#b91c1c";
 const GUIDE_GREY = "#9ca3af";
 const GUIDE_FILL = "color-mix(in srgb, #9ca3af 12%, transparent)";
 
-/** 标外红色尺寸标注：极细字重，不抢版面 */
-const SPEC_DIM_LABEL_STYLE = {
-	fontFamily: "var(--font-body)",
-	fontWeight: 100,
-} as const;
-const SPEC_DIM_ARROW_FONT_SIZE = 8;
-const SPEC_DIM_CAPTION_FONT_SIZE = 7.5;
+/**
+ * 规格线稿红色尺寸字：不用 var(--font-body)（DM Sans 未加载 100/200，会回落到 400 显粗）。
+ * Inter 200 + Noto Sans SC 200 单独拉字重，仅用于本 overlay。
+ */
+export const SPEC_DIM_FONT_STACK =
+	'"Inter", "Helvetica Neue", "Noto Sans SC", system-ui, sans-serif';
+export const SPEC_DIM_FONT_WEIGHT = 200;
+const SPEC_DIM_ARROW_FONT_SIZE = 7;
+const SPEC_DIM_CAPTION_FONT_SIZE = 6.5;
+
+function SpecDimText({
+	x,
+	y,
+	textAnchor,
+	fontSize,
+	children,
+}: {
+	x: number;
+	y: number;
+	textAnchor: "start" | "middle" | "end";
+	fontSize: number;
+	children: string;
+}) {
+	return (
+		<text
+			x={x}
+			y={y}
+			textAnchor={textAnchor}
+			fill={SPEC_RED}
+			fontFamily={SPEC_DIM_FONT_STACK}
+			fontWeight={SPEC_DIM_FONT_WEIGHT}
+			fontSize={fontSize}
+			style={{
+				fontFamily: SPEC_DIM_FONT_STACK,
+				fontWeight: SPEC_DIM_FONT_WEIGHT,
+				fontSize,
+			}}
+			data-spec-dim-label
+		>
+			{children}
+		</text>
+	);
+}
 
 function mm(n: number): number {
 	return n * CANVAS_PX_PER_MM;
@@ -43,15 +79,14 @@ function dimArrowH(
 			<line x1={x1} y1={y} x2={x2} y2={y} />
 			<polygon points={`${x1},${y} ${x1 + 4},${y - 2.5} ${x1 + 4},${y + 2.5}`} />
 			<polygon points={`${x2},${y} ${x2 - 4},${y - 2.5} ${x2 - 4},${y + 2.5}`} />
-			<text
+			<SpecDimText
 				x={mid}
 				y={y - 4}
 				textAnchor="middle"
-				fill={SPEC_RED}
-				style={{ ...SPEC_DIM_LABEL_STYLE, fontSize: SPEC_DIM_ARROW_FONT_SIZE }}
+				fontSize={SPEC_DIM_ARROW_FONT_SIZE}
 			>
 				{label}
-			</text>
+			</SpecDimText>
 		</g>
 	);
 }
@@ -69,15 +104,14 @@ function dimArrowV(
 			<line x1={x} y1={y1} x2={x} y2={y2} />
 			<polygon points={`${x},${y1} ${x - 2.5},${y1 + 4} ${x + 2.5},${y1 + 4}`} />
 			<polygon points={`${x},${y2} ${x - 2.5},${y2 - 4} ${x + 2.5},${y2 - 4}`} />
-			<text
+			<SpecDimText
 				x={x + 5}
 				y={mid + 3}
 				textAnchor="start"
-				fill={SPEC_RED}
-				style={{ ...SPEC_DIM_LABEL_STYLE, fontSize: SPEC_DIM_ARROW_FONT_SIZE }}
+				fontSize={SPEC_DIM_ARROW_FONT_SIZE}
 			>
 				{label}
-			</text>
+			</SpecDimText>
 		</g>
 	);
 }
@@ -315,19 +349,15 @@ export function SpecAnnotationOverlay({
 				) : null}
 
 				{captions.map((l) => (
-					<text
+					<SpecDimText
 						key={l.key}
 						x={l.x}
 						y={l.y}
 						textAnchor={l.anchor}
-						fill={SPEC_RED}
-						style={{
-							...SPEC_DIM_LABEL_STYLE,
-							fontSize: SPEC_DIM_CAPTION_FONT_SIZE,
-						}}
+						fontSize={SPEC_DIM_CAPTION_FONT_SIZE}
 					>
 						{l.text}
-					</text>
+					</SpecDimText>
 				))}
 			</g>
 		</svg>
