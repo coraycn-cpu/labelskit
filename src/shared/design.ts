@@ -82,6 +82,16 @@ export interface DesignItemParams {
 	wovenTaxonomy?: WovenTaxonomyFields;
 	/** 工厂可读的一句规格摘要 */
 	wovenSpecSummary?: string;
+	/** 后台空白标可选：客户可编辑区（mm，相对成品左上）；缺省由画布推算 */
+	editableRegionMm?: EditableRegionMm;
+}
+
+/** 客户画板可编辑区矩形（毫米） */
+export interface EditableRegionMm {
+	left: number;
+	top: number;
+	width: number;
+	height: number;
 }
 
 export type DetailPreviewMode = "flat" | "fold" | "garment";

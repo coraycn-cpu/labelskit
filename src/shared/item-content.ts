@@ -4,7 +4,10 @@ import type { MaterialType } from "./catalog";
 import type { ItemUploadSource } from "./upload-source";
 import type { ParamImageAsset } from "./param-images";
 import {
+	defaultTextStyleForField,
 	mergeTextStylesMap,
+	TEXT_STYLE_FIELDS,
+	type TextStyleField,
 	type TextStylesMap,
 } from "./text-styles";
 
@@ -130,6 +133,28 @@ export function blankCustomerContentFields(): Pick<
 	};
 }
 
+function presetTextStylesForMaterial(
+	materialType: MaterialType,
+): TextStylesMap {
+	const fields: TextStyleField[] = [];
+	switch (materialType) {
+		case "single_end_size_label":
+			fields.push("sizeLabel");
+			break;
+		case "single_end_care_label":
+			fields.push("composition", "sizeLabel");
+			break;
+		default:
+			fields.push("logoText", "logoNote");
+			break;
+	}
+	const map: TextStylesMap = {};
+	for (const field of fields) {
+		map[field] = defaultTextStyleForField(field);
+	}
+	return map;
+}
+
 /** 模板进入项目时写入的公司展示预设（非客户交付值） */
 export function buildCompanyPresetContent(
 	materialType: MaterialType,
@@ -139,6 +164,7 @@ export function buildCompanyPresetContent(
 	const base = {
 		logoText: mark,
 		brandName: mark,
+		textStyles: presetTextStylesForMaterial(materialType),
 	};
 	switch (materialType) {
 		case "single_end_size_label":
@@ -152,6 +178,59 @@ export function buildCompanyPresetContent(
 		default:
 			return base;
 	}
+}
+
+/**
+ * 进入画板时：客户字段仍空，但把标种默认文案与样式写入可编辑槽（覆盖 companyPreset 展示）。
+ * 已有客户输入时不覆盖。
+ */
+export function seedCustomerCanvasDefaults(
+	content: ItemContent,
+	materialType: MaterialType,
+	brandName: string,
+	languages: string[],
+): ItemContent {
+	const defaults = defaultContentForMaterial(
+		materialType,
+		brandName,
+		languages,
+	);
+	const preset = content.companyPresetContent;
+	const patch: Partial<ItemContent> = {};
+
+	if (!content.logoText.trim() && defaults.logoText) {
+		patch.logoText = preset?.logoText ?? defaults.logoText;
+	}
+	if (!content.sizeLabel.trim() && defaults.sizeLabel) {
+		patch.sizeLabel = preset?.sizeLabel ?? defaults.sizeLabel;
+	}
+	if (!content.composition.trim() && defaults.composition) {
+		patch.composition = preset?.composition ?? defaults.composition;
+	}
+	if (
+		(!content.careSymbols || content.careSymbols.length === 0) &&
+		defaults.careSymbols.length
+	) {
+		patch.careSymbols =
+			preset?.careSymbols?.length
+				? [...preset.careSymbols]
+				: [...defaults.careSymbols];
+	}
+
+	const styleSeed = preset?.textStyles ?? presetTextStylesForMaterial(materialType);
+	const nextStyles: TextStylesMap = { ...(content.textStyles ?? {}) };
+	for (const field of TEXT_STYLE_FIELDS) {
+		if (!nextStyles[field] && styleSeed[field]) {
+			nextStyles[field] = styleSeed[field];
+		}
+	}
+	if (Object.keys(nextStyles).length > 0) {
+		patch.textStyles = nextStyles;
+	}
+
+	if (Object.keys(patch).length === 0) return content;
+	const next = mergeItemContent(content, patch);
+	return next;
 }
 
 /** 模板进入：客户字段留空，公司展示写入 companyPresetContent */

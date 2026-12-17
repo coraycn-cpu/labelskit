@@ -43,6 +43,7 @@ import {
 	type TextStyleField,
 } from "../../../shared/text-styles";
 import { canvasContentPolicy } from "../../../shared/customer-canvas-policy";
+import { deriveEditableRegionMm } from "../../../shared/canvas-editable-region";
 import { suiteLayoutOffsetMm } from "../../lib/canvas-ui-storage";
 import { TextStyleControls } from "./TextStyleControls";
 
@@ -629,7 +630,7 @@ function CanvasLabelItem({
 	const bounds = productSpec.dimensionBounds;
 	const w = p.finishedWidthMm;
 	const h = p.finishedHeightMm;
-	const inset = p.safetyInsetMm;
+	const editableRegion = deriveEditableRegionMm(item.materialType, item.params);
 	const visual = item.content.canvasVisual ?? {};
 
 	const allowContentEdit = selected && (guidesEditable || liteMode);
@@ -917,18 +918,26 @@ function CanvasLabelItem({
 					{dimLabel}
 				</span>
 			) : null}
+			{showGuides ? (
+				<div
+					className="pointer-events-none absolute border-2 border-dashed border-ochre/90"
+					style={{
+						left: mmToPx(editableRegion.left),
+						top: mmToPx(editableRegion.top),
+						width: mmToPx(editableRegion.width),
+						height: mmToPx(editableRegion.height),
+					}}
+					aria-label={`可编辑区 ${editableRegion.width.toFixed(1)}×${editableRegion.height.toFixed(1)} mm`}
+				>
+					<span
+						className={`absolute -top-3 left-0 text-[7px] tracking-wide ${darkLabel ? "text-paper/70" : "text-ochre"}`}
+					>
+						可编辑区
+					</span>
+				</div>
+			) : null}
 			{showGuides && previewMode === "sewn" ? (
 				<>
-					<div
-						className="pointer-events-none absolute border border-dashed border-ochre/90"
-						style={{
-							left: mmToPx(inset),
-							top: mmToPx(inset),
-							width: mmToPx(Math.max(0, w - inset * 2)),
-							height: mmToPx(Math.max(0, h - inset * 2)),
-						}}
-						aria-hidden
-					/>
 					{hasEndFoldZones(p.foldMethod, item.materialType) &&
 					(p.foldBackMm ?? 0) > 0 ? (
 						<>
@@ -1040,19 +1049,31 @@ function CanvasLabelItem({
 					/>
 				</>
 			) : null}
-			<LabelContentPreview
-				item={item}
-				productSpec={productSpec}
-				widthMm={w}
-				heightMm={h}
-				editable={allowContentEdit}
-				contentPolicy={liteMode ? canvasContentPolicy(item.materialType) : undefined}
-				logoImageUrl={previewImages.logoUrl}
-				darkSurface={darkLabel}
-				selectedTextField={selectedTextField}
-				onSelectTextField={setSelectedTextField}
-				onContentChange={onContentChange}
-			/>
+			<div
+				className="absolute overflow-hidden"
+				style={{
+					left: mmToPx(editableRegion.left),
+					top: mmToPx(editableRegion.top),
+					width: mmToPx(editableRegion.width),
+					height: mmToPx(editableRegion.height),
+				}}
+			>
+				<LabelContentPreview
+					item={item}
+					productSpec={productSpec}
+					widthMm={editableRegion.width}
+					heightMm={editableRegion.height}
+					editable={allowContentEdit}
+					contentPolicy={
+						liteMode ? canvasContentPolicy(item.materialType) : undefined
+					}
+					logoImageUrl={previewImages.logoUrl}
+					darkSurface={darkLabel}
+					selectedTextField={selectedTextField}
+					onSelectTextField={setSelectedTextField}
+					onContentChange={onContentChange}
+				/>
+			</div>
 		</div>
 		</div>
 	);
