@@ -75,3 +75,5 @@ export function deriveEditableRegionMm(
 		source: "finished_inset_fold_sew",
 	};
 }
+
+export { editableRegionSizeHint } from "./canvas-element-layout";

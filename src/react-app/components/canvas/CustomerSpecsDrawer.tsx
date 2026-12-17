@@ -11,7 +11,10 @@ import {
 	withParamDefaults,
 } from "../../../shared/item-params";
 import { customerProductionFormSchemaFor } from "../../../shared/parameter-schemas";
-import { deriveEditableRegionMm } from "../../../shared/canvas-editable-region";
+import {
+	deriveEditableRegionMm,
+	editableRegionSizeHint,
+} from "../../../shared/canvas-editable-region";
 import {
 	FIX_METHOD_LABELS,
 	WOVEN_FOLD_LABELS,
@@ -119,14 +122,17 @@ export function CustomerSpecsDrawer({
 				</p>
 			</section>
 
-			<section className="space-y-1 rounded-[var(--radius-sm)] border border-dashed border-ochre/60 px-2 py-1.5">
-				<p className="text-brown">可编辑区（参考）</p>
+			<section className="space-y-1 rounded-[var(--radius-sm)] border border-ochre/50 bg-ochre/10 px-2 py-1.5">
+				<p className="font-medium text-ink">可编辑区</p>
 				<p className="tabular-nums text-ink">
 					{region.width.toFixed(1)}×{region.height.toFixed(1)} mm
 					<span className="text-brown">
 						{" "}
-						· 距边 ({region.left.toFixed(1)}, {region.top.toFixed(1)})
+						· 起点 ({region.left.toFixed(1)}, {region.top.toFixed(1)}) mm
 					</span>
+				</p>
+				<p className="text-[length:var(--text-meta)] text-brown/90">
+					{editableRegionSizeHint()}
 				</p>
 			</section>
 

@@ -3,6 +3,7 @@
 import type { MaterialType } from "./catalog";
 import type { ItemUploadSource } from "./upload-source";
 import type { ParamImageAsset } from "./param-images";
+import type { CanvasElementsMap } from "./canvas-element-layout";
 import {
 	defaultTextStyleForField,
 	mergeTextStylesMap,
@@ -34,6 +35,8 @@ export interface ItemContent {
 	 * 不写入 companyPresetContent；合并时深合并单字段。
 	 */
 	textStyles?: TextStylesMap;
+	/** 可编辑区内各元素的毫米布局（相对可编辑区左上角） */
+	canvasElements?: CanvasElementsMap;
 	/** Phase 8：上传识别与确认状态（非可生产源文件） */
 	uploadSource?: ItemUploadSource;
 	/** 按产品参数键存 R2 参考图 / 必传图 */
@@ -101,6 +104,7 @@ export function mergeItemContent(
 	const {
 		companyPresetContent: _dropped,
 		textStyles: textStylesPatch,
+		canvasElements: canvasElementsPatch,
 		...customerPatch
 	} = patch;
 	const next: ItemContent = {
@@ -110,6 +114,12 @@ export function mergeItemContent(
 	};
 	if (textStylesPatch !== undefined) {
 		next.textStyles = mergeTextStylesMap(current.textStyles, textStylesPatch);
+	}
+	if (canvasElementsPatch !== undefined) {
+		next.canvasElements = {
+			...current.canvasElements,
+			...canvasElementsPatch,
+		};
 	}
 	return next;
 }
