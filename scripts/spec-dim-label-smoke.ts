@@ -23,5 +23,11 @@ const source = readFileSync(overlayPath, "utf8");
 assert.match(source, /fontWeight=\{SPEC_DIM_FONT_WEIGHT\}/);
 assert.match(source, /fontFamily=\{SPEC_DIM_FONT_STACK\}/);
 assert.doesNotMatch(source, /fontWeight:\s*100/);
+assert.doesNotMatch(source, /fontWeight:\s*500/);
+/** 关尺寸时不得用 captions 旁路仍显示红色 mm 字 */
+assert.doesNotMatch(source, /!useDimArrows/);
+assert.doesNotMatch(source, /!showDimArrows/);
+assert.doesNotMatch(source, /captions\.map/);
+assert.match(source, /showDimLabels && foldBack/);
 
 console.log("spec-dim-label-smoke: ok");
