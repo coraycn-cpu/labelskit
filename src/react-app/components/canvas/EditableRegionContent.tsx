@@ -1,0 +1,577 @@
+import { useMemo, useState, type CSSProperties } from "react";
+import type { DesignItemRecord } from "../../../shared/design";
+import {
+	bumpZIndex,
+	clampElementRect,
+	type CanvasElementKey,
+	type CanvasElementRect,
+	resolveCanvasElements,
+} from "../../../shared/canvas-element-layout";
+import { canvasContentPolicy } from "../../../shared/customer-canvas-policy";
+import type { ItemContent } from "../../../shared/item-content";
+import { CARE_SYMBOL_LABELS } from "../../../shared/item-content";
+import {
+	effectiveCareSymbols,
+	effectiveContentText,
+	missingCustomerFieldCodes,
+} from "../../../shared/item-definition";
+import { CANVAS_PX_PER_MM } from "../../../shared/canvas-ui";
+import type { ProductTypeSpec } from "../../../shared/product-types";
+import {
+	resolveTextStyle,
+	textStyleToCss,
+	type TextStyleField,
+} from "../../../shared/text-styles";
+
+type ResizeEdge = "n" | "s" | "e" | "w" | "ne" | "nw" | "se" | "sw";
+
+const ELEMENT_FIELD: Partial<Record<CanvasElementKey, TextStyleField>> = {
+	logoText: "logoText",
+	brandName: "brandName",
+	composition: "composition",
+	sizeLabel: "sizeLabel",
+};
+
+function mmToPx(mm: number): number {
+	return mm * CANVAS_PX_PER_MM;
+}
+
+function missingRing(missing: boolean, selected: boolean): string {
+	if (selected) return "ring-1 ring-brick/80 bg-brick/5";
+	if (missing) return "bg-brick/8 outline outline-1 outline-brick/50";
+	return "";
+}
+
+interface Props {
+	item: DesignItemRecord;
+	productSpec: ProductTypeSpec;
+	widthMm: number;
+	heightMm: number;
+	pxPerMm: number;
+	editable: boolean;
+	logoImageUrl?: string;
+	darkSurface?: boolean;
+	selectedTextField: TextStyleField | null;
+	onSelectTextField: (field: TextStyleField | null) => void;
+	onContentChange: (patch: Partial<ItemContent>) => void;
+}
+
+export function EditableRegionContent({
+	item,
+	productSpec,
+	widthMm,
+	heightMm,
+	pxPerMm,
+	editable,
+	logoImageUrl,
+	darkSurface = false,
+	selectedTextField,
+	onSelectTextField,
+	onContentChange,
+}: Props) {
+	const c = item.content;
+	const mt = item.materialType;
+	const policy = canvasContentPolicy(mt);
+	const missing = missingCustomerFieldCodes(
+		item.params,
+		c,
+		productSpec,
+	);
+	const hasLogoImage = Boolean(logoImageUrl);
+	const elements = useMemo(
+		() =>
+			resolveCanvasElements(
+				c,
+				mt,
+				widthMm,
+				heightMm,
+				policy,
+				hasLogoImage,
+				missing.has("logo_image"),
+			),
+		[c, mt, widthMm, heightMm, policy, hasLogoImage, missing],
+	);
+
+	const [selectedElement, setSelectedElement] =
+		useState<CanvasElementKey | null>(null);
+
+	const displayLogoText = effectiveContentText(c, "logoText");
+	const displayBrand = effectiveContentText(c, "brandName");
+	const displayComposition = effectiveContentText(c, "composition");
+	const displaySize = effectiveContentText(c, "sizeLabel");
+	const careSymbols = effectiveCareSymbols(c);
+	const care = careSymbols
+		.map((s) => CARE_SYMBOL_LABELS[s] ?? s)
+		.join(" ");
+
+	const muted = darkSurface ? "text-paper/70" : "text-brown/60";
+	const secondary = darkSurface ? "text-paper/85" : "text-brown";
+	const primary = darkSurface ? "text-paper" : "text-ink";
+
+	function patchElement(key: CanvasElementKey, rect: CanvasElementRect) {
+		onContentChange({
+			canvasElements: {
+				[key]: clampElementRect(rect, widthMm, heightMm),
+			},
+		});
+	}
+
+	function selectElement(key: CanvasElementKey | null) {
+		setSelectedElement(key);
+		const field = key ? ELEMENT_FIELD[key] : undefined;
+		onSelectTextField(field ?? null);
+	}
+
+	function startDrag(
+		e: React.PointerEvent,
+		key: CanvasElementKey,
+		rect: CanvasElementRect,
+	) {
+		if (!editable) return;
+		e.stopPropagation();
+		e.preventDefault();
+		const el = e.currentTarget as HTMLElement;
+		el.setPointerCapture(e.pointerId);
+		const startX = e.clientX;
+		const startY = e.clientY;
+		const originX = rect.xMm;
+		const originY = rect.yMm;
+
+		const onMove = (ev: PointerEvent) => {
+			const dx = (ev.clientX - startX) / pxPerMm;
+			const dy = (ev.clientY - startY) / pxPerMm;
+			patchElement(key, {
+				...rect,
+				xMm: originX + dx,
+				yMm: originY + dy,
+			});
+		};
+		const onUp = () => {
+			el.releasePointerCapture(e.pointerId);
+			window.removeEventListener("pointermove", onMove);
+			window.removeEventListener("pointerup", onUp);
+		};
+		window.addEventListener("pointermove", onMove);
+		window.addEventListener("pointerup", onUp);
+	}
+
+	function startResize(
+		e: React.PointerEvent,
+		key: CanvasElementKey,
+		rect: CanvasElementRect,
+		edge: ResizeEdge,
+	) {
+		if (!editable) return;
+		e.stopPropagation();
+		e.preventDefault();
+		const startX = e.clientX;
+		const startY = e.clientY;
+		const start = { ...rect };
+
+		const onMove = (ev: PointerEvent) => {
+			const dx = (ev.clientX - startX) / pxPerMm;
+			const dy = (ev.clientY - startY) / pxPerMm;
+			let { xMm, yMm, widthMm: w, heightMm: h } = start;
+			if (edge.includes("e")) w = start.widthMm + dx;
+			if (edge.includes("w")) {
+				w = start.widthMm - dx;
+				xMm = start.xMm + dx;
+			}
+			if (edge.includes("s")) h = start.heightMm + dy;
+			if (edge.includes("n")) {
+				h = start.heightMm - dy;
+				yMm = start.yMm + dy;
+			}
+			patchElement(key, {
+				...start,
+				xMm,
+				yMm,
+				widthMm: w,
+				heightMm: h,
+			});
+		};
+		const onUp = () => {
+			window.removeEventListener("pointermove", onMove);
+			window.removeEventListener("pointerup", onUp);
+		};
+		window.addEventListener("pointermove", onMove);
+		window.addEventListener("pointerup", onUp);
+	}
+
+	function fieldCss(field: TextStyleField): CSSProperties {
+		const resolved = resolveTextStyle(
+			c.textStyles,
+			c.companyPresetContent?.textStyles,
+			field,
+		);
+		const css = textStyleToCss(resolved, CANVAS_PX_PER_MM);
+		const hasOwnColor =
+			Boolean(c.textStyles?.[field]?.color) ||
+			Boolean(c.companyPresetContent?.textStyles?.[field]?.color);
+		if (darkSurface && !hasOwnColor) {
+			css.color = "#f5f2eb";
+		}
+		return css;
+	}
+
+	const careLayout = mt === "single_end_care_label";
+	const sortedKeys = (
+		Object.keys(elements) as CanvasElementKey[]
+	).sort((a, b) => (elements[a]?.zIndex ?? 0) - (elements[b]?.zIndex ?? 0));
+
+	const handleClass =
+		"absolute z-20 box-border h-2 w-2 border border-brick bg-paper shadow-sm";
+
+	function renderResizeHandles(key: CanvasElementKey, rect: CanvasElementRect) {
+		if (!editable || selectedElement !== key) return null;
+		const edges: ResizeEdge[] = ["nw", "ne", "sw", "se"];
+		const pos: Record<ResizeEdge, string> = {
+			nw: "left-0 top-0 -translate-x-1/2 -translate-y-1/2 cursor-nwse-resize",
+			ne: "right-0 top-0 translate-x-1/2 -translate-y-1/2 cursor-nesw-resize",
+			sw: "bottom-0 left-0 -translate-x-1/2 translate-y-1/2 cursor-nesw-resize",
+			se: "right-0 bottom-0 translate-x-1/2 translate-y-1/2 cursor-nwse-resize",
+			n: "",
+			s: "",
+			e: "",
+			w: "",
+		};
+		return edges.map((edge) => (
+			<div
+				key={edge}
+				data-resize-handle="element"
+				className={`${handleClass} ${pos[edge]}`}
+				onPointerDown={(e) => startResize(e, key, rect, edge)}
+			/>
+		));
+	}
+
+	function elementBox(
+		key: CanvasElementKey,
+		rect: CanvasElementRect,
+		children: React.ReactNode,
+		opts?: { missing?: boolean; cursor?: string },
+	) {
+		const selected =
+			selectedElement === key ||
+			(ELEMENT_FIELD[key] != null &&
+				selectedTextField === ELEMENT_FIELD[key]);
+		return (
+			<div
+				key={key}
+				data-canvas-element={key}
+				className={`absolute overflow-hidden ${opts?.cursor ?? (editable ? "cursor-move" : "")} ${missingRing(Boolean(opts?.missing), selected)}`}
+				style={{
+					left: mmToPx(rect.xMm),
+					top: mmToPx(rect.yMm),
+					width: mmToPx(rect.widthMm),
+					height: mmToPx(rect.heightMm),
+					zIndex: rect.zIndex,
+				}}
+				onPointerDown={(e) => {
+					if (
+						(e.target as HTMLElement).closest(
+							"input, textarea, select, button, [data-resize-handle]",
+						)
+					) {
+						selectElement(key);
+						return;
+					}
+					selectElement(key);
+					startDrag(e, key, rect);
+				}}
+				onClick={(e) => e.stopPropagation()}
+			>
+				{children}
+				{renderResizeHandles(key, rect)}
+			</div>
+		);
+	}
+
+	const CARE_OPTIONS = Object.keys(CARE_SYMBOL_LABELS);
+
+	return (
+		<div
+			className={`relative h-full w-full ${primary} ${editable ? "" : "pointer-events-none"}`}
+			onPointerDown={(e) => {
+				if (e.target === e.currentTarget) selectElement(null);
+			}}
+		>
+			{careLayout ? (
+				<>
+					<div
+						className="pointer-events-none absolute inset-x-1 border-t border-dashed border-brown/20"
+						style={{ top: "30%" }}
+						aria-hidden
+					/>
+					<div
+						className="pointer-events-none absolute inset-x-1 border-t border-dashed border-brown/20"
+						style={{ top: "62%" }}
+						aria-hidden
+					/>
+				</>
+			) : null}
+
+			{editable && selectedElement ? (
+				<div
+					data-canvas-chrome="z-order"
+					className="pointer-events-none absolute right-0 top-0 z-50 flex gap-0.5 p-0.5 [&_button]:pointer-events-auto"
+					onPointerDown={(e) => e.stopPropagation()}
+				>
+					<button
+						type="button"
+						className="rounded border border-line bg-paper/95 px-1 py-0.5 text-[8px] text-brown hover:border-brick"
+						onClick={() => {
+							onContentChange({
+								canvasElements: bumpZIndex(
+									{ ...elements, ...c.canvasElements },
+									selectedElement,
+									"forward",
+								),
+							});
+						}}
+					>
+						前移
+					</button>
+					<button
+						type="button"
+						className="rounded border border-line bg-paper/95 px-1 py-0.5 text-[8px] text-brown hover:border-brick"
+						onClick={() => {
+							onContentChange({
+								canvasElements: bumpZIndex(
+									{ ...elements, ...c.canvasElements },
+									selectedElement,
+									"back",
+								),
+							});
+						}}
+					>
+						后移
+					</button>
+				</div>
+			) : null}
+
+			{sortedKeys.map((key) => {
+				const rect = elements[key];
+				if (!rect) return null;
+
+				if (key === "logoImage") {
+					if (policy.logoImage === false) return null;
+					if (!logoImageUrl) {
+						if (!missing.has("logo_image")) return null;
+						return elementBox(
+							key,
+							rect,
+							<span className="flex h-full w-full items-center justify-center text-center text-[8px] text-brick">
+								须上传 Logo
+							</span>,
+							{ missing: true },
+						);
+					}
+					return elementBox(
+						key,
+						rect,
+						<img
+							src={logoImageUrl}
+							alt=""
+							className="h-full w-full object-contain"
+							draggable={false}
+						/>,
+					);
+				}
+
+				if (key === "logoText" && policy.logoText !== false) {
+					const field = "logoText";
+					return elementBox(
+						key,
+						rect,
+						editable ? (
+							<input
+								className="h-full w-full border-0 bg-transparent p-0 text-center outline-none"
+								style={fieldCss(field)}
+								value={c.logoText}
+								placeholder={displayLogoText || "Logo 文字"}
+								onPointerDown={(e) => e.stopPropagation()}
+								onFocus={() => {
+									selectElement(key);
+									onSelectTextField(field);
+								}}
+								onChange={(e) =>
+									onContentChange({ logoText: e.target.value })
+								}
+							/>
+						) : (
+							<span
+								className="block h-full w-full truncate text-center tracking-wide"
+								style={fieldCss(field)}
+							>
+								{displayLogoText || "Logo 文字"}
+							</span>
+						),
+						{ missing: !c.logoText.trim() },
+					);
+				}
+
+				if (key === "brandName" && policy.brandName) {
+					const field = "brandName";
+					return elementBox(
+						key,
+						rect,
+						editable ? (
+							<input
+								className="h-full w-full border-0 bg-transparent p-0 text-center outline-none"
+								style={fieldCss(field)}
+								value={c.brandName}
+								onPointerDown={(e) => e.stopPropagation()}
+								onFocus={() => {
+									selectElement(key);
+									onSelectTextField(field);
+								}}
+								onChange={(e) =>
+									onContentChange({ brandName: e.target.value })
+								}
+							/>
+						) : (
+							<span
+								className="block h-full w-full truncate text-center"
+								style={fieldCss(field)}
+							>
+								{displayBrand}
+							</span>
+						),
+						{
+							missing:
+								missing.has("brand_name") ||
+								missing.has("brand_logo_text"),
+						},
+					);
+				}
+
+				if (key === "composition" && policy.composition) {
+					const field = "composition";
+					return elementBox(
+						key,
+						rect,
+						editable ? (
+							<textarea
+								className="h-full w-full resize-none border-0 bg-transparent p-0 text-center text-[9px] leading-snug outline-none"
+								style={fieldCss(field)}
+								value={c.composition}
+								rows={3}
+								onPointerDown={(e) => e.stopPropagation()}
+								onFocus={() => {
+									selectElement(key);
+									onSelectTextField(field);
+								}}
+								onChange={(e) =>
+									onContentChange({ composition: e.target.value })
+								}
+							/>
+						) : (
+							<span
+								className="line-clamp-6 block break-words text-[9px] leading-snug"
+								style={fieldCss(field)}
+							>
+								{displayComposition}
+							</span>
+						),
+						{ missing: missing.has("composition") },
+					);
+				}
+
+				if (key === "sizeLabel" && policy.sizeLabel) {
+					const field = "sizeLabel";
+					return elementBox(
+						key,
+						rect,
+						editable ? (
+							<input
+								className="h-full w-full border-0 bg-transparent p-0 text-center outline-none"
+								style={fieldCss(field)}
+								value={c.sizeLabel}
+								onPointerDown={(e) => e.stopPropagation()}
+								onFocus={() => {
+									selectElement(key);
+									onSelectTextField(field);
+								}}
+								onChange={(e) =>
+									onContentChange({ sizeLabel: e.target.value })
+								}
+							/>
+						) : (
+							<span
+								className="block h-full w-full truncate text-center"
+								style={fieldCss(field)}
+							>
+								{displaySize}
+							</span>
+						),
+						{ missing: missing.has("single_end_size_label") },
+					);
+				}
+
+				if (key === "careSymbols" && policy.careSymbols) {
+					return elementBox(
+						key,
+						rect,
+						<div className="flex h-full w-full flex-col items-center justify-end gap-0.5 overflow-hidden p-0.5">
+							{!editable && care ? (
+								<span
+									className={`truncate text-[9px] ${secondary} ${missing.has("care_symbols") ? "text-brick" : ""}`}
+								>
+									{care}
+								</span>
+							) : null}
+							{editable ? (
+								<div className="flex max-h-full flex-wrap justify-center gap-0.5 overflow-y-auto">
+									{CARE_OPTIONS.map((sym) => {
+										const on = c.careSymbols.includes(sym);
+										return (
+											<button
+												key={sym}
+												type="button"
+												className={`rounded border px-0.5 text-[7px] ${on ? "border-brick bg-brick/15 text-ink" : darkSurface ? "border-paper/40 text-paper/80" : "border-line text-brown/70"}`}
+												onPointerDown={(e) =>
+													e.stopPropagation()
+												}
+												onClick={() => {
+													const next = on
+														? c.careSymbols.filter(
+																(s) => s !== sym,
+															)
+														: [...c.careSymbols, sym];
+													onContentChange({
+														careSymbols: next,
+													});
+												}}
+											>
+												{CARE_SYMBOL_LABELS[sym]}
+											</button>
+										);
+									})}
+								</div>
+							) : null}
+							{mt === "single_end_care_label" &&
+							policy.sizeLabel &&
+							editable ? (
+								<input
+									className={`w-full border-0 bg-transparent p-0 text-center text-[8px] outline-none ${muted}`}
+									value={c.sizeLabel}
+									placeholder={displaySize}
+									onPointerDown={(e) => e.stopPropagation()}
+									onChange={(e) =>
+										onContentChange({
+											sizeLabel: e.target.value,
+										})
+									}
+								/>
+							) : null}
+						</div>,
+						{ missing: missing.has("care_symbols") },
+					);
+				}
+
+				return null;
+			})}
+		</div>
+	);
+}

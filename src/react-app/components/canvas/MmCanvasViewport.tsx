@@ -14,7 +14,6 @@ import {
 } from "../../../shared/canvas-ui";
 import { SpecAnnotationOverlay } from "./SpecAnnotationOverlay";
 import type { ItemContent } from "../../../shared/item-content";
-import { CARE_SYMBOL_LABELS } from "../../../shared/item-content";
 import {
 	MAX_SEAM_ALLOWANCE_MM,
 	recalcExpandedDimensions,
@@ -28,24 +27,18 @@ import {
 	inferBaseColorFromMaterial,
 	isDarkBaseColor,
 } from "../../../shared/canvas-color-swatches";
-import {
-	effectiveCareSymbols,
-	effectiveContentText,
-	missingCustomerFieldCodes,
-} from "../../../shared/item-definition";
 import { resolveCanvasPreviewImages } from "../../../shared/param-images";
 import type { ProductTypeSpec } from "../../../shared/product-types";
 import { getProductTypeSpec } from "../../../shared/product-types";
 import {
 	resolveTextStyle,
-	textStyleToCss,
 	type TextStyle,
 	type TextStyleField,
 } from "../../../shared/text-styles";
-import { canvasContentPolicy } from "../../../shared/customer-canvas-policy";
 import { deriveEditableRegionMm } from "../../../shared/canvas-editable-region";
 import { suiteLayoutOffsetMm } from "../../lib/canvas-ui-storage";
 import { TextStyleControls } from "./TextStyleControls";
+import { EditableRegionContent } from "./EditableRegionContent";
 
 interface ViewportProps {
 	items: DesignItemRecord[];
@@ -799,6 +792,7 @@ function CanvasLabelItem({
 		if (target.closest("[data-guide-handle]")) return;
 		if (target.closest("[data-canvas-chrome]")) return;
 		if (target.closest("[data-text-style-toolbar]")) return;
+		if (target.closest("[data-canvas-element]")) return;
 		// 文案/符号就地编辑区不启动拖移，其余命中区可点选并拖移
 		if (target.closest("input, textarea, select, button")) {
 			onSelect();
@@ -919,22 +913,68 @@ function CanvasLabelItem({
 				</span>
 			) : null}
 			{showGuides ? (
-				<div
-					className="pointer-events-none absolute border-2 border-dashed border-ochre/90"
-					style={{
-						left: mmToPx(editableRegion.left),
-						top: mmToPx(editableRegion.top),
-						width: mmToPx(editableRegion.width),
-						height: mmToPx(editableRegion.height),
-					}}
-					aria-label={`可编辑区 ${editableRegion.width.toFixed(1)}×${editableRegion.height.toFixed(1)} mm`}
-				>
-					<span
-						className={`absolute -top-3 left-0 text-[7px] tracking-wide ${darkLabel ? "text-paper/70" : "text-ochre"}`}
+				<>
+					<div
+						className="pointer-events-none absolute bg-ink/[0.06]"
+						style={{
+							left: 0,
+							top: 0,
+							width: mmToPx(w),
+							height: mmToPx(editableRegion.top),
+						}}
+						aria-hidden
+					/>
+					<div
+						className="pointer-events-none absolute bg-ink/[0.06]"
+						style={{
+							left: 0,
+							top: mmToPx(editableRegion.top + editableRegion.height),
+							width: mmToPx(w),
+							height: mmToPx(
+								Math.max(0, h - editableRegion.top - editableRegion.height),
+							),
+						}}
+						aria-hidden
+					/>
+					<div
+						className="pointer-events-none absolute bg-ink/[0.06]"
+						style={{
+							left: 0,
+							top: mmToPx(editableRegion.top),
+							width: mmToPx(editableRegion.left),
+							height: mmToPx(editableRegion.height),
+						}}
+						aria-hidden
+					/>
+					<div
+						className="pointer-events-none absolute bg-ink/[0.06]"
+						style={{
+							left: mmToPx(editableRegion.left + editableRegion.width),
+							top: mmToPx(editableRegion.top),
+							width: mmToPx(
+								Math.max(0, w - editableRegion.left - editableRegion.width),
+							),
+							height: mmToPx(editableRegion.height),
+						}}
+						aria-hidden
+					/>
+					<div
+						className="pointer-events-none absolute border border-ochre/55 bg-ochre/14"
+						style={{
+							left: mmToPx(editableRegion.left),
+							top: mmToPx(editableRegion.top),
+							width: mmToPx(editableRegion.width),
+							height: mmToPx(editableRegion.height),
+						}}
+						aria-label={`可编辑区 ${editableRegion.width.toFixed(1)}×${editableRegion.height.toFixed(1)} mm`}
 					>
-						可编辑区
-					</span>
-				</div>
+						<span
+							className={`absolute -top-3 left-0 max-w-[min(140px,90%)] text-[7px] leading-tight tracking-wide ${darkLabel ? "text-paper/75" : "text-ochre"}`}
+						>
+							可编辑区 · 成品内缩避折位/车缝
+						</span>
+					</div>
+				</>
 			) : null}
 			{showGuides && previewMode === "sewn" ? (
 				<>
@@ -1058,15 +1098,13 @@ function CanvasLabelItem({
 					height: mmToPx(editableRegion.height),
 				}}
 			>
-				<LabelContentPreview
+				<EditableRegionContent
 					item={item}
 					productSpec={productSpec}
 					widthMm={editableRegion.width}
 					heightMm={editableRegion.height}
+					pxPerMm={pxPerMm}
 					editable={allowContentEdit}
-					contentPolicy={
-						liteMode ? canvasContentPolicy(item.materialType) : undefined
-					}
 					logoImageUrl={previewImages.logoUrl}
 					darkSurface={darkLabel}
 					selectedTextField={selectedTextField}
@@ -1076,293 +1114,5 @@ function CanvasLabelItem({
 			</div>
 		</div>
 		</div>
-	);
-}
-
-const CARE_OPTIONS = Object.keys(CARE_SYMBOL_LABELS);
-
-function missingRing(missing: boolean): string {
-	return missing
-		? "rounded-sm outline outline-1 outline-dashed outline-brick/80 bg-brick/5"
-		: "";
-}
-
-function LabelContentPreview({
-	item,
-	productSpec,
-	widthMm: _widthMm,
-	editable,
-	contentPolicy,
-	logoImageUrl,
-	darkSurface = false,
-	selectedTextField,
-	onSelectTextField,
-	onContentChange,
-}: {
-	item: DesignItemRecord;
-	productSpec: ProductTypeSpec;
-	widthMm: number;
-	heightMm: number;
-	editable: boolean;
-	contentPolicy?: ReturnType<typeof canvasContentPolicy>;
-	logoImageUrl?: string;
-	darkSurface?: boolean;
-	selectedTextField: TextStyleField | null;
-	onSelectTextField: (field: TextStyleField | null) => void;
-	onContentChange: (patch: Partial<ItemContent>) => void;
-}) {
-	const c = item.content;
-	const mt = item.materialType;
-	const missing = missingCustomerFieldCodes(
-		item.params,
-		c,
-		productSpec,
-	);
-	const displayLogoText = effectiveContentText(c, "logoText");
-	const displayBrand = effectiveContentText(c, "brandName");
-	const displayComposition = effectiveContentText(c, "composition");
-	const displaySize = effectiveContentText(c, "sizeLabel");
-	const careSymbols = effectiveCareSymbols(c);
-	const care = careSymbols
-		.map((s) => CARE_SYMBOL_LABELS[s] ?? s)
-		.join(" ");
-	const muted = darkSurface ? "text-paper/70" : "text-brown/60";
-	const secondary = darkSurface ? "text-paper/85" : "text-brown";
-	const primary = darkSurface ? "text-paper" : "text-ink";
-	const presetHint = (usingPreset: boolean) => (usingPreset ? muted : "");
-
-	function fieldCss(field: TextStyleField): CSSProperties {
-		const resolved = resolveTextStyle(
-			c.textStyles,
-			c.companyPresetContent?.textStyles,
-			field,
-		);
-		const css = textStyleToCss(resolved, CANVAS_PX_PER_MM);
-		const hasOwnColor =
-			Boolean(c.textStyles?.[field]?.color) ||
-			Boolean(c.companyPresetContent?.textStyles?.[field]?.color);
-		if (darkSurface && !hasOwnColor) {
-			css.color = "#f5f2eb";
-		}
-		return css;
-	}
-
-	function inlineField(
-		field: TextStyleField,
-		displayValue: string,
-		storedValue: string,
-		onSave: (v: string) => void,
-		className: string,
-		multiline = false,
-		isMissing = false,
-		usingPreset = false,
-		placeholder?: string,
-	) {
-		const value = editable ? storedValue : displayValue;
-		const selected = selectedTextField === field;
-		const style = fieldCss(field);
-		const selectedRing = selected
-			? "ring-1 ring-brick/70 bg-brick/5"
-			: "";
-		if (!editable) {
-			return (
-				<span
-					className={`${className} ${presetHint(usingPreset)} ${missingRing(isMissing)} ${selectedRing}`}
-					style={style}
-				>
-					{displayValue || placeholder}
-				</span>
-			);
-		}
-		const Tag = multiline ? "textarea" : "input";
-		return (
-			<Tag
-				className={`${className} ${missingRing(isMissing)} ${selectedRing} w-full border-0 bg-transparent p-0 text-center outline-none focus:ring-1 focus:ring-brick/50 ${presetHint(usingPreset && !storedValue.trim())}`}
-				style={style}
-				value={value}
-				placeholder={placeholder ?? displayValue}
-				rows={multiline ? 2 : undefined}
-				onClick={(e) => {
-					e.stopPropagation();
-					onSelectTextField(field);
-				}}
-				onFocus={() => onSelectTextField(field)}
-				onPointerDown={(e) => e.stopPropagation()}
-				onChange={(e) => onSave(e.target.value)}
-			/>
-		);
-	}
-
-	const careLayout = mt === "single_end_care_label";
-
-	return (
-		<span
-			className={`relative flex h-full w-full flex-col overflow-hidden px-0.5 py-0.5 text-center leading-tight ${primary} ${editable ? "" : "pointer-events-none"} ${
-				careLayout
-					? "grid grid-rows-[minmax(0,1.1fr)_minmax(0,1.6fr)_minmax(0,1fr)] gap-0.5"
-					: "justify-center gap-0.5"
-			}`}
-		>
-			{careLayout ? (
-				<>
-					<div
-						className="pointer-events-none absolute inset-x-1 border-t border-dashed border-brown/35"
-						style={{ top: "30%" }}
-						aria-hidden
-					/>
-					<div
-						className="pointer-events-none absolute inset-x-1 border-t border-dashed border-brown/35"
-						style={{ top: "62%" }}
-						aria-hidden
-					/>
-					<span
-						className={`pointer-events-none absolute left-0.5 top-0 text-[7px] tracking-wide ${muted}`}
-						aria-hidden
-					>
-						品牌区
-					</span>
-					<span
-						className={`pointer-events-none absolute left-0.5 text-[7px] tracking-wide ${muted}`}
-						style={{ top: "31%" }}
-						aria-hidden
-					>
-						成分区
-					</span>
-					<span
-						className={`pointer-events-none absolute bottom-0.5 left-0.5 text-[7px] tracking-wide ${muted}`}
-						aria-hidden
-					>
-						护理/尺码
-					</span>
-				</>
-			) : null}
-			<div
-				className={
-					careLayout
-						? "flex min-h-0 flex-col items-center justify-center gap-0.5"
-						: "contents"
-				}
-			>
-			{contentPolicy?.logoImage !== false &&
-				(logoImageUrl ? (
-					<img
-						src={logoImageUrl}
-						alt=""
-						className="mx-auto max-h-[45%] max-w-[90%] object-contain"
-						draggable={false}
-					/>
-				) : missing.has("logo_image") ? (
-					<span
-						className={`mx-auto block max-w-[90%] py-1 text-[8px] text-brick ${missingRing(true)}`}
-					>
-						须上传 Logo
-					</span>
-				) : null)}
-			{contentPolicy?.logoText !== false
-				? inlineField(
-						"logoText",
-						displayLogoText,
-						c.logoText,
-						(v) => onContentChange({ logoText: v }),
-						"truncate tracking-wide",
-						false,
-						false,
-						!c.logoText.trim(),
-						"Logo 文字",
-					)
-				: null}
-			{contentPolicy?.brandName !== false && mt !== "single_end_size_label"
-				? inlineField(
-						"brandName",
-						displayBrand,
-						c.brandName,
-						(v) => onContentChange({ brandName: v }),
-						"truncate",
-						false,
-						missing.has("brand_name") || missing.has("brand_logo_text"),
-						!c.brandName.trim(),
-						"品牌名",
-					)
-				: null}
-			</div>
-			{mt === "single_end_care_label" && contentPolicy?.composition !== false ? (
-				<div className="flex min-h-0 flex-col justify-center px-0.5">
-					{inlineField(
-						"composition",
-						displayComposition,
-						c.composition,
-						(v) => onContentChange({ composition: v }),
-						"line-clamp-4 break-words text-[9px] leading-snug",
-						true,
-						missing.has("composition"),
-						!c.composition.trim(),
-						"成分文案",
-					)}
-				</div>
-			) : null}
-			{mt === "single_end_size_label" && contentPolicy?.sizeLabel !== false
-				? inlineField(
-						"sizeLabel",
-						displaySize,
-						c.sizeLabel,
-						(v) => onContentChange({ sizeLabel: v }),
-						"truncate",
-						false,
-						missing.has("single_end_size_label"),
-						!c.sizeLabel.trim(),
-						"尺码",
-					)
-				: null}
-			{mt === "single_end_care_label" &&
-			(contentPolicy?.careSymbols !== false ||
-				contentPolicy?.sizeLabel !== false) ? (
-				<div className="flex min-h-0 flex-col items-center justify-end gap-0.5 pb-0.5">
-					{!editable && care ? (
-						<span
-							className={`truncate ${secondary} ${missingRing(missing.has("care_symbols"))}`}
-						>
-							{care}
-						</span>
-					) : null}
-					{editable && contentPolicy?.careSymbols !== false ? (
-						<div
-							className={`flex flex-wrap justify-center gap-0.5 ${missingRing(missing.has("care_symbols"))}`}
-							onClick={(e) => e.stopPropagation()}
-						>
-							{CARE_OPTIONS.map((key) => {
-								const on = c.careSymbols.includes(key);
-								return (
-									<button
-										key={key}
-										type="button"
-										className={`rounded border px-0.5 text-[8px] ${on ? "border-brick bg-brick/15 text-ink" : darkSurface ? "border-paper/40 text-paper/80" : "border-line text-brown/70"}`}
-										onClick={() => {
-											const next = on
-												? c.careSymbols.filter((s) => s !== key)
-												: [...c.careSymbols, key];
-											onContentChange({ careSymbols: next });
-										}}
-									>
-										{CARE_SYMBOL_LABELS[key]}
-									</button>
-								);
-							})}
-						</div>
-					) : null}
-					{contentPolicy?.sizeLabel !== false
-						? inlineField(
-								"sizeLabel",
-								displaySize,
-								c.sizeLabel,
-								(v) => onContentChange({ sizeLabel: v }),
-								"truncate text-[9px]",
-								false,
-								missing.has("single_end_size_label"),
-								!c.sizeLabel.trim(),
-							)
-						: null}
-				</div>
-			) : null}
-		</span>
 	);
 }
