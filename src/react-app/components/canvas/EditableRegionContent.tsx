@@ -146,6 +146,9 @@ export function EditableRegionContent({
 	const displayComposition = effectiveContentText(c, "composition");
 	const displayCareTextZh = effectiveContentText(c, "careTextZh");
 	const displaySize = effectiveContentText(c, "sizeLabel");
+	const storedCareSymbols = Array.isArray(c.careSymbols)
+		? c.careSymbols
+		: [];
 	const careSymbols = effectiveCareSymbols(c);
 	const care = careSymbols
 		.map((s) => CARE_SYMBOL_LABELS[s] ?? s)
@@ -759,7 +762,9 @@ export function EditableRegionContent({
 
 				if (key === "careSymbols" && policy.careSymbols) {
 					const activeSymbols =
-						c.careSymbols.length > 0 ? c.careSymbols : careSymbols;
+						storedCareSymbols.length > 0
+							? storedCareSymbols
+							: careSymbols;
 					return elementBox(
 						key,
 						rect,
@@ -806,7 +811,7 @@ export function EditableRegionContent({
 							{editable ? (
 								<div className="flex max-h-full flex-wrap justify-center gap-0.5 overflow-y-auto">
 									{CARE_OPTIONS.map((sym) => {
-										const on = c.careSymbols.includes(sym);
+										const on = storedCareSymbols.includes(sym);
 										const presetId =
 											presetIconIdForCareSymbol(sym);
 										return (
@@ -819,10 +824,10 @@ export function EditableRegionContent({
 												}
 												onClick={() => {
 													const next = on
-														? c.careSymbols.filter(
+														? storedCareSymbols.filter(
 																(s) => s !== sym,
 															)
-														: [...c.careSymbols, sym];
+														: [...storedCareSymbols, sym];
 													onContentChange({
 														careSymbols: next,
 													});

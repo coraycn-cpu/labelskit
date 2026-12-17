@@ -49,8 +49,10 @@ export function effectiveContentText(
 }
 
 export function effectiveCareSymbols(content: ItemContent): string[] {
-	if (content.careSymbols.length > 0) return content.careSymbols;
-	return content.companyPresetContent?.careSymbols ?? [];
+	const own = content.careSymbols;
+	if (Array.isArray(own) && own.length > 0) return own;
+	const preset = content.companyPresetContent?.careSymbols;
+	return Array.isArray(preset) ? preset : [];
 }
 
 export function customerProvidedText(
@@ -64,7 +66,7 @@ export function customerProvidedText(
 }
 
 export function customerProvidedCareSymbols(content: ItemContent): boolean {
-	return content.careSymbols.length > 0;
+	return Array.isArray(content.careSymbols) && content.careSymbols.length > 0;
 }
 
 export function requiredLogoImageParamKeys(

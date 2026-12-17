@@ -41,7 +41,7 @@ export function ItemContentDrawer({
 			!content.garmentFabricPresetId &&
 			(content.composition.trim() !== "" ||
 				(content.careTextZh?.trim() ?? "") !== "" ||
-				content.careSymbols.length > 0);
+				(content.careSymbols?.length ?? 0) > 0);
 		const needsConfirm =
 			customerDeviatedFromGarmentFabricPreset(content) || hasManualTriple;
 		if (needsConfirm && !window.confirm(FABRIC_PRESET_OVERWRITE_CONFIRM_MESSAGE)) {
