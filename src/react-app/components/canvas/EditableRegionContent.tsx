@@ -23,11 +23,15 @@ import {
 	resolveCanvasElements,
 } from "../../../shared/canvas-element-layout";
 import { CANVAS_ELEMENT_KIND_UI } from "../../../shared/canvas-element-kind";
-import { PresetIconGlyph } from "./PresetIconGlyph";
 import { findParamImage, paramImageFileUrl } from "../../../shared/param-images";
 import { canvasContentPolicy } from "../../../shared/customer-canvas-policy";
 import type { ItemContent } from "../../../shared/item-content";
 import { CARE_SYMBOL_LABELS } from "../../../shared/item-content";
+import {
+	glyphForCareSymbol,
+	presetIconIdForCareSymbol,
+} from "../../../shared/care-symbol-glyphs";
+import { PresetIconGlyph } from "./PresetIconGlyph";
 import {
 	effectiveCareSymbols,
 	effectiveContentText,
@@ -47,6 +51,7 @@ const ELEMENT_FIELD: Partial<Record<CanvasElementKey, TextStyleField>> = {
 	logoText: "logoText",
 	brandName: "brandName",
 	composition: "composition",
+	careTextZh: "careTextZh",
 	sizeLabel: "sizeLabel",
 };
 
@@ -60,6 +65,7 @@ function isCanvasTextElementKey(key: CanvasElementKey): boolean {
 		key === "logoText" ||
 		key === "brandName" ||
 		key === "composition" ||
+		key === "careTextZh" ||
 		key === "sizeLabel"
 	);
 }
@@ -135,13 +141,13 @@ export function EditableRegionContent({
 	const displayLogoText = effectiveContentText(c, "logoText");
 	const displayBrand = effectiveContentText(c, "brandName");
 	const displayComposition = effectiveContentText(c, "composition");
+	const displayCareTextZh = effectiveContentText(c, "careTextZh");
 	const displaySize = effectiveContentText(c, "sizeLabel");
 	const careSymbols = effectiveCareSymbols(c);
 	const care = careSymbols
 		.map((s) => CARE_SYMBOL_LABELS[s] ?? s)
 		.join(" ");
 
-	const muted = darkSurface ? "text-paper/70" : "text-brown/60";
 	const secondary = darkSurface ? "text-paper/85" : "text-brown";
 	const primary = darkSurface ? "text-paper" : "text-ink";
 
@@ -661,6 +667,51 @@ export function EditableRegionContent({
 					);
 				}
 
+				if (key === "careTextZh" && policy.composition) {
+					const field = "careTextZh";
+					return elementBox(
+						key,
+						rect,
+						editable ? (
+							editingKey === key ? (
+								<textarea
+									ref={captureEditingRef}
+									className="h-full w-full resize-none border-0 bg-transparent p-0 text-center text-[8px] leading-snug outline-none"
+									style={fieldCss(field)}
+									value={c.careTextZh ?? ""}
+									rows={4}
+									onPointerDown={(e) => e.stopPropagation()}
+									onFocus={() => onSelectTextField(field)}
+									onBlur={() => setEditingKey(null)}
+									onKeyDown={(e) => {
+										if (e.key === "Escape") setEditingKey(null);
+									}}
+									onChange={(e) =>
+										onContentChange({ careTextZh: e.target.value })
+									}
+								/>
+							) : (
+								<span
+									className="pointer-events-none flex h-full w-full items-center justify-center px-0.5 text-center text-[8px] leading-snug whitespace-pre-wrap"
+									style={fieldCss(field)}
+								>
+									<span className="line-clamp-8 break-words">
+										{displayCareTextZh || "中文护理说明"}
+									</span>
+								</span>
+							)
+						) : (
+							<span
+								className="line-clamp-8 block whitespace-pre-wrap break-words text-[8px] leading-snug"
+								style={fieldCss(field)}
+							>
+								{displayCareTextZh}
+							</span>
+						),
+						{ missing: false },
+					);
+				}
+
 				if (key === "sizeLabel" && policy.sizeLabel) {
 					const field = "sizeLabel";
 					return elementBox(
@@ -704,21 +755,57 @@ export function EditableRegionContent({
 				}
 
 				if (key === "careSymbols" && policy.careSymbols) {
+					const activeSymbols =
+						c.careSymbols.length > 0 ? c.careSymbols : careSymbols;
 					return elementBox(
 						key,
 						rect,
-						<div className="flex h-full w-full flex-col items-center justify-end gap-0.5 overflow-hidden p-0.5">
-							{!editable && care ? (
-								<span
-									className={`truncate text-[9px] ${secondary} ${missing.has("care_symbols") ? "text-brick" : ""}`}
-								>
-									{care}
-								</span>
-							) : null}
+						<div className="flex h-full w-full flex-col items-center justify-center gap-0.5 overflow-hidden p-0.5">
+							<div
+								className={`flex min-h-[1.2em] shrink-0 flex-wrap items-center justify-center gap-0.5 ${missing.has("care_symbols") ? "text-brick" : primary}`}
+							>
+								{activeSymbols.length > 0 ? (
+									activeSymbols.map((sym) => {
+										const presetId =
+											presetIconIdForCareSymbol(sym);
+										return presetId ? (
+											<span
+												key={sym}
+												className="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded border border-line/50 bg-paper/80"
+												title={
+													CARE_SYMBOL_LABELS[sym] ?? sym
+												}
+											>
+												<PresetIconGlyph
+													presetIconId={presetId}
+													className="h-full w-full"
+												/>
+											</span>
+										) : (
+											<span
+												key={sym}
+												className="text-[7px]"
+											>
+												{glyphForCareSymbol(sym) ??
+													CARE_SYMBOL_LABELS[sym] ??
+													sym}
+											</span>
+										);
+									})
+								) : (
+									<span
+										className={`text-[8px] ${secondary}`}
+									>
+										洗涤符号组
+									</span>
+								)}
+							</div>
 							{editable ? (
 								<div className="flex max-h-full flex-wrap justify-center gap-0.5 overflow-y-auto">
 									{CARE_OPTIONS.map((sym) => {
 										const on = c.careSymbols.includes(sym);
+										const presetId =
+											presetIconIdForCareSymbol(sym);
 										return (
 											<button
 												key={sym}
@@ -737,27 +824,34 @@ export function EditableRegionContent({
 														careSymbols: next,
 													});
 												}}
+												title={
+													CARE_SYMBOL_LABELS[sym] ??
+													sym
+												}
 											>
-												{CARE_SYMBOL_LABELS[sym]}
+												{presetId ? (
+													<span className="inline-flex h-3 w-3 items-center justify-center">
+														<PresetIconGlyph
+															presetIconId={
+																presetId
+															}
+														/>
+													</span>
+												) : (
+													(CARE_SYMBOL_LABELS[sym] ??
+													sym)
+												)}
 											</button>
 										);
 									})}
 								</div>
-							) : null}
-							{mt === "single_end_care_label" &&
-							policy.sizeLabel &&
-							editable ? (
-								<input
-									className={`w-full border-0 bg-transparent p-0 text-center text-[8px] outline-none ${muted}`}
-									value={c.sizeLabel}
-									placeholder={displaySize}
-									onPointerDown={(e) => e.stopPropagation()}
-									onChange={(e) =>
-										onContentChange({
-											sizeLabel: e.target.value,
-										})
-									}
-								/>
+							) : !editable && care ? (
+								<span
+									className={`sr-only ${secondary}`}
+									aria-hidden
+								>
+									{care}
+								</span>
 							) : null}
 						</div>,
 						{ missing: missing.has("care_symbols") },

@@ -104,6 +104,9 @@ function contentSummary(content: ItemContent): string[] {
 		lines.push(`护理符号：${content.careSymbols.join(" ")}`);
 	}
 	if (content.composition) lines.push(`成分：${content.composition}`);
+	if (content.careTextZh?.trim()) {
+		lines.push(`中文护理：${content.careTextZh.trim()}`);
+	}
 	if (content.sizeLabel) lines.push(`尺码：${content.sizeLabel}`);
 	const styledFields = content.textStyles
 		? Object.keys(content.textStyles).filter(

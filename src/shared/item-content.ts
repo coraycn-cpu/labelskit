@@ -25,6 +25,8 @@ export interface ItemContent {
 	logoNote: string;
 	brandName: string;
 	composition: string;
+	/** 洗标中文护理说明（多行） */
+	careTextZh?: string;
 	sizeLabel: string;
 	languages: string[];
 	careSymbols: string[];
@@ -61,6 +63,7 @@ export interface ItemContent {
 			| "logoNote"
 			| "brandName"
 			| "composition"
+			| "careTextZh"
 			| "sizeLabel"
 			| "careSymbols"
 			| "textStyles"
@@ -232,7 +235,7 @@ function presetTextStylesForMaterial(
 			fields.push("sizeLabel");
 			break;
 		case "single_end_care_label":
-			fields.push("composition", "sizeLabel");
+			fields.push("composition", "careTextZh", "sizeLabel");
 			break;
 		default:
 			fields.push("logoText", "logoNote");

@@ -8,6 +8,7 @@ export type TextStyleField =
 	| "logoNote"
 	| "brandName"
 	| "composition"
+	| "careTextZh"
 	| "sizeLabel";
 
 export interface TextStyle {
@@ -90,6 +91,7 @@ export const TEXT_STYLE_FIELDS: readonly TextStyleField[] = [
 	"logoText",
 	"brandName",
 	"composition",
+	"careTextZh",
 	"sizeLabel",
 	"logoNote",
 ] as const;
@@ -99,6 +101,7 @@ export const TEXT_STYLE_FIELD_LABELS: Record<TextStyleField, string> = {
 	logoNote: "Logo 备注",
 	brandName: "品牌名",
 	composition: "成分",
+	careTextZh: "中文护理",
 	sizeLabel: "尺码文案",
 };
 
@@ -128,6 +131,7 @@ const FIELD_DEFAULT_SIZE_MM: Record<TextStyleField, number> = {
 	logoText: 2.4,
 	brandName: 1.8,
 	composition: 1.4,
+	careTextZh: 1.25,
 	sizeLabel: 3.2,
 	logoNote: 1.5,
 };

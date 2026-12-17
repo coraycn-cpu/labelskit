@@ -56,11 +56,18 @@ interface Props {
 }
 
 const TEXT_FIELDS: Partial<
-	Record<CoreCanvasElementKey, keyof Pick<ItemContent, "logoText" | "brandName" | "composition" | "sizeLabel">>
+	Record<
+		CoreCanvasElementKey,
+		keyof Pick<
+			ItemContent,
+			"logoText" | "brandName" | "composition" | "careTextZh" | "sizeLabel"
+		>
+	>
 > = {
 	logoText: "logoText",
 	brandName: "brandName",
 	composition: "composition",
+	careTextZh: "careTextZh",
 	sizeLabel: "sizeLabel",
 };
 
@@ -310,7 +317,9 @@ export function CanvasElementLayersPanel({
 					? "文字（画布双击编辑）"
 					: textField === "composition"
 						? "成分（画布双击编辑）"
-						: "画布双击编辑";
+						: textField === "careTextZh"
+							? "中文护理（画布双击编辑）"
+							: "画布双击编辑";
 			return (
 				<span className="line-clamp-2 block min-w-0 text-[8px] leading-snug text-ink">
 					{value.trim() ? value : placeholder}

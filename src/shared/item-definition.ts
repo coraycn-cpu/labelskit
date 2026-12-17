@@ -34,7 +34,12 @@ export function effectiveContentText(
 	content: ItemContent,
 	field: keyof Pick<
 		ItemContent,
-		"logoText" | "brandName" | "composition" | "sizeLabel" | "logoNote"
+		| "logoText"
+		| "brandName"
+		| "composition"
+		| "careTextZh"
+		| "sizeLabel"
+		| "logoNote"
 	>,
 ): string {
 	const own = content[field];

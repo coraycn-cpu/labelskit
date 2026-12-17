@@ -4,6 +4,11 @@ import {
 	GARMENT_FABRIC_PRESETS,
 	findGarmentFabricPreset,
 } from "../../../shared/garment-fabric-presets";
+import {
+	buildGarmentFabricPresetPatch,
+	customerDeviatedFromGarmentFabricPreset,
+	FABRIC_PRESET_OVERWRITE_CONFIRM_MESSAGE,
+} from "../../../shared/garment-fabric-apply";
 import type { ProductTypeSpec } from "../../../shared/product-types";
 
 interface ItemContentDrawerProps {
@@ -26,15 +31,23 @@ export function ItemContentDrawer({
 }: ItemContentDrawerProps) {
 	const showComposition = isCareLabelType(materialType);
 	const showHangtagNote = false;
+	const fabricDeviated = customerDeviatedFromGarmentFabricPreset(content);
 
 	function applyFabricPreset(id: string) {
+		if (!id) return;
 		const preset = findGarmentFabricPreset(id);
 		if (!preset) return;
-		onChange({
-			composition: preset.composition,
-			careSymbols: [...preset.careSymbols],
-			garmentFabricPresetId: preset.id,
-		});
+		const hasManualTriple =
+			!content.garmentFabricPresetId &&
+			(content.composition.trim() !== "" ||
+				(content.careTextZh?.trim() ?? "") !== "" ||
+				content.careSymbols.length > 0);
+		const needsConfirm =
+			customerDeviatedFromGarmentFabricPreset(content) || hasManualTriple;
+		if (needsConfirm && !window.confirm(FABRIC_PRESET_OVERWRITE_CONFIRM_MESSAGE)) {
+			return;
+		}
+		onChange(buildGarmentFabricPresetPatch(preset));
 	}
 
 	return (
@@ -64,6 +77,11 @@ export function ItemContentDrawer({
 								))}
 							</select>
 						</label>
+						{fabricDeviated ? (
+							<p className="text-[length:var(--text-mark)] text-brick/90">
+								已偏离当前面料推荐的成分、中文护理或符号组；换预设前会提示确认。
+							</p>
+						) : null}
 						<label className="block">
 							<span className="text-brown">成分（可改）</span>
 							<textarea
@@ -75,6 +93,20 @@ export function ItemContentDrawer({
 								}
 							/>
 						</label>
+						<label className="block">
+							<span className="text-brown">中文护理说明（可改）</span>
+							<textarea
+								rows={5}
+								className="mt-0.5 w-full border border-line bg-paper px-2 py-1 text-ink"
+								value={content.careTextZh ?? ""}
+								onChange={(e) =>
+									onChange({ careTextZh: e.target.value })
+								}
+							/>
+						</label>
+						<p className="text-brown/75">
+							款号、尺码、英文护理与产地等请在画布文字槽手填；不随面料预设自动覆盖。
+						</p>
 					</>
 				) : null}
 				{showHangtagNote ? (
