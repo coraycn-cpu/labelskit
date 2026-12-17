@@ -20,12 +20,14 @@ const GUIDE_FILL = "color-mix(in srgb, #9ca3af 12%, transparent)";
 
 /**
  * 规格线稿红色尺寸字：不用 var(--font-body)（DM Sans 未加载 100/200，会回落到 400 显粗）。
- * Inter 200 + Noto Sans SC 200 单独拉字重，仅用于本 overlay。
+ * Inter / Noto Sans SC 100 + SVG 描边细字，避免小字号 CJK 填色抗锯齿显得发粗。
  */
 export const SPEC_DIM_FONT_STACK =
 	'"Inter", "Helvetica Neue", "Noto Sans SC", system-ui, sans-serif';
-export const SPEC_DIM_FONT_WEIGHT = 200;
-const SPEC_DIM_LABEL_FONT_SIZE = 7;
+export const SPEC_DIM_FONT_WEIGHT = 100;
+/** 填色字形在小字号易被栅格化加粗；描边宽度与字号联动保持线稿感 */
+export const SPEC_DIM_STROKE_WIDTH = 0.38;
+const SPEC_DIM_LABEL_FONT_SIZE = 6.5;
 
 function SpecDimText({
 	x,
@@ -45,7 +47,11 @@ function SpecDimText({
 			x={x}
 			y={y}
 			textAnchor={textAnchor}
-			fill={SPEC_RED}
+			fill="none"
+			stroke={SPEC_RED}
+			strokeWidth={SPEC_DIM_STROKE_WIDTH * (fontSize / SPEC_DIM_LABEL_FONT_SIZE)}
+			strokeLinejoin="round"
+			strokeLinecap="round"
 			fontFamily={SPEC_DIM_FONT_STACK}
 			fontWeight={SPEC_DIM_FONT_WEIGHT}
 			fontSize={fontSize}
@@ -53,6 +59,8 @@ function SpecDimText({
 				fontFamily: SPEC_DIM_FONT_STACK,
 				fontWeight: SPEC_DIM_FONT_WEIGHT,
 				fontSize,
+				fontSynthesis: "none",
+				fontVariationSettings: '"wght" 100',
 			}}
 			data-spec-dim-label
 		>
