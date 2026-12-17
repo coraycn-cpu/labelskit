@@ -1160,7 +1160,13 @@ function CanvasLabelItem({
 					logoImageUrl={previewImages.logoUrl}
 					darkSurface={darkLabel}
 					selectedElement={selectedCanvasElement}
-					onSelectElement={(key) => onSelectCanvasElement?.(key)}
+					onSelectElement={(key) => {
+						onSelectCanvasElement?.(key);
+						const field = key
+							? canvasElementToTextField[key]
+							: undefined;
+						setSelectedTextField(field ?? null);
+					}}
 					selectedTextField={selectedTextField}
 					onSelectTextField={setSelectedTextField}
 					onContentChange={onContentChange}

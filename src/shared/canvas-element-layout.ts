@@ -5,6 +5,7 @@
 import type { MaterialType } from "./catalog";
 import type { CanvasContentPolicy } from "./customer-canvas-policy";
 import type { ItemContent } from "./item-content";
+import { removeParamImage } from "./param-images";
 
 /** 客户上传图片槽（除首个必传 logo 参数外） */
 export const MAX_EXTRA_ICON_SLOTS = 8;
@@ -511,6 +512,101 @@ export function buildAddTextSlotPatch(
 	};
 }
 
+function withDismissedSlot(
+	content: ItemContent,
+	key: string,
+): string[] {
+	const prev = content.dismissedCanvasElementKeys ?? [];
+	return prev.includes(key) ? prev : [...prev, key];
+}
+
+/** 该图层是否可从列表/画布删除（必传 Logo 位等工厂槽除外）。 */
+export function canvasElementIsDeletable(
+	key: CanvasElementKey,
+	ctx: CanvasElementVisibilityContext,
+): boolean {
+	if (isTextSlotElementKey(key)) return true;
+	if (isExtraIconElementKey(key)) return true;
+	if (isPresetIconElementKey(key)) return true;
+	if (key === "logoImage") {
+		return ctx.policy.logoImage && !ctx.logoImageRequired;
+	}
+	if (key === "logoText") {
+		return ctx.policy.logoText !== false;
+	}
+	if (key === "brandName") {
+		return Boolean(ctx.policy.brandName);
+	}
+	return false;
+}
+
+/** 从画布与元素列表移除一层；返回可传入 mergeItemContent 的 patch。 */
+export function buildRemoveCanvasElementPatch(
+	content: ItemContent,
+	key: CanvasElementKey,
+	ctx: CanvasElementVisibilityContext,
+	logoImageParamKey?: string,
+): Partial<ItemContent> & { removeCanvasElementKeys?: string[] } {
+	if (!canvasElementIsDeletable(key, ctx)) return {};
+
+	const removeCanvasElementKeys = [key];
+	const patch: Partial<ItemContent> & {
+		removeCanvasElementKeys?: string[];
+	} = { removeCanvasElementKeys };
+
+	if (isTextSlotElementKey(key)) {
+		const slotId = textSlotIdFromElementKey(key);
+		const ids = collectTextSlotIds(content).filter((id) => id !== slotId);
+		const { [slotId]: _drop, ...restText } = content.textSlotText ?? {};
+		patch.textSlotIds = ids.length ? ids : undefined;
+		patch.textSlotText = Object.keys(restText).length ? restText : undefined;
+		return patch;
+	}
+
+	if (isExtraIconElementKey(key)) {
+		const slotId = extraIconSlotIdFromElementKey(key);
+		const ids = collectExtraIconSlotIds(content).filter(
+			(id) => id !== slotId,
+		);
+		patch.extraIconSlotIds = ids.length ? ids : undefined;
+		const stripped = removeParamImage(
+			content,
+			extraIconParamKey(slotId),
+		);
+		patch.paramImages = stripped.paramImages;
+		return patch;
+	}
+
+	if (isPresetIconElementKey(key)) {
+		const slotId = presetIconSlotIdFromElementKey(key);
+		const ids = collectPresetIconSlotIds(content).filter(
+			(id) => id !== slotId,
+		);
+		const { [slotId]: _drop, ...restPreset } =
+			content.presetIconBySlot ?? {};
+		patch.presetIconSlotIds = ids.length ? ids : undefined;
+		patch.presetIconBySlot =
+			Object.keys(restPreset).length > 0 ? restPreset : undefined;
+		return patch;
+	}
+
+	if (key === "logoImage" && logoImageParamKey) {
+		const stripped = removeParamImage(content, logoImageParamKey);
+		patch.paramImages = stripped.paramImages;
+		patch.dismissedCanvasElementKeys = withDismissedSlot(content, key);
+		return patch;
+	}
+
+	if (key === "logoText" || key === "brandName") {
+		patch.dismissedCanvasElementKeys = withDismissedSlot(content, key);
+		if (key === "logoText") patch.logoText = "";
+		if (key === "brandName") patch.brandName = "";
+		return patch;
+	}
+
+	return {};
+}
+
 /** 从目录插入一个预设图标图层。 */
 export function buildAddPresetIconPatch(
 	content: ItemContent,
@@ -567,7 +663,11 @@ export function mergeCanvasElementPatch(
 export function canvasElementIsVisible(
 	key: CanvasElementKey,
 	ctx: CanvasElementVisibilityContext,
+	content?: ItemContent,
 ): boolean {
+	if (content?.dismissedCanvasElementKeys?.includes(key)) {
+		return false;
+	}
 	if (isExtraIconElementKey(key)) return true;
 	if (isTextSlotElementKey(key)) return true;
 	if (isPresetIconElementKey(key)) return true;
@@ -619,7 +719,7 @@ export function listPresentCanvasElementKeys(
 		logoRequired,
 	);
 	const keys = (Object.keys(elements) as CanvasElementKey[]).filter((key) =>
-		canvasElementIsVisible(key, ctx),
+		canvasElementIsVisible(key, ctx, content),
 	);
 	return sortCanvasElementKeysFrontFirst(keys, elements);
 }

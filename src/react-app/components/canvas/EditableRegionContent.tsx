@@ -11,6 +11,7 @@ import {
 	textSlotIdFromElementKey,
 	type CanvasElementKey,
 	type CanvasElementRect,
+	canvasElementIsVisible,
 	resolveCanvasElements,
 } from "../../../shared/canvas-element-layout";
 import { PresetIconGlyph } from "./PresetIconGlyph";
@@ -227,9 +228,18 @@ export function EditableRegionContent({
 	}
 
 	const careLayout = mt === "single_end_care_label";
+	const elementVisibilityCtx = {
+		policy,
+		hasLogoImage,
+		logoImageRequired: missing.has("logo_image"),
+	};
 	const sortedKeys = (
 		Object.keys(elements) as CanvasElementKey[]
-	).sort((a, b) => (elements[a]?.zIndex ?? 0) - (elements[b]?.zIndex ?? 0));
+	)
+		.filter((key) =>
+			canvasElementIsVisible(key, elementVisibilityCtx, c),
+		)
+		.sort((a, b) => (elements[a]?.zIndex ?? 0) - (elements[b]?.zIndex ?? 0));
 
 	const handleClass =
 		"absolute z-20 box-border h-1.5 w-1.5 border border-line/75 bg-paper";
