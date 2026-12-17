@@ -586,7 +586,7 @@ function withDismissedSlot(
 	return prev.includes(key) ? prev : [...prev, key];
 }
 
-/** 该图层是否可从列表/画布删除（必传 Logo 位等工厂槽除外）。 */
+/** 该图层是否可从列表/画布删除（工厂固定槽如成分/尺码等除外）。 */
 export function canvasElementIsDeletable(
 	key: CanvasElementKey,
 	ctx: CanvasElementVisibilityContext,
@@ -595,7 +595,7 @@ export function canvasElementIsDeletable(
 	if (isExtraIconElementKey(key)) return true;
 	if (isPresetIconElementKey(key)) return true;
 	if (key === "logoImage") {
-		return ctx.policy.logoImage && !ctx.logoImageRequired;
+		return ctx.policy.logoImage;
 	}
 	if (key === "logoText") {
 		return ctx.policy.logoText !== false;

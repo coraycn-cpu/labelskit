@@ -280,20 +280,9 @@ export function CanvasElementLayersPanel({
 			const slotId = textSlotIdFromElementKey(key);
 			const value = c.textSlotText?.[slotId] ?? "";
 			return (
-				<input
-					className="min-w-0 w-full border border-line/60 bg-paper px-1 py-px text-[8px] text-ink"
-					value={value}
-					onPointerDown={(e) => e.stopPropagation()}
-					onFocus={() => onSelectKey(key)}
-					onChange={(e) =>
-						onContentChange({
-							textSlotText: {
-								...(c.textSlotText ?? {}),
-								[slotId]: e.target.value,
-							},
-						})
-					}
-				/>
+				<span className="block min-w-0 truncate text-[8px] text-ink">
+					{value || "文字（画布双击编辑）"}
+				</span>
 			);
 		}
 		if (isPresetIconElementKey(key)) {
@@ -316,30 +305,16 @@ export function CanvasElementLayersPanel({
 		const textField = TEXT_FIELDS[key as CoreCanvasElementKey];
 		if (textField) {
 			const value = c[textField] as string;
-			const isLong = textField === "composition";
-			const sharedClass =
-				"min-w-0 w-full border border-line/60 bg-paper px-1 py-px text-[8px] leading-snug text-ink";
-			return isLong ? (
-				<textarea
-					rows={1}
-					className={`${sharedClass} resize-none`}
-					value={value}
-					onPointerDown={(e) => e.stopPropagation()}
-					onFocus={() => onSelectKey(key)}
-					onChange={(e) =>
-						onContentChange({ [textField]: e.target.value })
-					}
-				/>
-			) : (
-				<input
-					className={sharedClass}
-					value={value}
-					onPointerDown={(e) => e.stopPropagation()}
-					onFocus={() => onSelectKey(key)}
-					onChange={(e) =>
-						onContentChange({ [textField]: e.target.value })
-					}
-				/>
+			const placeholder =
+				textField === "logoText"
+					? "文字（画布双击编辑）"
+					: textField === "composition"
+						? "成分（画布双击编辑）"
+						: "画布双击编辑";
+			return (
+				<span className="line-clamp-2 block min-w-0 text-[8px] leading-snug text-ink">
+					{value.trim() ? value : placeholder}
+				</span>
 			);
 		}
 		if (key === "careSymbols") {
