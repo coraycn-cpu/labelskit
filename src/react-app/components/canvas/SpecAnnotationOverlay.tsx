@@ -18,6 +18,14 @@ const SPEC_RED = "#b91c1c";
 const GUIDE_GREY = "#9ca3af";
 const GUIDE_FILL = "color-mix(in srgb, #9ca3af 12%, transparent)";
 
+/** 标外红色尺寸标注：极细字重，不抢版面 */
+const SPEC_DIM_LABEL_STYLE = {
+	fontFamily: "var(--font-body)",
+	fontWeight: 100,
+} as const;
+const SPEC_DIM_ARROW_FONT_SIZE = 8;
+const SPEC_DIM_CAPTION_FONT_SIZE = 7.5;
+
 function mm(n: number): number {
 	return n * CANVAS_PX_PER_MM;
 }
@@ -40,7 +48,7 @@ function dimArrowH(
 				y={y - 4}
 				textAnchor="middle"
 				fill={SPEC_RED}
-				style={{ fontSize: 8, fontWeight: 500 }}
+				style={{ ...SPEC_DIM_LABEL_STYLE, fontSize: SPEC_DIM_ARROW_FONT_SIZE }}
 			>
 				{label}
 			</text>
@@ -66,7 +74,7 @@ function dimArrowV(
 				y={mid + 3}
 				textAnchor="start"
 				fill={SPEC_RED}
-				style={{ fontSize: 8, fontWeight: 500 }}
+				style={{ ...SPEC_DIM_LABEL_STYLE, fontSize: SPEC_DIM_ARROW_FONT_SIZE }}
 			>
 				{label}
 			</text>
@@ -313,7 +321,10 @@ export function SpecAnnotationOverlay({
 						y={l.y}
 						textAnchor={l.anchor}
 						fill={SPEC_RED}
-						style={{ fontSize: 7.5 }}
+						style={{
+							...SPEC_DIM_LABEL_STYLE,
+							fontSize: SPEC_DIM_CAPTION_FONT_SIZE,
+						}}
 					>
 						{l.text}
 					</text>
