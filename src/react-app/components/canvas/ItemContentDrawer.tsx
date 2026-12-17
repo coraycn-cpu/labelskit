@@ -16,7 +16,7 @@ interface ItemContentDrawerProps {
 
 /**
  * 右侧只留「画布不好做」的补充输入：洗标长文案等。
- * 短文案、Logo/图标上传在「元素」列表行内编辑。
+ * 短文案、图片与预设图标在「元素」面板编辑。
  */
 export function ItemContentDrawer({
 	materialType,

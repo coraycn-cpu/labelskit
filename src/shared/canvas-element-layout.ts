@@ -6,10 +6,14 @@ import type { MaterialType } from "./catalog";
 import type { CanvasContentPolicy } from "./customer-canvas-policy";
 import type { ItemContent } from "./item-content";
 
-/** 附加图标槽数量上限（洗涤符号图、额外地标等） */
+/** 客户上传图片槽（除首个必传 logo 参数外） */
 export const MAX_EXTRA_ICON_SLOTS = 8;
+export const MAX_TEXT_SLOTS = 12;
+export const MAX_PRESET_ICON_SLOTS = 20;
 
 const EXTRA_ICON_ELEMENT_PREFIX = "extraIcon:" as const;
+const TEXT_ELEMENT_PREFIX = "text:" as const;
+const PRESET_ICON_ELEMENT_PREFIX = "presetIcon:" as const;
 
 export type CoreCanvasElementKey =
 	| "logoImage"
@@ -19,16 +23,22 @@ export type CoreCanvasElementKey =
 	| "sizeLabel"
 	| "careSymbols";
 
-export type CanvasElementKey = CoreCanvasElementKey | `extraIcon:${string}`;
+export type CanvasElementKey =
+	| CoreCanvasElementKey
+	| `extraIcon:${string}`
+	| `text:${string}`
+	| `presetIcon:${string}`;
+
+export type CanvasElementPanelKind = "text" | "image" | "presetIcon";
 
 /** 右侧元素列表面板 / 图层面板显示名（固定槽位） */
 export const CANVAS_ELEMENT_LABELS: Record<CoreCanvasElementKey, string> = {
-	logoImage: "Logo 图",
+	logoImage: "图片",
 	logoText: "文字",
 	brandName: "品牌名",
 	composition: "成分",
 	sizeLabel: "尺码",
-	careSymbols: "洗涤符号",
+	careSymbols: "洗涤符号组",
 };
 
 export function isExtraIconElementKey(
@@ -55,20 +65,101 @@ export function isExtraIconParamKey(paramKey: string): boolean {
 	return paramKey.startsWith("extraIcon_");
 }
 
+export function isTextSlotElementKey(
+	key: string,
+): key is `text:${string}` {
+	return key.startsWith(TEXT_ELEMENT_PREFIX);
+}
+
+export function textSlotIdFromElementKey(key: `text:${string}`): string {
+	return key.slice(TEXT_ELEMENT_PREFIX.length);
+}
+
+export function textSlotElementKey(slotId: string): `text:${string}` {
+	return `${TEXT_ELEMENT_PREFIX}${slotId}`;
+}
+
+export function isPresetIconElementKey(
+	key: string,
+): key is `presetIcon:${string}` {
+	return key.startsWith(PRESET_ICON_ELEMENT_PREFIX);
+}
+
+export function presetIconSlotIdFromElementKey(
+	key: `presetIcon:${string}`,
+): string {
+	return key.slice(PRESET_ICON_ELEMENT_PREFIX.length);
+}
+
+export function presetIconElementKey(
+	slotId: string,
+): `presetIcon:${string}` {
+	return `${PRESET_ICON_ELEMENT_PREFIX}${slotId}`;
+}
+
+export function canvasElementPanelKind(
+	key: CanvasElementKey,
+): CanvasElementPanelKind {
+	if (key === "logoImage" || isExtraIconElementKey(key)) return "image";
+	if (isPresetIconElementKey(key) || key === "careSymbols") {
+		return "presetIcon";
+	}
+	if (
+		isTextSlotElementKey(key) ||
+		key === "logoText" ||
+		key === "brandName" ||
+		key === "composition" ||
+		key === "sizeLabel"
+	) {
+		return "text";
+	}
+	return "text";
+}
+
 export function labelForCanvasElementKey(
 	key: CanvasElementKey,
-	extraIconOrdinal?: number,
+	ordinalInKind?: number,
 ): string {
 	if (isExtraIconElementKey(key)) {
-		return extraIconOrdinal != null
-			? `图标 ${extraIconOrdinal + 1}`
-			: "图标";
+		return ordinalInKind != null
+			? `图片 ${ordinalInKind + 1}`
+			: "图片";
 	}
-	return CANVAS_ELEMENT_LABELS[key];
+	if (isTextSlotElementKey(key)) {
+		return ordinalInKind != null
+			? `文字 ${ordinalInKind + 1}`
+			: "文字";
+	}
+	if (isPresetIconElementKey(key)) {
+		return ordinalInKind != null
+			? `预设 ${ordinalInKind + 1}`
+			: "预设图标";
+	}
+	if (key === "logoImage") {
+		return ordinalInKind != null
+			? `图片 ${ordinalInKind + 1}`
+			: "图片";
+	}
+	return CANVAS_ELEMENT_LABELS[key as CoreCanvasElementKey];
 }
 
 export function formatCanvasElementPosition(rect: CanvasElementRect): string {
 	return `左 ${rect.xMm} · 上 ${rect.yMm} mm`;
+}
+
+/** 同种类元素内的序号（用于「文字 2」「图片 3」）。 */
+export function ordinalWithinPanelKind(
+	layerKeys: CanvasElementKey[],
+	key: CanvasElementKey,
+): number | undefined {
+	const kind = canvasElementPanelKind(key);
+	let n = 0;
+	for (const k of layerKeys) {
+		if (canvasElementPanelKind(k) !== kind) continue;
+		if (k === key) return n;
+		n += 1;
+	}
+	return undefined;
 }
 
 export interface CanvasElementVisibilityContext {
@@ -233,6 +324,30 @@ function collectExtraIconSlotIds(content: ItemContent): string[] {
 	return [...new Set([...fromSlots, ...fromKeys])];
 }
 
+function collectTextSlotIds(content: ItemContent): string[] {
+	const stored = content.canvasElements ?? {};
+	const fromSlots = content.textSlotIds ?? [];
+	const fromKeys = Object.keys(stored)
+		.filter(isTextSlotElementKey)
+		.map((k) => textSlotIdFromElementKey(k));
+	return [...new Set([...fromSlots, ...fromKeys])];
+}
+
+function collectPresetIconSlotIds(content: ItemContent): string[] {
+	const stored = content.canvasElements ?? {};
+	const fromSlots = content.presetIconSlotIds ?? [];
+	const fromKeys = Object.keys(stored)
+		.filter(isPresetIconElementKey)
+		.map((k) => presetIconSlotIdFromElementKey(k));
+	return [...new Set([...fromSlots, ...fromKeys])];
+}
+
+function newSlotId(): string {
+	return typeof crypto !== "undefined" && crypto.randomUUID
+		? crypto.randomUUID().replace(/-/g, "").slice(0, 10)
+		: `s${Date.now().toString(36)}`;
+}
+
 export function resolveCanvasElements(
 	content: ItemContent,
 	materialType: MaterialType,
@@ -252,7 +367,12 @@ export function resolveCanvasElements(
 	const stored = content.canvasElements ?? {};
 	const keys = new Set<string>([
 		...Object.keys(defaults),
-		...Object.keys(stored).filter((k) => !isExtraIconElementKey(k)),
+		...Object.keys(stored).filter(
+			(k) =>
+				!isExtraIconElementKey(k) &&
+				!isTextSlotElementKey(k) &&
+				!isPresetIconElementKey(k),
+		),
 	]);
 
 	const out: Record<string, CanvasElementRect> = {};
@@ -273,7 +393,47 @@ export function resolveCanvasElements(
 		out[elKey] = clampElementRect(base, regionW, regionH);
 	}
 
+	maxZ = Math.max(maxZ, ...Object.values(out).map((r) => r.zIndex));
+	const textIds = collectTextSlotIds(content);
+	for (let i = 0; i < textIds.length; i++) {
+		const id = textIds[i];
+		const elKey = textSlotElementKey(id);
+		const base =
+			stored[elKey] ??
+			defaultTextSlotRect(regionW, regionH, i, maxZ + 1 + i);
+		out[elKey] = clampElementRect(base, regionW, regionH);
+	}
+
+	maxZ = Math.max(maxZ, ...Object.values(out).map((r) => r.zIndex));
+	const presetIds = collectPresetIconSlotIds(content);
+	for (let i = 0; i < presetIds.length; i++) {
+		const id = presetIds[i];
+		const elKey = presetIconElementKey(id);
+		const base =
+			stored[elKey] ??
+			defaultExtraIconRect(regionW, regionH, i, maxZ + 1 + i);
+		out[elKey] = clampElementRect(base, regionW, regionH);
+	}
+
 	return out;
+}
+
+function defaultTextSlotRect(
+	regionW: number,
+	regionH: number,
+	index: number,
+	zIndex: number,
+): CanvasElementRect {
+	const pad = 0.8;
+	const w = regionW - pad * 2;
+	const h = Math.max(MIN_H, regionH * 0.12);
+	return {
+		xMm: pad,
+		yMm: pad + index * (h + pad * 0.5),
+		widthMm: w,
+		heightMm: h,
+		zIndex,
+	};
 }
 
 /** 在可编辑区内新增一个附加图标槽（须自行 merge 到 ItemContent）。 */
@@ -289,10 +449,7 @@ export function buildAddExtraIconPatch(
 	const slots = collectExtraIconSlotIds(content);
 	if (slots.length >= MAX_EXTRA_ICON_SLOTS) return {};
 
-	const id =
-		typeof crypto !== "undefined" && crypto.randomUUID
-			? crypto.randomUUID().replace(/-/g, "").slice(0, 10)
-			: `i${Date.now().toString(36)}`;
+	const id = newSlotId();
 
 	const elements = resolveCanvasElements(
 		content,
@@ -315,6 +472,90 @@ export function buildAddExtraIconPatch(
 	};
 }
 
+/** buildAddExtraIconPatch 的语义别名：客户「图片」槽。 */
+export const buildAddCustomerImagePatch = buildAddExtraIconPatch;
+
+/** 在可编辑区内新增一条自由文字槽。 */
+export function buildAddTextSlotPatch(
+	content: ItemContent,
+	materialType: MaterialType,
+	regionW: number,
+	regionH: number,
+	policy: CanvasContentPolicy,
+	hasLogoImage: boolean,
+	logoRequired: boolean,
+): Partial<ItemContent> {
+	const slots = collectTextSlotIds(content);
+	if (slots.length >= MAX_TEXT_SLOTS) return {};
+
+	const id = newSlotId();
+	const elements = resolveCanvasElements(
+		content,
+		materialType,
+		regionW,
+		regionH,
+		policy,
+		hasLogoImage,
+		logoRequired,
+	);
+	const maxZ = Math.max(0, ...Object.values(elements).map((r) => r.zIndex));
+	const rect = defaultTextSlotRect(regionW, regionH, slots.length, maxZ + 1);
+
+	return {
+		textSlotIds: [...slots, id],
+		textSlotText: { ...(content.textSlotText ?? {}), [id]: "" },
+		canvasElements: {
+			...content.canvasElements,
+			[textSlotElementKey(id)]: rect,
+		},
+	};
+}
+
+/** 从目录插入一个预设图标图层。 */
+export function buildAddPresetIconPatch(
+	content: ItemContent,
+	materialType: MaterialType,
+	regionW: number,
+	regionH: number,
+	policy: CanvasContentPolicy,
+	hasLogoImage: boolean,
+	logoRequired: boolean,
+	presetIconId: string,
+): Partial<ItemContent> {
+	const slots = collectPresetIconSlotIds(content);
+	if (slots.length >= MAX_PRESET_ICON_SLOTS) return {};
+
+	const id = newSlotId();
+	const elements = resolveCanvasElements(
+		content,
+		materialType,
+		regionW,
+		regionH,
+		policy,
+		hasLogoImage,
+		logoRequired,
+	);
+	const maxZ = Math.max(0, ...Object.values(elements).map((r) => r.zIndex));
+	const rect = defaultExtraIconRect(
+		regionW,
+		regionH,
+		slots.length,
+		maxZ + 1,
+	);
+
+	return {
+		presetIconSlotIds: [...slots, id],
+		presetIconBySlot: {
+			...(content.presetIconBySlot ?? {}),
+			[id]: presetIconId,
+		},
+		canvasElements: {
+			...content.canvasElements,
+			[presetIconElementKey(id)]: rect,
+		},
+	};
+}
+
 export function mergeCanvasElementPatch(
 	current: CanvasElementsMap | undefined,
 	patch: CanvasElementsMap,
@@ -328,6 +569,8 @@ export function canvasElementIsVisible(
 	ctx: CanvasElementVisibilityContext,
 ): boolean {
 	if (isExtraIconElementKey(key)) return true;
+	if (isTextSlotElementKey(key)) return true;
+	if (isPresetIconElementKey(key)) return true;
 	switch (key) {
 		case "logoImage":
 			if (!ctx.policy.logoImage) return false;

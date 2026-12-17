@@ -1,0 +1,73 @@
+import {
+	findPresetIconDefinition,
+	type PresetIconDefinition,
+} from "../../../shared/canvas-preset-icons";
+
+interface Props {
+	presetIconId: string;
+	className?: string;
+}
+
+function LineGlyph({ def }: { def: PresetIconDefinition }) {
+	if (def.id === "line_vertical") {
+		return (
+			<span
+				className="mx-auto block h-full w-px bg-current"
+				aria-hidden
+			/>
+		);
+	}
+	if (def.id === "line_dotted") {
+		return (
+			<span
+				className="mx-auto block w-full border-t border-dashed border-current"
+				aria-hidden
+			/>
+		);
+	}
+	return (
+		<span
+			className="mx-auto block w-full border-t border-current"
+			aria-hidden
+		/>
+	);
+}
+
+export function PresetIconGlyph({ presetIconId, className = "" }: Props) {
+	const def = findPresetIconDefinition(presetIconId);
+	if (!def) {
+		return (
+			<span className={`text-[8px] text-brown ${className}`}>?</span>
+		);
+	}
+	if (def.category === "line") {
+		return (
+			<div
+				className={`flex h-full w-full items-center justify-center text-ink ${className}`}
+				title={def.label}
+			>
+				<LineGlyph def={def} />
+			</div>
+		);
+	}
+	if (def.id === "registered_mark") {
+		return (
+			<div
+				className={`flex h-full w-full items-center justify-center ${className}`}
+				title={def.label}
+			>
+				<span className="flex aspect-square h-[min(100%,1.2em)] max-h-full items-center justify-center rounded-full border border-current text-[0.65em] font-medium leading-none">
+					{def.glyph}
+				</span>
+			</div>
+		);
+	}
+	return (
+		<div
+			className={`flex h-full w-full items-center justify-center text-center text-[0.55em] font-medium leading-tight ${className}`}
+			title={def.label}
+		>
+			{def.glyph}
+		</div>
+	);
+}
