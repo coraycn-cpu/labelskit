@@ -1,7 +1,9 @@
-import { useMemo, type CSSProperties } from "react";
+import { useMemo, useState, type CSSProperties } from "react";
 import type { DesignItemRecord } from "../../../shared/design";
 import {
+	canvasElementPanelKind,
 	clampElementRect,
+	elementRectOutsideEditableRegion,
 	extraIconParamKey,
 	extraIconSlotIdFromElementKey,
 	isExtraIconElementKey,
@@ -14,6 +16,7 @@ import {
 	canvasElementIsVisible,
 	resolveCanvasElements,
 } from "../../../shared/canvas-element-layout";
+import { CANVAS_ELEMENT_KIND_UI } from "../../../shared/canvas-element-kind";
 import { PresetIconGlyph } from "./PresetIconGlyph";
 import { findParamImage, paramImageFileUrl } from "../../../shared/param-images";
 import { canvasContentPolicy } from "../../../shared/customer-canvas-policy";
@@ -45,9 +48,14 @@ function mmToPx(mm: number): number {
 	return mm * CANVAS_PX_PER_MM;
 }
 
-function missingRing(missing: boolean, selected: boolean): string {
-	if (selected) return "ring-1 ring-brick/35";
-	if (missing) return "outline outline-1 outline-dashed outline-brick/40";
+function elementChromeClass(
+	key: CanvasElementKey,
+	opts: { missing: boolean; selected: boolean },
+): string {
+	const kind = canvasElementPanelKind(key);
+	const ui = CANVAS_ELEMENT_KIND_UI[kind];
+	if (opts.selected) return ui.selectedRing;
+	if (opts.missing) return ui.missingOutline;
 	return "";
 }
 
@@ -122,11 +130,15 @@ export function EditableRegionContent({
 	const primary = darkSurface ? "text-paper" : "text-ink";
 
 	function patchElement(key: CanvasElementKey, rect: CanvasElementRect) {
+		const clamped = clampElementRect(rect, widthMm, heightMm, {
+			presetGlyph: isPresetIconElementKey(key),
+		});
 		onContentChange({
 			canvasElements: {
-				[key]: clampElementRect(rect, widthMm, heightMm),
+				[key]: clamped,
 			},
 		});
+		return clamped;
 	}
 
 	function selectElement(key: CanvasElementKey | null) {
@@ -153,11 +165,12 @@ export function EditableRegionContent({
 		const onMove = (ev: PointerEvent) => {
 			const dx = (ev.clientX - startX) / pxPerMm;
 			const dy = (ev.clientY - startY) / pxPerMm;
-			patchElement(key, {
+			const next = patchElement(key, {
 				...rect,
 				xMm: originX + dx,
 				yMm: originY + dy,
 			});
+			setOutsideHint(elementRectOutsideEditableRegion(next, widthMm, heightMm));
 		};
 		const onUp = () => {
 			el.releasePointerCapture(e.pointerId);
@@ -233,6 +246,8 @@ export function EditableRegionContent({
 		hasLogoImage,
 		logoImageRequired: missing.has("logo_image"),
 	};
+	const [outsideHint, setOutsideHint] = useState(false);
+
 	const sortedKeys = (
 		Object.keys(elements) as CanvasElementKey[]
 	)
@@ -277,11 +292,15 @@ export function EditableRegionContent({
 			selectedElement === key ||
 			(ELEMENT_FIELD[key] != null &&
 				selectedTextField === ELEMENT_FIELD[key]);
+		const isPreset = isPresetIconElementKey(key);
 		return (
 			<div
 				key={key}
 				data-canvas-element={key}
-				className={`absolute overflow-hidden ${opts?.cursor ?? (editable ? "cursor-move" : "")} ${missingRing(Boolean(opts?.missing), selected)}`}
+				className={`absolute ${isPreset ? "overflow-visible" : "overflow-hidden"} ${opts?.cursor ?? (editable ? "cursor-move" : "")} ${elementChromeClass(key, {
+					missing: Boolean(opts?.missing),
+					selected,
+				})}`}
 				style={{
 					left: mmToPx(rect.xMm),
 					top: mmToPx(rect.yMm),
@@ -311,6 +330,15 @@ export function EditableRegionContent({
 
 	const CARE_OPTIONS = Object.keys(CARE_SYMBOL_LABELS);
 
+	const selectedOutside =
+		selectedElement != null &&
+		elements[selectedElement] != null &&
+		elementRectOutsideEditableRegion(
+			elements[selectedElement]!,
+			widthMm,
+			heightMm,
+		);
+
 	return (
 		<div
 			className={`relative h-full w-full ${primary} ${editable ? "" : "pointer-events-none"}`}
@@ -318,6 +346,14 @@ export function EditableRegionContent({
 				if (e.target === e.currentTarget) selectElement(null);
 			}}
 		>
+			{editable && (outsideHint || selectedOutside) ? (
+				<p
+					className="pointer-events-none absolute inset-x-0 bottom-0 z-30 bg-paper/90 px-1 py-0.5 text-center text-[7px] leading-tight text-ochre"
+					role="status"
+				>
+					部分内容超出安全区，印刷时可能被裁切。
+				</p>
+			) : null}
 			{careLayout && showLayoutGuides ? (
 				<>
 					<div

@@ -31,6 +31,7 @@ import { buildDesignExportPackage, buildWorkOrderBundle } from "../../shared/wor
 import {
 	contentFromProjectBrand,
 	templateItemContent,
+	applyItemContentSnapshot,
 	mergeItemContent,
 	type ItemContent,
 } from "../../shared/item-content";
@@ -838,7 +839,7 @@ projectRoutes.patch("/:projectId/items/:itemId/content", async (c) => {
 	}
 
 	// 仅 design_items.content_json；不回写产品类型/模板定义
-	const next = mergeItemContent(item.content, body.content);
+	const next = applyItemContentSnapshot(item.content, body.content);
 	const now = Date.now();
 
 	await db

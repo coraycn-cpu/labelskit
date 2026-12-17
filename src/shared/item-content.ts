@@ -145,6 +145,62 @@ export function mergeItemContent(
 		next.canvasElements =
 			Object.keys(merged).length > 0 ? merged : undefined;
 	}
+	if (
+		"textSlotIds" in patch &&
+		(patch.textSlotIds?.length ?? 0) === 0
+	) {
+		delete next.textSlotIds;
+	}
+	if (
+		"extraIconSlotIds" in patch &&
+		(patch.extraIconSlotIds?.length ?? 0) === 0
+	) {
+		delete next.extraIconSlotIds;
+	}
+	if (
+		"presetIconSlotIds" in patch &&
+		(patch.presetIconSlotIds?.length ?? 0) === 0
+	) {
+		delete next.presetIconSlotIds;
+	}
+	if (
+		"textSlotText" in patch &&
+		patch.textSlotText &&
+		Object.keys(patch.textSlotText).length === 0
+	) {
+		delete next.textSlotText;
+	}
+	if (
+		"presetIconBySlot" in patch &&
+		patch.presetIconBySlot &&
+		Object.keys(patch.presetIconBySlot).length === 0
+	) {
+		delete next.presetIconBySlot;
+	}
+	return next;
+}
+
+/** 画布自动保存等提交的整份 content：未出现的可选槽位字段应从库中清除。 */
+const CONTENT_SNAPSHOT_OPTIONAL_KEYS = [
+	"canvasElements",
+	"dismissedCanvasElementKeys",
+	"extraIconSlotIds",
+	"textSlotIds",
+	"textSlotText",
+	"presetIconSlotIds",
+	"presetIconBySlot",
+] as const satisfies readonly (keyof ItemContent)[];
+
+export function applyItemContentSnapshot(
+	current: ItemContent,
+	snapshot: Partial<ItemContent>,
+): ItemContent {
+	const next = mergeItemContent(current, snapshot);
+	for (const key of CONTENT_SNAPSHOT_OPTIONAL_KEYS) {
+		if (!(key in snapshot)) {
+			delete next[key];
+		}
+	}
 	return next;
 }
 
