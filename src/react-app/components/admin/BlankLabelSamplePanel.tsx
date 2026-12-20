@@ -163,6 +163,15 @@ export function BlankLabelSamplePanel({ template, busy, onUpload, onApply }: Pro
 					<p className="text-brown">
 						未识别或不适用（不填）：{findingKeys.filter((key) => !result.findings[key]).map((key) => SAMPLE_FINDING_LABELS[key]).join("、") || "无"}。
 					</p>
+					<p className="text-brown">
+						未出现在建议中的尺寸、折叠、固定和安装位置不会写成识别结果。表单里若仍有数值，那是原值或新建默认值，发布前须人工确认。
+					</p>
+					{result.findings.labelKind && result.findings.labelKind.value !== taxonomy.labelKind &&
+						!result.findings.finishedWidthMm && !result.findings.finishedHeightMm && (
+						<p className="text-brown">
+							标种建议与当前不同。成品尺寸未从照片读出，确认后仍会保留原尺寸，请按新标种重新填写。
+						</p>
+					)}
 					<p className="text-brown">确认会替换上列字段，包括已有手填值；仍可修改，不会保存或发布。</p>
 					{staleReference && (result.findings.printedText || result.findings.composition || result.findings.iconIds) && (
 						<p className="text-brown">这次的文字或图标将替换旧图的参考记录。</p>
@@ -172,7 +181,7 @@ export function BlankLabelSamplePanel({ template, busy, onUpload, onApply }: Pro
 						onClick={() => {
 							onApply(resultPatch, { assetKey: result.assetKey, templateUpdatedAt: result.templateUpdatedAt });
 							setResult(null);
-							setNotice("建议已填入表单，尚未保存。请核对未识别字段和已有默认值，再保存草稿。");
+							setNotice("建议已填入表单，尚未保存。未识别字段仍是原值或新建默认值，不是这次识别结果，请人工确认后再保存草稿。");
 						}}>
 						确认并填入草稿
 					</button>
