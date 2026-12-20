@@ -1,5 +1,5 @@
 /**
- * 六种折叠 × 四种固定的只读线稿数据（标面坐标 0–1）。
+ * 六种折叠 × 固定方式的只读线稿数据（标面坐标 0–1）。
  */
 
 import type { FixMethod, WovenFoldMethod } from "./woven-taxonomy";
@@ -140,6 +140,33 @@ export function foldFixDiagram(
 				} else {
 					sewLines.push({ x1: 0.12, y1: 0.08, x2: 0.88, y2: 0.08 });
 				}
+				break;
+			case "bottom_sew":
+				sewLines.push({
+					x1: 0.12,
+					y1: 0.92,
+					x2: 0.88,
+					y2: 0.92,
+					dashed: uncommonPair,
+				});
+				break;
+			case "left_end_sew":
+				sewLines.push({
+					x1: 0.08,
+					y1: 0.18,
+					x2: 0.08,
+					y2: 0.82,
+					dashed: uncommonPair,
+				});
+				break;
+			case "right_end_sew":
+				sewLines.push({
+					x1: 0.92,
+					y1: 0.18,
+					x2: 0.92,
+					y2: 0.82,
+					dashed: uncommonPair,
+				});
 				break;
 			case "four_side_sew":
 				sewLines.push(

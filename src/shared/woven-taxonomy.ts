@@ -17,8 +17,21 @@ export type WovenFoldMethod =
 export type FixMethod =
 	| "double_end_sew"
 	| "top_sew"
+	| "bottom_sew"
+	| "left_end_sew"
+	| "right_end_sew"
 	| "four_side_sew"
 	| "heat_press";
+
+/** 标面车缝边。两端缝画左右两条，热压不画缝线。 */
+export type SewGuideEdge =
+	| "top"
+	| "bottom"
+	| "left"
+	| "right"
+	| "both_ends"
+	| "four"
+	| "none";
 
 export type InstallPlacement =
 	| "back_neck"
@@ -56,6 +69,9 @@ export const WOVEN_FOLD_LABELS: Record<WovenFoldMethod, string> = {
 export const FIX_METHOD_IDS: FixMethod[] = [
 	"double_end_sew",
 	"top_sew",
+	"bottom_sew",
+	"left_end_sew",
+	"right_end_sew",
 	"four_side_sew",
 	"heat_press",
 ];
@@ -63,6 +79,9 @@ export const FIX_METHOD_IDS: FixMethod[] = [
 export const FIX_METHOD_LABELS: Record<FixMethod, string> = {
 	double_end_sew: "两端缝",
 	top_sew: "上端缝",
+	bottom_sew: "下端缝",
+	left_end_sew: "左端缝",
+	right_end_sew: "右端缝",
 	four_side_sew: "四边缝",
 	heat_press: "热压固定",
 };
@@ -88,12 +107,19 @@ export const RECOMMENDED_FIX_BY_FOLD: Record<
 	WovenFoldMethod,
 	readonly FixMethod[]
 > = {
-	straight_cut: ["top_sew", "four_side_sew", "heat_press"],
-	end_fold: ["double_end_sew", "top_sew"],
-	center_fold: ["top_sew"],
-	loop_fold: ["double_end_sew", "top_sew"],
-	manhattan_fold: ["double_end_sew", "top_sew"],
-	m_fold: ["top_sew"],
+	straight_cut: [
+		"top_sew",
+		"bottom_sew",
+		"left_end_sew",
+		"right_end_sew",
+		"four_side_sew",
+		"heat_press",
+	],
+	end_fold: ["double_end_sew", "top_sew", "left_end_sew", "right_end_sew"],
+	center_fold: ["top_sew", "left_end_sew", "right_end_sew"],
+	loop_fold: ["double_end_sew", "top_sew", "left_end_sew", "right_end_sew"],
+	manhattan_fold: ["double_end_sew", "top_sew", "left_end_sew", "right_end_sew"],
+	m_fold: ["top_sew", "left_end_sew", "right_end_sew"],
 };
 
 /** 次常见但仍可接受（如端折 + 热压），不比「不常见」项更灰 */
@@ -179,6 +205,44 @@ export function isWovenFoldMethod(value: string): value is WovenFoldMethod {
 
 export function isFixMethod(value: string): value is FixMethod {
 	return (FIX_METHOD_IDS as string[]).includes(value);
+}
+
+export function sewGuideEdgeForFix(fix: FixMethod): SewGuideEdge {
+	switch (fix) {
+		case "double_end_sew":
+			return "both_ends";
+		case "bottom_sew":
+			return "bottom";
+		case "left_end_sew":
+			return "left";
+		case "right_end_sew":
+			return "right";
+		case "four_side_sew":
+			return "four";
+		case "heat_press":
+			return "none";
+		default:
+			return "top";
+	}
+}
+
+export function sewEdgeLabelForFix(fix: FixMethod): string {
+	switch (fix) {
+		case "double_end_sew":
+			return "两端夹缝边";
+		case "bottom_sew":
+			return "下缘车缝";
+		case "left_end_sew":
+			return "左端车缝";
+		case "right_end_sew":
+			return "右端车缝";
+		case "four_side_sew":
+			return "四边车缝";
+		case "heat_press":
+			return "热压固定";
+		default:
+			return "上缘车缝";
+	}
 }
 
 export function isInstallPlacement(value: string): value is InstallPlacement {

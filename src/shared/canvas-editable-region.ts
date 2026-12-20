@@ -7,6 +7,7 @@ import type { MaterialType } from "./catalog";
 import { isSizeLabelType } from "./catalog";
 import type { DesignItemParams, EditableRegionMm } from "./design";
 import { withParamDefaults } from "./item-params";
+import { sewGuideEdgeForFix } from "./woven-taxonomy";
 
 /** 用于 internal 文档与调试 */
 export type EditableRegionSource =
@@ -68,7 +69,25 @@ export function deriveEditableRegionMm(
 	}
 
 	if (p.sewGuideOffsetMm > 0.5) {
-		insetT = Math.max(insetT, p.sewGuideOffsetMm + 1);
+		const edge = sewGuideEdgeForFix(
+			p.wovenTaxonomy?.fixMethod ??
+				(materialType === "double_end_main_label" ? "double_end_sew" : "top_sew"),
+		);
+		const sewInset = p.sewGuideOffsetMm + 1;
+		if (edge === "bottom") insetB = Math.max(insetB, sewInset);
+		else if (edge === "left") insetL = Math.max(insetL, sewInset);
+		else if (edge === "right") insetR = Math.max(insetR, sewInset);
+		else if (edge === "both_ends") {
+			insetL = Math.max(insetL, sewInset);
+			insetR = Math.max(insetR, sewInset);
+		} else if (edge === "four") {
+			insetT = Math.max(insetT, sewInset);
+			insetB = Math.max(insetB, sewInset);
+			insetL = Math.max(insetL, sewInset);
+			insetR = Math.max(insetR, sewInset);
+		} else if (edge === "top") {
+			insetT = Math.max(insetT, sewInset);
+		}
 	}
 
 	if (isSizeLabelType(materialType) && (p.sizePipMm ?? 0) > 0) {

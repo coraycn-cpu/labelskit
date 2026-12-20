@@ -106,10 +106,14 @@ function finalizeSewingSpecForWrite(
 ): import("../../shared/sewing-spec").TemplateSewingSpecValues {
 	const normalized = normalizeTemplateSewingSpec(materialType, spec);
 	const taxonomy = resolveWovenTaxonomyFromSpec(materialType, normalized);
-	return {
+	const next = {
 		...normalized,
 		...taxonomy,
 	};
+	if (taxonomy.labelKind !== "size") {
+		delete next.sizePipMm;
+	}
+	return next;
 }
 
 adminRoutes.get("/auth-status", (c) => {

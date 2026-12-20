@@ -126,8 +126,8 @@ test("后台实样图保留手填值，解析须确认，保存后才沿原入�
 		await tokenInput.fill(adminToken);
 		await page.getByRole("button", { name: "进入后台" }).click();
 		await page.getByRole("button", { name: /^浏览器实样草稿/ }).waitFor();
-		const material = page.getByLabel("材料名称（展示）");
-		await material.fill("尚未保存的手填值");
+		const name = page.getByLabel("名称");
+		await name.fill("尚未保存的手填值");
 		const publish = page.getByRole("button", { name: "发布到样式库" });
 		await page.getByLabel("上传实物案例").setInputFiles({
 			name: "sample.png", mimeType: "image/png",
@@ -136,18 +136,18 @@ test("后台实样图保留手填值，解析须确认，保存后才沿原入�
 		const img = page.getByRole("img", { name: "实物案例" });
 		await img.waitFor();
 		await img.evaluate((el) => el.decode());
-		assert.equal(await material.inputValue(), "尚未保存的手填值");
+		assert.equal(await name.inputValue(), "尚未保存的手填值");
 		assert.equal(attempts, 0);
 		await page.getByRole("button", { name: "AI 自动解析" }).click();
 		await page.getByText("解析服务暂不可用，可重试或继续手工填写。", { exact: true }).waitFor();
 		await page.getByRole("button", { name: "重新解析" }).click();
-		await page.getByText("当前：尚未保存的手填值", { exact: true }).waitFor();
-		assert.equal(await material.inputValue(), "尚未保存的手填值");
+		await page.getByText("当前：手填原值", { exact: true }).waitFor();
+		assert.equal(await name.inputValue(), "尚未保存的手填值");
 		await page.getByRole("button", { name: "忽略建议" }).click();
-		assert.equal(await material.inputValue(), "尚未保存的手填值");
+		assert.equal(await name.inputValue(), "尚未保存的手填值");
 		await page.getByRole("button", { name: "重新解析" }).click();
 		await page.getByRole("button", { name: "确认并填入草稿" }).click();
-		assert.equal(await material.inputValue(), "缎面标签");
+		assert.equal(await page.getByLabel("2. 材质").inputValue(), "mat-satin-label");
 		assert.equal(await page.getByLabel("可见印字").inputValue(), "Sample OCR");
 		assert.equal(await page.getByLabel(/可见图标/).inputValue(), "registered_mark");
 		assert.ok(await publish.isDisabled());

@@ -20,7 +20,7 @@ import {
 } from "../../shared/sewing-spec";
 import type { MaterialType, StyleCard } from "./types";
 import { catalogMeta } from "./seed";
-import { formatWovenSpecSummary } from "../../shared/woven-taxonomy";
+import { formatWovenSpecSummary, sewEdgeLabelForFix } from "../../shared/woven-taxonomy";
 import {
 	defaultFoldLabelForTaxonomy,
 	resolveWovenTaxonomyFromSpec,
@@ -93,6 +93,9 @@ function defaultLanguages(style: StyleCard): string {
 }
 
 function defaultSewEdge(style: StyleCard): string {
+	if (style.wovenTaxonomy?.fixMethod) {
+		return sewEdgeLabelForFix(style.wovenTaxonomy.fixMethod);
+	}
 	if (style.defaultSewPlacement.includes("两端夹缝")) return "两端夹缝边";
 	if (style.defaultSewPlacement.includes("侧缝")) return "上缘 / 折入侧缝";
 	if (style.defaultSewPlacement.includes("后领")) return "上缘车缝";
