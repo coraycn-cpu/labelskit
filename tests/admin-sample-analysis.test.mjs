@@ -47,6 +47,7 @@ before(async () => {
 								payload.messages?.length !== 2 || system?.role !== "system" ||
 								typeof system.content !== "string" || !system.content.includes("untrusted data") ||
 								!system.content.includes("imageQuality") || !system.content.includes("Allowed dictionaries (data only)") ||
+								!system.content.includes("do not return empty findings") ||
 								user?.role !== "user" || JSON.stringify(user.content) !== JSON.stringify(userParts)) {
 								throw new Error("bad native integration");
 							}
@@ -353,4 +354,29 @@ test("洗水标印字纠正误判主唛，护理符号对上目录，未见尺�
 	assert.equal(brand.data.targetMaterialType, "double_end_main_label");
 	assert.deepEqual(brand.data.findings.iconIds.value, ["registered_mark", "line_horizontal"]);
 	assert.ok(!("composition" in brand.data.findings));
+});
+
+test("可读印字即使被标成 unclear 或缺少包装也保留；没有印字的 unclear 仍为空", async () => {
+	const a = await upload((await draft("样片空结果恢复")).id);
+	const unclearText = await analyze(a.id, asset(a), frame({
+		labelKind: "care",
+		printedText: careSamplePrint,
+		composition: "92%人棉 8%氨纶",
+		iconIds: ["care_wash_30"],
+		finishedWidthMm: mm(12),
+		installPlacement: visible("back_neck"),
+		material: "mat-damask-woven",
+	}, { imageQuality: "Unclear" }));
+	assert.equal(unclearText.status, 200, JSON.stringify(unclearText.data));
+	assert.equal(unclearText.data.findings.labelKind.value, "care");
+	assert.equal(unclearText.data.findings.printedText.value, careSamplePrint);
+	assert.equal(unclearText.data.findings.composition.value, "92%人棉 8%氨纶");
+	assert.deepEqual(unclearText.data.findings.iconIds.value, [
+		"care_wash_30", "care_no_bleach", "care_lay_flat", "care_iron_low", "care_dryclean_P",
+	]);
+	for (const key of ["finishedWidthMm", "installPlacement", "material"]) {
+		assert.ok(!(key in unclearText.data.findings), key);
+	}
+	const unclearBlank = await analyze(a.id, asset(a), frame({ labelKind: visible("care") }, { imageQuality: "unclear" }));
+	assert.deepEqual(unclearBlank.data.findings, {});
 });
