@@ -11,7 +11,7 @@ import {
 	isFixMethod, isInstallPlacement, isLabelKind, isWovenFoldMethod,
 } from "../../shared/woven-taxonomy";
 
-export const SAMPLE_VISION_MODEL = "@cf/meta/llama-3.2-11b-vision-instruct";
+export const SAMPLE_VISION_MODEL = "@cf/google/gemma-4-26b-a4b-it";
 // Application limit on stored image bytes, not a published limit for the provider.
 export const SAMPLE_VISION_MAX_BYTES = 4 * 1024 * 1024;
 type ImageMime = "image/png" | "image/jpeg";
@@ -79,7 +79,7 @@ export async function inferSample(
 		`Measurements ${SAMPLE_MEASUREMENT_KEYS.join(", ")} are allowed ONLY if the exact segment and a legible numeric mm annotation are pictured. Each must use {"value":number,"source":"ocr","annotation":"exact numeric mm print"}. No estimates, scale guesses, typical values, hidden segments, inferred units or size codes as lengths. foldBackMm for center_fold means distance from top to the actual visible fold.`,
 		`Allowed dictionaries (data only): ${JSON.stringify(catalog)}`,
 	].join("\n");
-	// Native synchronous Messages schema: only an inline image built from verified R2 bytes.
+	// Official Gemma 4 chat-completions input: inline image from verified R2 bytes only.
 	const input = {
 		messages: [
 			{ role: "system", content: instructions },
@@ -87,14 +87,16 @@ export async function inferSample(
 				role: "user",
 				content: [
 					{ type: "text", text: "Extract only the supported label observations from this image." },
-					{ type: "image_url", image_url: { url: imageDataUrl(mime, bytes) } },
+					{ type: "image_url", image_url: { url: imageDataUrl(mime, bytes), detail: "high" } },
 				],
 			},
 		],
 		stream: false,
-		max_tokens: 1100,
+		max_completion_tokens: 1100,
 		temperature: 0.1,
-	} satisfies Ai_Cf_Meta_Llama_3_2_11B_Vision_Instruct_Messages;
+		chat_template_kwargs: { enable_thinking: false },
+		response_format: { type: "json_object" },
+	} satisfies Ai_Cf_Google_Gemma_4_26B_A4B_It_Input;
 	let timeout: ReturnType<typeof setTimeout> | undefined;
 	try {
 		return await Promise.race([
@@ -124,7 +126,9 @@ function text(value: unknown): string | undefined {
 }
 
 function fromModel(response: unknown) {
-	const raw = record(response)?.response;
+	const choices = record(response)?.choices;
+	const message = Array.isArray(choices) ? record(record(choices[0])?.message) : undefined;
+	const raw = message?.content;
 	if (typeof raw !== "string" || raw.length > 12_000) throw new Error("sample_ai_invalid_result");
 	const unwrapped = raw.trim().replace(/^```(?:json)?\s*([\s\S]*?)\s*```$/i, "$1");
 	try {

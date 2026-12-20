@@ -35,11 +35,11 @@
 
 在空白标草稿中上传并预览图片，点击「AI 自动解析」，核对建议及当前值后点「确认并填入草稿」。随后可编辑表单、手工填写未识别项、保存，并使用现有发布检查和发布按钮。新上传的草稿图在发布前需要管理员权限；曾发布的图可继续用于已有项目，旧版图片链接也保持兼容。印字、印刷成分及已有图标保存为运营参考，不会随模板变成客户画布或工厂稿的图文。
 
-解析路由读取 Worker 绑定 `workersAi`。生产环境在 `wrangler.jsonc` 的 `env.production` 声明 `"ai": { "binding": "workersAi" }`，以便按仓库配置部署时保留 Dashboard 上的同名绑定。没有该绑定时解析仍返回未配置，手工上传不受影响。部署责任人确认当前 Cloudflare 账户的 Workers AI 权限、用量和费用政策，并接受 [Meta 模型条款](https://developers.cloudflare.com/workers-ai/models/llama-3.2-11b-vision-instruct/) 后，才按既有发布流程部署。绑定变更后运行 `bun run cf-typegen`。无需外部密钥；不会自动接受模型条款，也不会自动回退到其他服务。Workers Free 和 Paid 都有每日免费分配，但 [Paid 超出额度可能计费](https://developers.cloudflare.com/workers-ai/platform/pricing/)，启用前需核实。隔离测试使用替身绑定验证接口，并不代表已完成真实调用。
+解析路由读取 Worker 绑定 `workersAi`。生产环境在 `wrangler.jsonc` 的 `env.production` 声明 `"ai": { "binding": "workersAi" }`，以便按仓库配置部署时保留 Dashboard 上的同名绑定。没有该绑定时解析仍返回未配置，手工上传不受影响。部署责任人确认当前 Cloudflare 账户的 Workers AI 权限、用量和费用政策后，才按既有发布流程部署。绑定变更后运行 `bun run cf-typegen`。无需外部密钥，也不会自动回退到其他服务。Workers Free 和 Paid 都有每日免费分配，但 [Paid 超出额度可能计费](https://developers.cloudflare.com/workers-ai/platform/pricing/)，启用前需核实。隔离测试使用替身绑定验证接口，并不代表已完成真实调用。
 
-当前使用 [Cloudflare 模型定义](https://github.com/cloudflare/cloudflare-docs/blob/production/src/content/workers-ai-models/llama-3.2-11b-vision-instruct.json) 的原生同步 `Messages` 输入：用户消息的 `content` 包含文字和 `image_url.url`。后者只能是 Worker 从当前草稿已上传的 R2 字节生成的 data URL，不接收外部 HTTP(S) URL，也不回退到已弃用的顶层 `image`。只读取 [同步输出的 `response` 字符串](https://developers.cloudflare.com/workers-ai/models/llama-3.2-11b-vision-instruct/sync-output.json)，不解析 OpenAI 兼容或 REST 响应包装。LabelsKit 解析仅接收一张 JPEG 或 PNG，文件最大 4 MiB；这是应用限制，不是该模型公布的图片上限。
+当前使用 [`@cf/google/gemma-4-26b-a4b-it`](https://developers.cloudflare.com/workers-ai/models/gemma-4-26b-a4b-it/) 的官方同步 chat completions 输入：用户消息的 `content` 包含文字和 `image_url.url`。后者只能是 Worker 从当前草稿已上传的 R2 字节生成的 data URL，不接收外部 HTTP(S) URL。请求关闭思考模式，并用 `response_format: { type: "json_object" }` 要求 JSON 对象。只读取同步输出 `choices[0].message.content` 字符串，不解析 REST 包装，也不再读取旧的 `response` 字段。LabelsKit 解析仅接收一张 JPEG 或 PNG，文件最大 4 MiB；这是应用限制，不是该模型公布的图片上限。该模型官方页面没有要求首次调用前额外发送同意命令。
 
-实测前，账户所有者先读条款并按 [Cloudflare 官方接受步骤](https://developers.cloudflare.com/workers-ai/guides/tutorials/llama-vision-tutorial/#1-agree-to-metas-license)，在目标账户发送仅含 `{"prompt":"agree"}` 的独立请求。公开 Playground 不需要登录，不能用它确认目标账户的接受状态。接受后如已获准试跑，可用同一账户的 [Workers AI REST API](https://developers.cloudflare.com/workers-ai/get-started/rest-api/) 只发一次原生消息请求，用一张非敏感、清晰的小样片，核对 REST 外层的 `result.response` 是否为可解析字符串。该试跑不需部署、不改商品，只验证模型契约，不代替部署后的绑定验收。
+合并并按既有流程部署后，可在后台对已上传的实样图再点一次解析。公开 Playground 不需要登录，不能代替目标账户的绑定验收。
 
 ## 本地开发
 

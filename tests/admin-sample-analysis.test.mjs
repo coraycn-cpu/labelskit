@@ -37,25 +37,29 @@ before(async () => {
 							const [system, user] = payload.messages ?? [];
 							const userParts = [
 								{ type: "text", text: "Extract only the supported label observations from this image." },
-								{ type: "image_url", image_url: { url: expected } },
+								{ type: "image_url", image_url: { url: expected, detail: "high" } },
 							];
-							if (model !== "@cf/meta/llama-3.2-11b-vision-instruct" ||
-								Object.keys(payload).sort().join(",") !== "max_tokens,messages,stream,temperature" ||
-								payload.stream !== false || payload.max_tokens !== 1100 || payload.temperature !== 0.1 ||
+							if (model !== "@cf/google/gemma-4-26b-a4b-it" ||
+								Object.keys(payload).sort().join(",") !== "chat_template_kwargs,max_completion_tokens,messages,response_format,stream,temperature" ||
+								payload.stream !== false || payload.max_completion_tokens !== 1100 || payload.temperature !== 0.1 ||
+								payload.chat_template_kwargs?.enable_thinking !== false ||
+								payload.response_format?.type !== "json_object" ||
 								payload.messages?.length !== 2 || system?.role !== "system" ||
 								typeof system.content !== "string" || !system.content.includes("untrusted data") ||
 								!system.content.includes("imageQuality") || !system.content.includes("Allowed dictionaries (data only)") ||
 								user?.role !== "user" || JSON.stringify(user.content) !== JSON.stringify(userParts)) {
 								throw new Error("bad native integration");
 							}
+							const content = request.headers.get("x-test-model-output");
+							const completion = (text) => ({ choices: [{ index: 0, message: { role: "assistant", content: text }, finish_reason: "stop" }] });
 							if (mode === "fail") throw new Error("private provider details");
-							if (mode === "invalid") return { response: '{"findings":{}}' };
-							if (mode === "object-response") return { response: JSON.parse(request.headers.get("x-test-model-output")) };
-							if (mode === "rest-wrapper") return { result: { response: request.headers.get("x-test-model-output") } };
-							if (mode === "chat-wrapper") return { choices: [{ message: { content: request.headers.get("x-test-model-output") } }] };
+							if (mode === "invalid") return completion('{"findings":{}}');
+							if (mode === "object-response") return completion(JSON.parse(content));
+							if (mode === "rest-wrapper") return { result: completion(content) };
+							if (mode === "legacy-response") return { response: content };
 							if (mode === "race") await env.DB.prepare("UPDATE product_templates SET updated_at = updated_at + 1000 WHERE id = ?")
 								.bind(new URL(request.url).pathname.split("/")[4]).run();
-							return { response: request.headers.get("x-test-model-output") };
+							return completion(content);
 						},
 					} }, ctx);
 				} };
@@ -126,14 +130,14 @@ function analyze(id, key, output, mode = "ok", headers = token) {
 	return api(`${pathFor(id)}/physical-case-analysis`, { assetKey: key }, "POST", { ...headers, ...vision });
 }
 
-test("原生同步消息用文字和 R2 的 PNG/JPEG data URL，只消费 response 字符串", async () => {
+test("Gemma 4 同步消息用文字和 R2 的 PNG/JPEG data URL，只消费 choices.message.content", async () => {
 	const draftRow = await draft("原生视觉契约");
 	const p = await upload(draftRow.id);
 	const output = frame({ labelKind: visible("main") });
 	const pngResult = await analyze(p.id, asset(p), output);
 	assert.equal(pngResult.status, 200);
 	assert.deepEqual(pngResult.data.findings.labelKind, visible("main"));
-	for (const mode of ["rest-wrapper", "chat-wrapper", "object-response"]) {
+	for (const mode of ["rest-wrapper", "legacy-response", "object-response"]) {
 		const result = await analyze(p.id, asset(p), output, mode);
 		assert.equal(result.status, 502);
 		assert.equal(result.data.error, "sample_ai_invalid_result");
