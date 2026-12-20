@@ -23,7 +23,7 @@ if (!mainOut || !careOut) {
 
 /** 验收用典型可印主唛（自动化测试保留 12×50 不足场景）。 */
 const MAIN_SCREENSHOT_SPEC = {
-	finishedWidthMm: 20,
+	finishedWidthMm: 28,
 	finishedHeightMm: 50,
 	foldBackMm: 5,
 	seamAllowanceMm: 6,
