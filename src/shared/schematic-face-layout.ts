@@ -70,71 +70,6 @@ function clampFaceRectToLabel(
 	return { x, y, w, h };
 }
 
-function insetRectFromFoldBands(
-	model: BlankLabelPreviewModel,
-	rect: PreviewRect,
-): PreviewRect {
-	let { x, y, w, h } = rect;
-	for (const band of model.foldBands) {
-		if (band.x <= 0.001) {
-			const edge = band.x + band.w;
-			if (edge > x) {
-				const cut = edge - x;
-				x = edge;
-				w -= cut;
-			}
-		}
-		if (band.x + band.w >= model.widthMm - 0.001) {
-			const edge = band.x;
-			if (edge < x + w) {
-				w = edge - x;
-			}
-		}
-		if (band.y <= 0.001) {
-			const edge = band.y + band.h;
-			if (edge > y) {
-				const cut = edge - y;
-				y = edge;
-				h -= cut;
-			}
-		}
-		if (band.y + band.h >= model.heightMm - 0.001) {
-			const edge = band.y;
-			if (edge < y + h) {
-				h = edge - y;
-			}
-		}
-	}
-	return { x, y, w: Math.max(0, w), h: Math.max(0, h) };
-}
-
-function insetRectFromSeamAllowance(
-	model: BlankLabelPreviewModel,
-	rect: PreviewRect,
-): PreviewRect {
-	const seam = model.seamAllowanceMm;
-	if (seam <= 0 || model.sewEdge === "none") return rect;
-	let { x, y, w, h } = rect;
-	const edge = model.sewEdge;
-	if (edge === "top" || edge === "four") {
-		const newY = Math.max(y, seam);
-		h = Math.max(0, h - (newY - y));
-		y = newY;
-	}
-	if (edge === "bottom" || edge === "four") {
-		h = Math.max(0, Math.min(h, model.heightMm - seam - y));
-	}
-	if (edge === "left" || edge === "both_ends" || edge === "four") {
-		const newX = Math.max(x, seam);
-		w = Math.max(0, w - (newX - x));
-		x = newX;
-	}
-	if (edge === "right" || edge === "both_ends" || edge === "four") {
-		w = Math.max(0, Math.min(w, model.widthMm - seam - x));
-	}
-	return { x, y, w, h };
-}
-
 function innerContentRect(region: PreviewRect): PreviewRect {
 	const p = SCHEMATIC_FACE_INSET_MM;
 	return {
@@ -174,17 +109,14 @@ export function resolveSchematicFaceLayout(
 		});
 	}
 
+	// 与前台画布一致：可印区仅由 deriveEditableRegionMm 推算（折回在宽度轴 L/R），
+	// 不再对 foldBands / seamAllowance 二次内缩，避免与画布重复扣除。
 	let region: PreviewRect = {
 		x: editable.left,
 		y: editable.top,
 		w: editable.width,
 		h: editable.height,
 	};
-	const afterFold = insetRectFromFoldBands(model, region);
-	if (afterFold.w >= 2 && afterFold.h >= 3) {
-		region = afterFold;
-	}
-	region = insetRectFromSeamAllowance(model, region);
 	if (model.fold === "center_fold") {
 		const foldY =
 			model.foldBackMm > 0 && model.foldBackMm < model.heightMm

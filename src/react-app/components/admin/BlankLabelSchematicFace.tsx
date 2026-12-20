@@ -15,8 +15,9 @@ function wrapTextLinesMm(
 ): string[] {
 	const t = text.trim();
 	if (!t) return [];
-	const charW = fontSizeMm * 0.52;
-	const maxChars = Math.max(2, Math.floor((widthMm * 0.96) / charW));
+	const hasCjk = /[\u4e00-\u9fff\u3400-\u4dbf]/.test(t);
+	const charW = fontSizeMm * (hasCjk ? 1.02 : 0.55);
+	const maxChars = Math.max(2, Math.floor((widthMm * 0.86) / charW));
 	const out: string[] = [];
 	let line = "";
 	for (const ch of t) {
@@ -87,7 +88,7 @@ export function BlankLabelSchematicFace({
 				face.composition,
 				innerMm.w,
 				compMm,
-				2,
+				3,
 			)) {
 				rows.push({ text: line, sizeMm: compMm, fill: "var(--color-ink)" });
 			}

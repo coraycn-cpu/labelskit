@@ -1,11 +1,16 @@
 import { describe, expect, test } from "bun:test";
+import { deriveEditableRegionMm } from "../src/shared/canvas-editable-region";
 import { buildBlankLabelPreview } from "../src/shared/blank-label-preview";
 import {
 	resolveSchematicFaceLayout,
 	SCHEMATIC_FONT_MM,
 	splitPreviewLinesForFaceGap,
 } from "../src/shared/schematic-face-layout";
-import { defaultTemplateSewingSpec } from "../src/shared/sewing-spec";
+import { DEFAULT_SAFETY_INSET_MM } from "../src/shared/item-params";
+import {
+	defaultTemplateSewingSpec,
+	resolveWovenTaxonomyFromSpec,
+} from "../src/shared/sewing-spec";
 
 function wrapTextLinesMmExport(
 	text: string,
@@ -14,8 +19,9 @@ function wrapTextLinesMmExport(
 	maxLines: number,
 ): string[] {
 	// duplicate minimal for test - export from component file isn't exported; test via layout
-	const charW = fontSizeMm * 0.52;
-	const maxChars = Math.max(2, Math.floor((widthMm * 0.96) / charW));
+	const hasCjk = /[\u4e00-\u9fff\u3400-\u4dbf]/.test(text.trim());
+	const charW = fontSizeMm * (hasCjk ? 0.9 : 0.52);
+	const maxChars = Math.max(2, Math.floor((widthMm * 0.9) / charW));
 	const out: string[] = [];
 	let line = "";
 	for (const ch of text.trim()) {
@@ -33,6 +39,35 @@ function wrapTextLinesMmExport(
 }
 
 describe("blank label schematic layout", () => {
+	test("12×50 端折主唛：折回在宽度轴一次扣除，非重复扣缝份", () => {
+		const spec = {
+			...defaultTemplateSewingSpec("double_end_main_label"),
+			labelKind: "main" as const,
+			wovenFoldMethod: "end_fold" as const,
+			fixMethod: "double_end_sew" as const,
+			finishedWidthMm: 12,
+			finishedHeightMm: 50,
+			foldBackMm: 6,
+			seamAllowanceMm: 8,
+		};
+		const editable = deriveEditableRegionMm("double_end_main_label", {
+			materialType: "double_end_main_label",
+			finishedWidthMm: 12,
+			finishedHeightMm: 50,
+			foldBackMm: 6,
+			seamAllowanceMm: 8,
+			safetyInsetMm: DEFAULT_SAFETY_INSET_MM,
+			sewGuideOffsetMm: 0,
+			wovenTaxonomy: resolveWovenTaxonomyFromSpec(
+				"double_end_main_label",
+				spec,
+			),
+		});
+		expect(editable.width).toBe(0);
+		expect(editable.left).toBe(6);
+		expect(editable.height).toBeGreaterThan(0);
+	});
+
 	test("12×50 端折主唛无有效可印区时不伪造标面区", () => {
 		const spec = {
 			...defaultTemplateSewingSpec("double_end_main_label"),
@@ -89,6 +124,47 @@ describe("blank label schematic layout", () => {
 			SCHEMATIC_FONT_MM.careIcon +
 			SCHEMATIC_FONT_MM.careTextZh * 0.35;
 		expect(layout.inner.h).toBeGreaterThan(blockMm * 0.6);
+	});
+
+	test("20×50 主唛可印区与画布 deriveEditableRegionMm 一致", () => {
+		const spec = {
+			...defaultTemplateSewingSpec("double_end_main_label"),
+			labelKind: "main" as const,
+			wovenFoldMethod: "end_fold" as const,
+			fixMethod: "double_end_sew" as const,
+			finishedWidthMm: 20,
+			finishedHeightMm: 50,
+			foldBackMm: 5,
+			seamAllowanceMm: 6,
+		};
+		const model = buildBlankLabelPreview({
+			materialType: "double_end_main_label",
+			defaultMaterial: "织唛",
+			sewingSpec: spec,
+		});
+		const layout = resolveSchematicFaceLayout(
+			"double_end_main_label",
+			spec,
+			model,
+		);
+		const editable = deriveEditableRegionMm("double_end_main_label", {
+			materialType: "double_end_main_label",
+			finishedWidthMm: 20,
+			finishedHeightMm: 50,
+			foldBackMm: 5,
+			seamAllowanceMm: 6,
+			safetyInsetMm: DEFAULT_SAFETY_INSET_MM,
+			sewGuideOffsetMm: 0,
+			wovenTaxonomy: resolveWovenTaxonomyFromSpec(
+				"double_end_main_label",
+				spec,
+			),
+		});
+		expect(layout.printable).toBe(true);
+		expect(layout.region.x).toBeCloseTo(editable.left, 3);
+		expect(layout.region.y).toBeCloseTo(editable.top, 3);
+		expect(layout.region.w).toBeCloseTo(editable.width, 3);
+		expect(layout.region.h).toBeCloseTo(editable.height, 3);
 	});
 
 	test("20×50 主唛典型折位有可印区", () => {
