@@ -37,7 +37,13 @@ import {
 import { canvasContentPolicy } from "../../../shared/customer-canvas-policy";
 import { deriveEditableRegionMm } from "../../../shared/canvas-editable-region";
 import type { ItemContent } from "../../../shared/item-content";
-import { CARE_SYMBOL_LABELS } from "../../../shared/care-symbols";
+import {
+	CARE_SYMBOL_IDS,
+	CARE_SYMBOL_LABELS,
+	careSymbolGroup,
+	normalizeCareSymbolOrder,
+} from "../../../shared/care-symbols";
+import { presetIconIdForCareSymbol } from "../../../shared/care-symbol-glyphs";
 import {
 	effectiveCareSymbols,
 	effectiveContentText,
@@ -272,6 +278,23 @@ export function CanvasElementLayersPanel({
 		if (newId) {
 			onSelectKey(`presetIcon:${newId}` as CanvasElementKey);
 		}
+	}
+
+	function toggleCareSymbol(symbolId: string) {
+		const current = effectiveCareSymbols(c);
+		const next = current.includes(symbolId)
+			? current.filter((id) => id !== symbolId)
+			: [
+					...current.filter(
+						(id) =>
+							careSymbolGroup(id) !==
+							careSymbolGroup(symbolId),
+					),
+					symbolId,
+				];
+		onContentChange({
+			careSymbols: normalizeCareSymbolOrder(next),
+		});
 	}
 
 	const frontIndex = 0;
@@ -566,6 +589,45 @@ export function CanvasElementLayersPanel({
 			</div>
 
 			<div className="space-y-1 border-t border-line/50 pt-2">
+				{policy.careSymbols ? (
+					<div className="mb-2 space-y-1">
+						<p className="text-[10px] font-medium text-brown">
+							洗涤符号组
+						</p>
+						<p className="text-[9px] text-brown/75">
+							点选增删画布中的成组符号；符号会按可打印尺寸自动排布。
+						</p>
+						<div className="grid grid-cols-6 gap-1">
+							{CARE_SYMBOL_IDS.map((symbolId) => {
+								const active =
+									effectiveCareSymbols(c).includes(symbolId);
+								const presetId =
+									presetIconIdForCareSymbol(symbolId);
+								return (
+									<button
+										key={symbolId}
+										type="button"
+										aria-pressed={active}
+										title={CARE_SYMBOL_LABELS[symbolId] ?? symbolId}
+										className={`flex aspect-square items-center justify-center rounded border p-0.5 ${
+											active
+												? "border-brick bg-brick/10 text-ink"
+												: "border-line bg-paper text-brown/55 hover:border-brick hover:text-ink"
+										}`}
+										onClick={() => toggleCareSymbol(symbolId)}
+									>
+										{presetId ? (
+											<PresetIconGlyph
+												presetIconId={presetId}
+												className="h-full w-full"
+											/>
+										) : null}
+									</button>
+								);
+							})}
+						</div>
+					</div>
+				) : null}
 				<p className="text-[10px] font-medium text-brown">
 					{PANEL_KIND_LABELS.presetIcon}
 					{keysByKind.presetIcon.length > 0 ? (

@@ -26,10 +26,7 @@ import { CANVAS_ELEMENT_KIND_UI } from "../../../shared/canvas-element-kind";
 import { findParamImage, paramImageFileUrl } from "../../../shared/param-images";
 import { canvasContentPolicy } from "../../../shared/customer-canvas-policy";
 import type { ItemContent } from "../../../shared/item-content";
-import {
-	CARE_SYMBOL_IDS,
-	CARE_SYMBOL_LABELS,
-} from "../../../shared/care-symbols";
+import { CARE_SYMBOL_LABELS } from "../../../shared/care-symbols";
 import {
 	glyphForCareSymbol,
 	presetIconIdForCareSymbol,
@@ -390,8 +387,6 @@ export function EditableRegionContent({
 			</div>
 		);
 	}
-
-	const CARE_OPTIONS = CARE_SYMBOL_IDS;
 
 	const selectedOutside =
 		selectedElement != null &&
@@ -773,9 +768,9 @@ export function EditableRegionContent({
 					return elementBox(
 						key,
 						rect,
-						<div className="flex h-full w-full flex-col items-center justify-center gap-0.5 overflow-hidden p-0.5">
+						<div className="flex h-full w-full items-center justify-center overflow-hidden p-0.5">
 							<div
-								className={`flex min-h-[1.2em] shrink-0 flex-wrap items-center justify-center gap-0.5 ${missing.has("care_symbols") ? "text-brick" : primary}`}
+								className={`flex h-full w-full items-center justify-center gap-[2%] ${missing.has("care_symbols") ? "text-brick" : primary}`}
 							>
 								{activeSymbols.length > 0 ? (
 									activeSymbols.map((sym) => {
@@ -784,7 +779,14 @@ export function EditableRegionContent({
 										return presetId ? (
 											<span
 												key={sym}
-												className="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded border border-line/50 bg-paper/80"
+												className="inline-flex aspect-square max-h-full shrink-0 items-center justify-center"
+												style={{
+													width: `${Math.min(
+														18,
+														94 /
+															activeSymbols.length,
+													)}%`,
+												}}
 												title={
 													CARE_SYMBOL_LABELS[sym] ?? sym
 												}
@@ -813,52 +815,7 @@ export function EditableRegionContent({
 									</span>
 								)}
 							</div>
-							{editable ? (
-								<div className="flex max-h-full flex-wrap justify-center gap-0.5 overflow-y-auto">
-									{CARE_OPTIONS.map((sym) => {
-										const on = storedCareSymbols.includes(sym);
-										const presetId =
-											presetIconIdForCareSymbol(sym);
-										return (
-											<button
-												key={sym}
-												type="button"
-												className={`rounded border px-0.5 text-[7px] ${on ? "border-brick bg-brick/15 text-ink" : darkSurface ? "border-paper/40 text-paper/80" : "border-line text-brown/70"}`}
-												onPointerDown={(e) =>
-													e.stopPropagation()
-												}
-												onClick={() => {
-													const next = on
-														? storedCareSymbols.filter(
-																(s) => s !== sym,
-															)
-														: [...storedCareSymbols, sym];
-													onContentChange({
-														careSymbols: next,
-													});
-												}}
-												title={
-													CARE_SYMBOL_LABELS[sym] ??
-													sym
-												}
-											>
-												{presetId ? (
-													<span className="inline-flex h-3 w-3 items-center justify-center">
-														<PresetIconGlyph
-															presetIconId={
-																presetId
-															}
-														/>
-													</span>
-												) : (
-													(CARE_SYMBOL_LABELS[sym] ??
-													sym)
-												)}
-											</button>
-										);
-									})}
-								</div>
-							) : !editable && care ? (
+							{!editable && care ? (
 								<span
 									className={`sr-only ${secondary}`}
 									aria-hidden
