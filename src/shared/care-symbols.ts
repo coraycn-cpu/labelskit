@@ -187,6 +187,48 @@ export const CARE_SYMBOL_IDS: readonly string[] = CARE_SYMBOL_CATALOG.map(
 	(d) => d.id,
 );
 
+export type CareSymbolGroup =
+	| "wash"
+	| "bleach"
+	| "dry"
+	| "iron"
+	| "professional"
+	| "other";
+
+/** 同一护理步骤只应选一个符号；其它类（如不可拧干）可额外并列。 */
+export function careSymbolGroup(id: string): CareSymbolGroup {
+	if (id.startsWith("wash_") || id === "hand_wash" || id === "no_wash") {
+		return "wash";
+	}
+	if (id.includes("bleach")) return "bleach";
+	if (
+		id.startsWith("tumble_") ||
+		id === "no_tumble" ||
+		id === "line_dry" ||
+		id === "drip_dry" ||
+		id === "lay_flat" ||
+		id === "dry_in_shade"
+	) {
+		return "dry";
+	}
+	if (id.startsWith("iron_") || id === "no_iron") return "iron";
+	if (id.includes("dryclean") || id === "dry_clean") return "professional";
+	return "other";
+}
+
+const CARE_SYMBOL_ORDER = new Map(
+	CARE_SYMBOL_IDS.map((id, index) => [id, index] as const),
+);
+
+/** 按标准护理步骤排序，避免自定义点选顺序改变印刷符号惯例。 */
+export function normalizeCareSymbolOrder(symbolIds: readonly string[]): string[] {
+	return [...new Set(symbolIds)].sort(
+		(a, b) =>
+			(CARE_SYMBOL_ORDER.get(a) ?? Number.MAX_SAFE_INTEGER) -
+			(CARE_SYMBOL_ORDER.get(b) ?? Number.MAX_SAFE_INTEGER),
+	);
+}
+
 const CARE_BY_ID = new Map(CARE_SYMBOL_CATALOG.map((d) => [d.id, d] as const));
 
 export function findCareSymbolDefinition(

@@ -6,6 +6,7 @@ import {
 } from "../../../shared/garment-fabric-presets";
 import {
 	buildGarmentFabricPresetPatch,
+	contentHasManualCareBeforePreset,
 	customerDeviatedFromGarmentFabricPreset,
 	FABRIC_PRESET_OVERWRITE_CONFIRM_MESSAGE,
 } from "../../../shared/garment-fabric-apply";
@@ -39,13 +40,9 @@ export function ItemContentDrawer({
 		if (!id) return;
 		const preset = findGarmentFabricPreset(id);
 		if (!preset) return;
-		const hasManualTriple =
-			!content.garmentFabricPresetId &&
-			(content.composition.trim() !== "" ||
-				(content.careTextZh?.trim() ?? "") !== "" ||
-				(content.careSymbols?.length ?? 0) > 0);
 		const needsConfirm =
-			customerDeviatedFromGarmentFabricPreset(content) || hasManualTriple;
+			customerDeviatedFromGarmentFabricPreset(content) ||
+			contentHasManualCareBeforePreset(content);
 		if (needsConfirm && !window.confirm(FABRIC_PRESET_OVERWRITE_CONFIRM_MESSAGE)) {
 			return;
 		}
@@ -70,53 +67,42 @@ export function ItemContentDrawer({
 			) : null}
 
 			<section className="space-y-2">
-				<p className="font-medium text-ink">文案补充</p>
+				<p className="font-medium text-ink">
+					{showComposition ? "护理预设" : "文案补充"}
+				</p>
 				{showComposition ? (
 					<>
-						<label className="block">
-							<span className="text-brown">成衣面料预设</span>
-							<select
-								className="mt-0.5 w-full border border-line bg-paper px-2 py-1 text-ink"
-								value={content.garmentFabricPresetId ?? ""}
-								onChange={(e) => applyFabricPreset(e.target.value)}
-							>
-								<option value="">选择预设带出成分/洗涤…</option>
-								{GARMENT_FABRIC_PRESETS.map((f) => (
-									<option key={f.id} value={f.id}>
+						<p className="text-[9px] leading-snug text-brown/75">
+							选择标题即可应用成分、护理说明和可打印符号组。
+						</p>
+						<div className="grid grid-cols-2 gap-1">
+							{GARMENT_FABRIC_PRESETS.map((f) => {
+								const active =
+									content.garmentFabricPresetId === f.id;
+								return (
+									<button
+										key={f.id}
+										type="button"
+										aria-pressed={active}
+										className={`rounded-[var(--radius-sm)] border px-2 py-1 text-left text-[length:var(--text-mark)] ${
+											active
+												? "border-brick bg-brick/10 text-ink"
+												: "border-line bg-paper text-brown hover:border-brick"
+										}`}
+										onClick={() => applyFabricPreset(f.id)}
+									>
 										{f.label}
-									</option>
-								))}
-							</select>
-						</label>
+									</button>
+								);
+							})}
+						</div>
 						{fabricDeviated ? (
 							<p className="text-[length:var(--text-mark)] text-brick/90">
-								已偏离当前面料推荐的成分、中文护理或符号组；换预设前会提示确认。
+								已修改当前预设内容；再次点选预设标题可恢复推荐值。
 							</p>
 						) : null}
-						<label className="block">
-							<span className="text-brown">成分（可改）</span>
-							<textarea
-								rows={4}
-								className="mt-0.5 w-full border border-line bg-paper px-2 py-1 text-ink"
-								value={content.composition}
-								onChange={(e) =>
-									onChange({ composition: e.target.value })
-								}
-							/>
-						</label>
-						<label className="block">
-							<span className="text-brown">中文护理说明（可改）</span>
-							<textarea
-								rows={5}
-								className="mt-0.5 w-full border border-line bg-paper px-2 py-1 text-ink"
-								value={content.careTextZh ?? ""}
-								onChange={(e) =>
-									onChange({ careTextZh: e.target.value })
-								}
-							/>
-						</label>
 						<p className="text-brown/75">
-							款号、尺码、英文护理与产地等请在画布文字槽手填；不随面料预设自动覆盖。
+							成分与护理正文请在画布文字元素中双击修改；款号、尺码、英文护理与产地可添加文字元素。
 						</p>
 					</>
 				) : null}
