@@ -1,95 +1,71 @@
 import type { MaterialType, StyleFacePreview } from "../../../shared/catalog";
+import type { PreviewRect } from "../../../shared/blank-label-preview";
 import { presetIconIdForCareSymbol } from "../../../shared/care-symbol-glyphs";
+import { SCHEMATIC_FONT_MM } from "../../../shared/schematic-face-layout";
 import { PresetIconGlyph } from "../canvas/PresetIconGlyph";
 
-function truncateForSchematic(text: string, max: number): string {
+const SCHEMATIC_FONT =
+	"system-ui, -apple-system, 'Segoe UI', 'Noto Sans SC', 'PingFang SC', 'Microsoft YaHei', sans-serif";
+
+function wrapTextLinesMm(
+	text: string,
+	widthMm: number,
+	fontSizeMm: number,
+	maxLines: number,
+): string[] {
 	const t = text.trim();
-	if (t.length <= max) return t;
-	return `${t.slice(0, Math.max(0, max - 1))}…`;
+	if (!t) return [];
+	const charW = fontSizeMm * 0.52;
+	const maxChars = Math.max(2, Math.floor((widthMm * 0.96) / charW));
+	const out: string[] = [];
+	let line = "";
+	for (const ch of t) {
+		const next = line + ch;
+		if (next.length > maxChars && line) {
+			out.push(line);
+			line = ch;
+			if (out.length >= maxLines) break;
+		} else {
+			line = next;
+		}
+	}
+	if (line && out.length < maxLines) out.push(line);
+	if (out.length > maxLines) {
+		const last = out[maxLines - 1]!;
+		out[maxLines - 1] = last.length > 1 ? `${last.slice(0, -1)}…` : "…";
+		out.length = maxLines;
+	}
+	return out;
 }
 
 interface BlankLabelSchematicFaceProps {
 	materialType: MaterialType;
 	face: StyleFacePreview;
-	/** 成品坐标系中的可印区（与示意图 SVG 同单位，已乘 scale） */
-	x: number;
-	y: number;
-	w: number;
-	h: number;
-	markPx: number;
-	metaPx: number;
+	/** 可印区内侧（毫米） */
+	innerMm: PreviewRect;
+	scale: number;
+	labelOriginPx: { x: number; y: number };
 }
 
-/** 示意图标面：用 SVG 横排文字，避免 foreignObject 在窄标上竖排拆字。 */
+function mmToPx(
+	mm: number,
+	scale: number,
+	origin: { x: number; y: number },
+): number {
+	return origin.x + mm * scale;
+}
+
+/** 标面按画布默认字号（mm）等比例放大，不横向压扁。 */
 export function BlankLabelSchematicFace({
 	materialType,
 	face,
-	x,
-	y,
-	w,
-	h,
-	markPx,
-	metaPx,
+	innerMm,
+	scale,
+	labelOriginPx,
 }: BlankLabelSchematicFaceProps) {
+	const x = mmToPx(innerMm.x, scale, labelOriginPx);
+	const w = innerMm.w * scale;
 	const cx = x + w / 2;
-	const lines: { text: string; size: number; fill: string }[] = [];
-
-	if (materialType === "single_end_care_label") {
-		if (face.composition) {
-			lines.push({
-				text: truncateForSchematic(face.composition, 32),
-				size: metaPx,
-				fill: "var(--color-ink)",
-			});
-		}
-		for (const line of (face.careTextZh ?? "")
-			.split("\n")
-			.map((s) => s.trim())
-			.filter(Boolean)
-			.slice(0, 2)) {
-			lines.push({
-				text: truncateForSchematic(line, 26),
-				size: metaPx,
-				fill: "var(--color-brown)",
-			});
-		}
-	} else if (materialType === "single_end_size_label") {
-		lines.push({
-			text: face.sizeLabel ?? face.logoText,
-			size: markPx,
-			fill: "var(--color-ink)",
-		});
-		if (face.subtitle) {
-			lines.push({
-				text: truncateForSchematic(face.subtitle, 18),
-				size: metaPx,
-				fill: "var(--color-brown)",
-			});
-		}
-	} else {
-		lines.push({
-			text: truncateForSchematic(face.logoText, 24),
-			size: markPx,
-			fill: "var(--color-ink)",
-		});
-		if (face.subtitle) {
-			lines.push({
-				text: truncateForSchematic(face.subtitle, 18),
-				size: metaPx,
-				fill: "var(--color-brown)",
-			});
-		}
-	}
-
-	const symbols =
-		materialType === "single_end_care_label" ? (face.careSymbols ?? []) : [];
-	const iconSize = Math.min(12, markPx + 2, h * 0.14);
-	const lineGap = metaPx * 1.3;
-	const textBlockH = lines.length * lineGap;
-	const iconsH = symbols.length > 0 ? iconSize + metaPx * 0.6 : 0;
-	const totalH = textBlockH + iconsH;
-	let textTop = y + Math.max(metaPx, (h - totalH) / 2 + metaPx * 0.85);
-
 	const faceKind =
 		materialType === "single_end_care_label"
 			? "care"
@@ -97,63 +73,157 @@ export function BlankLabelSchematicFace({
 				? "size"
 				: "main";
 
+	if (materialType === "single_end_care_label") {
+		const compMm = SCHEMATIC_FONT_MM.composition;
+		const careMm = SCHEMATIC_FONT_MM.careTextZh;
+		const iconMm = SCHEMATIC_FONT_MM.careIcon;
+		const symbols = face.careSymbols ?? [];
+		const rows: { text: string; sizeMm: number; fill: string }[] = [];
+		if (face.composition) {
+			for (const line of wrapTextLinesMm(
+				face.composition,
+				innerMm.w,
+				compMm,
+				2,
+			)) {
+				rows.push({ text: line, sizeMm: compMm, fill: "var(--color-ink)" });
+			}
+		}
+		for (const line of wrapTextLinesMm(
+			(face.careTextZh ?? "").replace(/\n/g, " "),
+			innerMm.w,
+			careMm,
+			2,
+		)) {
+			rows.push({ text: line, sizeMm: careMm, fill: "var(--color-brown)" });
+		}
+		const lineGapMm = careMm * 1.35;
+		const iconsBlockMm = symbols.length > 0 ? iconMm + careMm * 0.35 : 0;
+		const textBlockMm = rows.length * lineGapMm;
+		const totalMm = textBlockMm + iconsBlockMm;
+		const startMm =
+			innerMm.y + Math.max(careMm, (innerMm.h - totalMm) / 2 + careMm * 0.75);
+
+		return (
+			<g data-face-preview={faceKind}>
+				{rows.map((row, i) => {
+					const py = mmToPx(startMm + i * lineGapMm, scale, labelOriginPx);
+					return (
+						<text
+							key={`care-${i}`}
+							x={cx}
+							y={py}
+							textAnchor="middle"
+							fontSize={row.sizeMm * scale}
+							fill={row.fill}
+							fontFamily={SCHEMATIC_FONT}
+						>
+							{row.text}
+						</text>
+					);
+				})}
+				{symbols.length > 0 ? (
+					<foreignObject
+						x={mmToPx(innerMm.x, scale, labelOriginPx)}
+						y={mmToPx(startMm + textBlockMm, scale, labelOriginPx)}
+						width={w}
+						height={iconsBlockMm * scale}
+					>
+						<div
+							style={{
+								display: "flex",
+								width: `${w}px`,
+								height: `${iconsBlockMm * scale}px`,
+								alignItems: "center",
+								justifyContent: "center",
+								gap: `${0.4 * scale}px`,
+								overflow: "hidden",
+								boxSizing: "border-box",
+								padding: `0 ${0.35 * scale}px`,
+							}}
+						>
+							{symbols.map((id) => {
+								const presetId = presetIconIdForCareSymbol(id);
+								const side = iconMm * scale;
+								return presetId ? (
+									<span
+										key={id}
+										style={{
+											width: side,
+											height: side,
+											flexShrink: 0,
+											display: "inline-flex",
+										}}
+									>
+										<PresetIconGlyph
+											presetIconId={presetId}
+											className="h-full w-full"
+										/>
+									</span>
+								) : null;
+							})}
+						</div>
+					</foreignObject>
+				) : null}
+			</g>
+		);
+	}
+
+	const isSize = materialType === "single_end_size_label";
+	const primaryMm = isSize ? SCHEMATIC_FONT_MM.sizeLabel : SCHEMATIC_FONT_MM.logoText;
+	const secondaryMm = SCHEMATIC_FONT_MM.subtitle;
+	const primary = (
+		isSize ? (face.sizeLabel ?? face.logoText) : face.logoText
+	).trim();
+	const secondary = face.subtitle?.trim();
+
+	const secondaryFits =
+		secondary &&
+		secondaryMm * 1.35 + primaryMm * 1.35 <= innerMm.h &&
+		wrapTextLinesMm(secondary, innerMm.w, secondaryMm, 1).length === 1;
+
+	const lines: { text: string; sizeMm: number; fill: string }[] = [
+		{ text: primary, sizeMm: primaryMm, fill: "var(--color-ink)" },
+	];
+	if (secondaryFits && secondary) {
+		lines.push({
+			text: secondary,
+			sizeMm: secondaryMm,
+			fill: "var(--color-brown)",
+		});
+	}
+
+	const gapMm = primaryMm * 1.2;
+	const blockMm =
+		lines.length === 1
+			? primaryMm
+			: primaryMm + gapMm + secondaryMm;
+	const startMm = innerMm.y + (innerMm.h - blockMm) / 2 + primaryMm * 0.75;
+
 	return (
 		<g data-face-preview={faceKind}>
-			{lines.map((line, i) => (
-				<text
-					key={`line-${i}`}
-					x={cx}
-					y={textTop + i * lineGap}
-					textAnchor="middle"
-					fontSize={line.size}
-					fill={line.fill}
-					fontFamily="var(--font-display), ui-sans-serif, system-ui, sans-serif"
-					letterSpacing="0.04em"
-				>
-					{line.text}
-				</text>
-			))}
-			{symbols.length > 0 ? (
-				<foreignObject
-					x={x + 2}
-					y={textTop + textBlockH}
-					width={Math.max(0, w - 4)}
-					height={iconsH}
-				>
-					<div
-						style={{
-							display: "flex",
-							width: `${Math.max(0, w - 4)}px`,
-							height: `${iconsH}px`,
-							alignItems: "center",
-							justifyContent: "center",
-							gap: "2px",
-							flexWrap: "wrap",
-							overflow: "hidden",
-						}}
+			{lines.map((line, i) => {
+				const py = mmToPx(
+					startMm + (i === 0 ? 0 : primaryMm + gapMm),
+					scale,
+					labelOriginPx,
+				);
+				const anchor = i === 0 ? { "data-schematic-primary": "" } : { "data-schematic-secondary": "" };
+				return (
+					<text
+						key={`main-line-${i}`}
+						x={cx}
+						y={py}
+						textAnchor="middle"
+						fontSize={line.sizeMm * scale}
+						fill={line.fill}
+						fontFamily={SCHEMATIC_FONT}
+						{...anchor}
 					>
-						{symbols.map((id) => {
-							const presetId = presetIconIdForCareSymbol(id);
-							return presetId ? (
-								<span
-									key={id}
-									style={{
-										display: "inline-flex",
-										width: iconSize,
-										height: iconSize,
-										flexShrink: 0,
-									}}
-								>
-									<PresetIconGlyph
-										presetIconId={presetId}
-										className="h-full w-full"
-									/>
-								</span>
-							) : null;
-						})}
-					</div>
-				</foreignObject>
-			) : null}
+						{line.text}
+					</text>
+				);
+			})}
 		</g>
 	);
 }

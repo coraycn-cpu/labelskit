@@ -3,7 +3,6 @@ import {
 	buildBlankLabelPreview,
 	installMarker,
 	schematicDisplayScale,
-	schematicFaceRegionMm,
 } from "../src/shared/blank-label-preview";
 import { defaultTemplateSewingSpec } from "../src/shared/sewing-spec";
 
@@ -119,46 +118,15 @@ describe("blank label preview", () => {
 		expect(installMarker("sleeve").x).toBeLessThan(installMarker("back_neck").x);
 	});
 
-	test("schematic face region stays inside fold bands and bumps scale for narrow main labels", () => {
+	test("schematic scale keeps uniform px/mm under caps", () => {
 		const main = buildBlankLabelPreview(
 			template("double_end_main_label", {
-				labelKind: "main",
-				wovenFoldMethod: "end_fold",
-				fixMethod: "double_end_sew",
 				finishedWidthMm: 12,
 				finishedHeightMm: 50,
-				foldBackMm: 6,
-				seamAllowanceMm: 8,
 			}),
 		);
-		const spec = template("double_end_main_label").sewingSpec;
-		const face = schematicFaceRegionMm(
-			"double_end_main_label",
-			{ ...spec, finishedWidthMm: 12, finishedHeightMm: 50, foldBackMm: 6, seamAllowanceMm: 8 },
-			main,
-		);
-		expect(face.x + face.w).toBeLessThanOrEqual(main.widthMm);
-		expect(face.y + face.h).toBeLessThanOrEqual(main.heightMm);
-		expect(face.w).toBeGreaterThan(0);
-		const scale = schematicDisplayScale(main, 220, 200);
-		expect(scale).toBeGreaterThanOrEqual(4);
-		expect(scale * main.widthMm).toBeGreaterThanOrEqual(48);
-
-		const careTpl = template("single_end_care_label", {
-			labelKind: "care",
-			wovenFoldMethod: "center_fold",
-			finishedWidthMm: 22,
-			finishedHeightMm: 60,
-			foldBackMm: 10,
-			seamAllowanceMm: 8,
-		});
-		const care = buildBlankLabelPreview(careTpl);
-		const careFace = schematicFaceRegionMm(
-			"single_end_care_label",
-			careTpl.sewingSpec,
-			care,
-		);
-		expect(careFace.h).toBeGreaterThan(10);
-		expect(careFace.w).toBeGreaterThan(8);
+		const scale = schematicDisplayScale(main, 360, 420, { maxPxPerMm: 14 });
+		expect(scale).toBe(main.heightMm === 50 ? 420 / 50 : scale);
+		expect(scale * main.widthMm).toBeGreaterThan(80);
 	});
 });

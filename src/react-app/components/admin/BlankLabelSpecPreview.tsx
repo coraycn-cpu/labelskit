@@ -3,8 +3,10 @@ import { resolveBlankLabelFacePreview } from "../../../shared/blank-label-face-p
 import {
 	buildBlankLabelPreview,
 	installMarker,
+	resolveSchematicFaceLayout,
 	schematicDisplayScale,
-	schematicFaceRegionMm,
+	schematicFoldLineGapMm,
+	splitPreviewLinesForFaceGap,
 } from "../../../shared/blank-label-preview";
 import {
 	FIX_METHOD_LABELS,
@@ -29,14 +31,15 @@ export function BlankLabelSpecPreview({ template }: BlankLabelSpecPreviewProps) 
 		template.sewingSpec,
 		template.preview,
 	);
-	const faceRegion = schematicFaceRegionMm(
+	const faceLayout = resolveSchematicFaceLayout(
 		template.materialType,
 		template.sewingSpec,
 		model,
 	);
-	const maxW = 220;
-	const maxH = 200;
+	const maxW = 360;
+	const maxH = 420;
 	const scale = schematicDisplayScale(model, maxW, maxH);
+	const faceClipId = `schematic-face-${template.id.replace(/\W/g, "")}`;
 	const bodyW = model.widthMm * scale;
 	const bodyH = model.heightMm * scale;
 	const padL = 68;
@@ -55,21 +58,13 @@ export function BlankLabelSpecPreview({ template }: BlankLabelSpecPreviewProps) 
 
 	const x = (mm: number) => padL + mm * scale;
 	const y = (mm: number) => padT + mm * scale;
-	const facePxW = faceRegion.w * scale;
-	const facePxH = faceRegion.h * scale;
-	const logoLen = Math.max(
-		4,
-		face.logoText.length ||
-			face.composition?.length ||
-			face.sizeLabel?.length ||
-			4,
-	);
-	const schematicMarkPx = Math.min(
-		11,
-		facePxH * 0.22,
-		facePxW / (logoLen * 0.52),
-	);
-	const schematicMetaPx = Math.min(8, schematicMarkPx * 0.82, facePxH * 0.14);
+	const foldLinesToDraw = faceLayout.printable
+		? splitPreviewLinesForFaceGap(
+				model.foldLines,
+				schematicFoldLineGapMm(faceLayout.region),
+			)
+		: model.foldLines;
+	const labelOriginPx = { x: padL, y: padT };
 
 	return (
 		<div
@@ -86,6 +81,7 @@ export function BlankLabelSpecPreview({ template }: BlankLabelSpecPreviewProps) 
 			data-fold-back={String(model.foldBackMm)}
 			data-size-pip={String(model.sizePipMm)}
 			data-seam={String(model.seamAllowanceMm)}
+			data-printable={faceLayout.printable ? "true" : "false"}
 		>
 			<p className="text-[length:var(--text-mark)] text-brown">
 				{WOVEN_FOLD_LABELS[model.fold]} · {FIX_METHOD_LABELS[model.fix]}
@@ -100,8 +96,20 @@ export function BlankLabelSpecPreview({ template }: BlankLabelSpecPreviewProps) 
 					width="100%"
 					role="img"
 					aria-label={`空白标示意图 ${model.summary}`}
-					className="max-h-72 overflow-visible text-brick"
+					className="max-h-[26rem] overflow-visible text-brick"
 				>
+					<defs>
+						{faceLayout.printable ? (
+							<clipPath id={faceClipId}>
+								<rect
+									x={x(faceLayout.inner.x)}
+									y={y(faceLayout.inner.y)}
+									width={faceLayout.inner.w * scale}
+									height={faceLayout.inner.h * scale}
+								/>
+							</clipPath>
+						) : null}
+					</defs>
 					<rect
 						x={x(0)}
 						y={y(0)}
@@ -169,17 +177,29 @@ export function BlankLabelSpecPreview({ template }: BlankLabelSpecPreviewProps) 
 							strokeWidth={1.5}
 						/>
 					))}
-					<BlankLabelSchematicFace
-						materialType={template.materialType}
-						face={face}
-						x={x(faceRegion.x)}
-						y={y(faceRegion.y)}
-						w={facePxW}
-						h={facePxH}
-						markPx={Math.max(5.5, schematicMarkPx)}
-						metaPx={Math.max(5, schematicMetaPx)}
-					/>
-					{model.foldLines.map((line, i) => (
+					{faceLayout.printable ? (
+						<g clipPath={`url(#${faceClipId})`}>
+							<rect
+								x={x(faceLayout.region.x)}
+								y={y(faceLayout.region.y)}
+								width={faceLayout.region.w * scale}
+								height={faceLayout.region.h * scale}
+								fill="none"
+								stroke="var(--color-brown)"
+								strokeOpacity={0.25}
+								strokeDasharray="2 2"
+								strokeWidth={0.6}
+							/>
+							<BlankLabelSchematicFace
+								materialType={template.materialType}
+								face={face}
+								innerMm={faceLayout.inner}
+								scale={scale}
+								labelOriginPx={labelOriginPx}
+							/>
+						</g>
+					) : null}
+					{foldLinesToDraw.map((line, i) => (
 						<line
 							key={`fold-${i}`}
 							x1={x(line.x1)}
@@ -268,6 +288,15 @@ export function BlankLabelSpecPreview({ template }: BlankLabelSpecPreviewProps) 
 					</p>
 				</div>
 			</div>
+			{!faceLayout.printable && faceLayout.reason ? (
+				<p
+					role="status"
+					className="text-[length:var(--text-mark)] text-ochre"
+					data-schematic-no-printable=""
+				>
+					{faceLayout.reason}
+				</p>
+			) : null}
 			<p className="text-[length:var(--text-meta)] text-ink">{model.summary}</p>
 			<p className="text-[length:var(--text-mark)] text-brown">
 				成品轮廓内为标面示意（成分/护理符号或主唛默认文案）；轮廓外为尺寸、折位、缝份与车缝。右侧仍在同一张示意图内标安装位置；样片核对栏原文不进入此图。
