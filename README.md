@@ -62,14 +62,14 @@ bun run dev          # http://localhost:5173
 
 ```bash
 bun run build
-bun run check        # 生产配置构建 + Wrangler dry-run，不上传
+bun run check        # 模拟 Workers Builds main，校验生产产物再 dry-run，不上传
 bun run test         # 单元测试与 Miniflare D1/R2 回归
 bun run test:browser # 使用已安装的 Chrome；可用 CHROME_PATH 指定，不启动预览
 ```
 
 ## 生产发布与后台口令
 
-仓库定义的是发布命令；Cloudflare 账户的 Workers Builds 设置由账户管理员维护。审核通过后、允许发布之前，在 **Workers & Pages → labelskit → Settings → Build** 的生产配置中确认分支为 `main`、根目录为仓库根目录，Build command 为 `bun run build:production`，Deploy command 为 `bun run deploy:production`。构建先用 `CLOUDFLARE_ENV=production` 生成 `dist/labelskit/wrangler.json` 和前端资源；后续 Wrangler 从同一工作目录自动发现生成配置，并通过 `--env production` 核对构建目标。不要跳过构建或手动传 `--config` 绕开该校验。仓库的 GitHub Actions PR 检查只作 dry-run，无需 Cloudflare 凭据；Cloudflare 的分支预览是独立配置，不复制生产口令。
+生产 Workers Builds 继续使用 `bun run build` → `npx wrangler deploy`，生产分支为 `main`，根目录为仓库根目录。构建脚本识别 Cloudflare 提供的 `WORKERS_CI=1` 和 `WORKERS_CI_BRANCH=main`，为 Vite 选择 `env.production`，并检查生成配置中的生产目标、D1/R2/KV 和 `workersAi`。后续 Wrangler 在同一工作目录自动使用 Vite 生成的 `dist/labelskit/wrangler.json`；不要跳过构建或传 `--config` 绕开它。本地默认构建仍使用开发配置；需要显式构建生产产物时可执行 `bun run build:production`。`bun run check:production-artifact` 检查已有产物再执行 Wrangler dry-run，会在调用 Wrangler 前拒绝开发产物或占位绑定。GitHub Actions 的 PR 检查不上传；Cloudflare 的分支预览是独立配置，不复制生产口令。
 
 `ADMIN_TOKEN` 是 **Worker 运行时 Secret**，不在仓库 `vars`、GitHub 或 Cloudflare **Build variables and secrets** 中注入。经批准发布后，账户管理员在 **Workers & Pages → labelskit → Settings → Variables and Secrets** 选择 **Add → Secret**，名称填写 `ADMIN_TOKEN`，在本机密码管理器生成并保管高熵口令，只输入 Dashboard 的值栏。**Deploy** 会发布绑定变更，是独立的生产操作，不是只读设置；不要把口令放入聊天、截图、命令参数或日志。
 
