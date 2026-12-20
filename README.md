@@ -25,7 +25,11 @@
 - 数据来自 `GET /api/catalog`（seed mock），不写死在组件内
 - MVP 物料：主唛、码标、洗水唛、基本款吊牌（见 PDR v1.1）
 
-不做：完整详情/画板/报价/AI/支付；不远程部署 Cloudflare（需时再叫用户）。
+## 模板、工作台与工厂稿
+
+首页可选固定套装，也可以分别选主唛、码标和洗水标，一次创建一个项目。已有单件项目可在画布左侧从模板补缺件；移动整标只改变工作区摆放，不改成品规格或标内图文坐标。
+
+确认保存后，在「预览生产工单」按件下载 SVG，与工单一起交付。SVG 是按毫米输出的成品正面，不是展开刀版；折叠件需由工厂确认展开、背面和折回版位。文字未转曲也未嵌入字体，需确认字体与换行。支持的 PNG/JPEG 会内嵌；缺失或不兼容素材以导出提示为准。若模板参数无法确认正面可印区，只暂停该件 SVG，既有 JSON 导出和人工确认流程仍可使用。
 
 ## 本地开发
 
@@ -47,6 +51,8 @@ bun run dev          # http://localhost:5173
 ```bash
 bun run build
 bun run check        # tsc + build + wrangler dry-run
+bun run test         # 单元测试与 Miniflare D1/R2 回归
+bun run test:browser # 使用已安装的 Chrome；可用 CHROME_PATH 指定，不启动预览
 ```
 
 ## 目录

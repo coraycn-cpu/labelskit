@@ -1,9 +1,11 @@
-import type { MaterialType } from "../../shared/catalog";
 import type { ItemContent } from "../../shared/item-content";
 import type {
+	AddProjectItemBody,
+	AddProjectItemResponse,
 	CopyProjectBody,
 	CreateProjectFromCustomBody,
 	CreateProjectFromDetailBody,
+	CreateProjectFromSelectionBody,
 	CreateProjectFromSuiteBody,
 	CreateProjectFromUploadBody,
 	CreateProjectResponse,
@@ -18,6 +20,12 @@ import type {
 import type { ProjectQuoteResponse } from "../../shared/quote";
 import type { WorkOrderBundle } from "../../shared/work-order";
 import { userFacingThrownError } from "../../shared/api-errors";
+import {
+	factoryArtworkFilename,
+	FACTORY_ARTWORK_WARNINGS,
+	FACTORY_ARTWORK_WARNINGS_HEADER,
+	type FactoryArtworkWarningCode,
+} from "../../shared/factory-artwork-contract";
 
 async function getJson<T>(url: string, init?: RequestInit): Promise<T> {
 	const res = await fetch(url, init);
@@ -52,6 +60,16 @@ export function createProjectFromSuite(
 	body: CreateProjectFromSuiteBody,
 ): Promise<CreateProjectResponse> {
 	return getJson("/api/projects/from-suite", {
+		method: "POST",
+		headers: { "Content-Type": "application/json" },
+		body: JSON.stringify(body),
+	});
+}
+
+export function createProjectFromSelection(
+	body: CreateProjectFromSelectionBody,
+): Promise<CreateProjectResponse> {
+	return getJson("/api/projects/from-selection", {
 		method: "POST",
 		headers: { "Content-Type": "application/json" },
 		body: JSON.stringify(body),
@@ -98,18 +116,33 @@ export function fetchProjectBundle(
 	return getJson(`/api/projects/${encodeURIComponent(projectId)}`);
 }
 
+export class ItemSaveConflict extends Error {
+	constructor(readonly currentVersion: string) {
+		super("item_save_conflict");
+	}
+}
+
+async function saveItemSnapshot(url: string, body: object): Promise<string | undefined> {
+	const response = await fetch(url, {
+		method: "PATCH",
+		headers: { "Content-Type": "application/json" },
+		body: JSON.stringify(body),
+	});
+	const version = response.headers.get("X-LabelsKit-Save-Version") ?? undefined;
+	if (response.status === 409 && version) throw new ItemSaveConflict(version);
+	if (!response.ok) throw new Error(`project_request_failed:${response.status}:${await response.text()}`);
+	return version;
+}
+
 export function patchDesignItemContent(
 	projectId: string,
 	itemId: string,
 	content: Partial<ItemContent>,
-): Promise<ProjectBundleResponse> {
-	return getJson(
+	expectedVersion?: string,
+): Promise<string | undefined> {
+	return saveItemSnapshot(
 		`/api/projects/${encodeURIComponent(projectId)}/items/${encodeURIComponent(itemId)}/content`,
-		{
-			method: "PATCH",
-			headers: { "Content-Type": "application/json" },
-			body: JSON.stringify({ content }),
-		},
+		{ content, expectedVersion },
 	);
 }
 
@@ -117,14 +150,11 @@ export function patchDesignItemParams(
 	projectId: string,
 	itemId: string,
 	params: Partial<DesignItemParams>,
-): Promise<ProjectBundleResponse> {
-	return getJson(
+	expectedVersion?: string,
+): Promise<string | undefined> {
+	return saveItemSnapshot(
 		`/api/projects/${encodeURIComponent(projectId)}/items/${encodeURIComponent(itemId)}`,
-		{
-			method: "PATCH",
-			headers: { "Content-Type": "application/json" },
-			body: JSON.stringify({ params }),
-		},
+		{ params, expectedVersion },
 	);
 }
 
@@ -177,8 +207,8 @@ export function confirmItemUpload(
 
 export function addProjectItem(
 	projectId: string,
-	body: { materialType: MaterialType },
-): Promise<ProjectBundleResponse> {
+	body: AddProjectItemBody,
+): Promise<AddProjectItemResponse> {
 	return getJson(
 		`/api/projects/${encodeURIComponent(projectId)}/items`,
 		{
@@ -230,4 +260,35 @@ export async function downloadDesignExport(projectId: string): Promise<void> {
 	a.download = `labelskit-${projectId.slice(0, 8)}-design-export.json`;
 	a.click();
 	URL.revokeObjectURL(url);
+}
+
+export async function downloadFactoryArtwork(
+	projectId: string,
+	itemId: string,
+): Promise<FactoryArtworkWarningCode[]> {
+	const res = await fetch(
+		`/api/projects/${encodeURIComponent(projectId)}/items/${encodeURIComponent(itemId)}/artwork.svg`,
+	);
+	if (!res.ok) {
+		const message = await res.text();
+		if (res.status === 422) throw new Error("成品尺寸无效，无法导出原尺寸 SVG。");
+		if (res.status === 404) throw new Error("未找到要导出的项目或物料。");
+		throw new Error(`project_request_failed:${res.status}:${message}`);
+	}
+	if (!res.headers.get("Content-Type")?.startsWith("image/svg+xml")) {
+		throw new Error("服务器未返回 SVG 工厂稿，请重试。");
+	}
+	const url = URL.createObjectURL(await res.blob());
+	const link = document.createElement("a");
+	link.href = url;
+	link.download = factoryArtworkFilename(projectId, itemId);
+	document.body.append(link);
+	link.click();
+	link.remove();
+	window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+	return (res.headers.get(FACTORY_ARTWORK_WARNINGS_HEADER) ?? "")
+		.split(",")
+		.filter((code): code is FactoryArtworkWarningCode =>
+			Object.prototype.hasOwnProperty.call(FACTORY_ARTWORK_WARNINGS, code),
+		);
 }

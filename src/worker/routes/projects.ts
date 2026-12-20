@@ -1,11 +1,13 @@
-import { desc, eq } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import type {
 	AddProjectItemBody,
+	AddProjectItemResponse,
 	ConfirmUploadBody,
 	CopyProjectBody,
 	CreateProjectFromCustomBody,
 	CreateProjectFromDetailBody,
+	CreateProjectFromSelectionBody,
 	CreateProjectFromSuiteBody,
 	CreateProjectFromUploadBody,
 	CreateProjectResponse,
@@ -28,6 +30,9 @@ import {
 import { DEFAULT_PARAM_CONFIRMATIONS } from "../../shared/param-confirm";
 import { buildProjectQuotePayload } from "../../shared/quote";
 import { buildDesignExportPackage, buildWorkOrderBundle } from "../../shared/work-order";
+import { FACTORY_ARTWORK_WARNINGS_HEADER, factoryArtworkFilename } from "../../shared/factory-artwork-contract";
+import { buildFactoryArtwork } from "../../shared/factory-artwork";
+import { factoryArtworkImageReader } from "./factory-artwork-images";
 import {
 	contentFromProjectBrand,
 	templateItemContent,
@@ -35,7 +40,18 @@ import {
 	mergeItemContent,
 	type ItemContent,
 } from "../../shared/item-content";
-import type { MaterialType } from "../../shared/catalog";
+import {
+	isProductTypeId,
+	type MaterialType,
+	type StyleCard,
+	type SuiteCard,
+} from "../../shared/catalog";
+import {
+	materialTypesForRole,
+	SUITE_ROLE_ORDER,
+	suiteRoleFor,
+	type SuiteRole,
+} from "../../shared/suite-roles";
 import type { ProductTypeSpec } from "../../shared/product-types";
 import { applyItemParamPatch } from "../../shared/item-params";
 import {
@@ -44,10 +60,11 @@ import {
 } from "../../shared/upload-source";
 import {
 	buildPublishedStyleDetail,
-	findCompanionStyleForProject,
+	ensureCatalogReady,
 	getStyleByIdOrSlug,
 	getSuiteByIdOrSlug,
 	getSuiteMemberStyles,
+	rowToStyleCard,
 } from "../catalog/store";
 import { getResolvedProductTypeSpec } from "../catalog/product-types-store";
 import { upsertParamImage } from "../../shared/param-images";
@@ -108,13 +125,64 @@ function parseItemContent(
 	);
 	if (!row.contentJson) return base;
 	try {
+		const stored = JSON.parse(row.contentJson) as Partial<ItemContent> & { _workbenchWriteId?: string };
+		delete stored._workbenchWriteId;
+		// Read the trusted stored company snapshot; customer PATCH still cannot replace it.
 		return mergeItemContent(
-			base,
-			JSON.parse(row.contentJson) as Partial<ItemContent>,
+			{ ...base, companyPresetContent: stored.companyPresetContent },
+			stored,
 		);
 	} catch {
 		return base;
 	}
+}
+
+async function itemSaveVersion(value: string | null): Promise<string> {
+	const bytes = new TextEncoder().encode(value ?? "");
+	const digest = await crypto.subtle.digest("SHA-256", bytes);
+	return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+async function mutateItemField(
+	db: ReturnType<typeof createDb>,
+	projectId: string,
+	itemId: string,
+	field: "contentJson" | "paramsJson",
+	update: (row: typeof schema.designItems.$inferSelect) => object | null,
+	expectedVersion?: string,
+): Promise<
+	| { status: "saved"; version: string }
+	| { status: "conflict"; version: string }
+	| { status: "missing" }
+	| { status: "invalid" }
+> {
+	const scope = and(eq(schema.designItems.id, itemId), eq(schema.designItems.projectId, projectId));
+	for (let attempt = 0; attempt < 4; attempt += 1) {
+		const row = await db.select().from(schema.designItems).where(scope).get();
+		if (!row) return { status: "missing" };
+		const previous = row[field];
+		const version = await itemSaveVersion(previous);
+		if (expectedVersion !== undefined && expectedVersion !== version) {
+			return { status: "conflict", version };
+		}
+		const value = update(row);
+		if (!value) return { status: "invalid" };
+		const next = JSON.stringify({ ...value, _workbenchWriteId: crypto.randomUUID() });
+		const result = await db.update(schema.designItems)
+			.set({ [field]: next, updatedAt: new Date() })
+			.where(and(scope, sql`${schema.designItems[field]} IS ${previous}`));
+		if (result.meta.changes) return { status: "saved", version: await itemSaveVersion(next) };
+	}
+	const current = await db.select().from(schema.designItems).where(scope).get();
+	return current
+		? { status: "conflict", version: await itemSaveVersion(current[field]) }
+		: { status: "missing" };
+}
+
+function parseItemParams(raw: string): DesignItemParams {
+	const stored = JSON.parse(raw) as DesignItemParams & { _workbenchWriteId?: string };
+	delete stored._workbenchWriteId;
+	return stored;
 }
 
 async function loadProjectBundle(
@@ -158,20 +226,24 @@ async function loadProjectBundle(
 			context,
 			createdAt: new Date(projectRow.createdAt).toISOString(),
 		},
-		items: items
+		items: await Promise.all(items
 			.sort((a, b) => a.sortOrder - b.sortOrder)
-			.map((row) => ({
+			.map(async (row) => ({
 				id: row.id,
 				projectId: row.projectId,
 				templateId: row.templateId,
 				source: row.source,
 				materialType: row.materialType as DesignItemParams["materialType"],
 				name: row.name,
-				params: JSON.parse(row.paramsJson) as DesignItemParams,
+				params: parseItemParams(row.paramsJson),
 				content: parseItemContent(row, context),
+				saveVersions: {
+					content: await itemSaveVersion(row.contentJson),
+					params: await itemSaveVersion(row.paramsJson),
+				},
 				status: row.status,
 				sortOrder: row.sortOrder,
-			})),
+			}))),
 	};
 }
 
@@ -433,109 +505,225 @@ projectRoutes.post("/from-suite", async (c) => {
 		return c.json({ error: "suite_not_found" }, 404);
 	}
 
-	const memberStyles = await getSuiteMemberStyles(db, body.suiteId);
-	if (memberStyles.length === 0) {
+	const [primary, ...companions] = await getSuiteMemberStyles(db, body.suiteId);
+	if (!primary) {
 		return c.json({ error: "suite_has_no_members" }, 400);
 	}
 
-	const primary = memberStyles[0]!;
+	const response = await createTemplateProject(db, primary, companions, {
+		suite,
+		projectContext: body.projectContext,
+		itemParams: body.itemParams,
+	});
+	return c.json(response, 201);
+});
+
+projectRoutes.post("/from-selection", async (c) => {
+	const body = (await c.req.json().catch(() => null)) as
+		| CreateProjectFromSelectionBody
+		| null;
+	if (
+		!Array.isArray(body?.items) ||
+		body.items.length !== SUITE_ROLE_ORDER.length ||
+		body.items.some(
+			(item) => typeof item?.styleId !== "string" || !item.styleId.trim(),
+		)
+	) {
+		return c.json({ error: "invalid_style_selection" }, 400);
+	}
+
+	const styleIds = body.items.map((item) => item.styleId);
+	if (new Set(styleIds).size !== styleIds.length) {
+		return c.json({ error: "invalid_style_selection" }, 400);
+	}
+
+	const db = createDb(c.env.DB);
+	await ensureCatalogReady(db);
+	const styles = await db
+		.select()
+		.from(schema.productTemplates)
+		.where(and(
+			inArray(schema.productTemplates.id, styleIds),
+			eq(schema.productTemplates.status, "published"),
+		));
+	if (styles.length !== styleIds.length) {
+		return c.json({ error: "style_not_found" }, 404);
+	}
+	if (styles.some((style) => !isProductTypeId(style.materialType))) {
+		return c.json({ error: "invalid_style_selection_roles" }, 400);
+	}
+
+	const byRole = new Map(
+		styles.map((row) => {
+			const style = rowToStyleCard(row);
+			return [suiteRoleFor(style.materialType), style] as const;
+		}),
+	);
+	const primary = byRole.get("main");
+	const size = byRole.get("size");
+	const care = byRole.get("care");
+	if (!primary || !size || !care) {
+		return c.json({ error: "invalid_style_selection_roles" }, 400);
+	}
+
+	const response = await createTemplateProject(db, primary, [size, care]);
+	return c.json(response, 201);
+});
+
+async function createTemplateProject(
+	db: ReturnType<typeof createDb>,
+	primary: StyleCard,
+	companions: StyleCard[],
+	options?: {
+		suite: SuiteCard;
+		projectContext?: Partial<DesignProjectContext>;
+		itemParams?: Partial<DesignItemParams>;
+	},
+): Promise<CreateProjectResponse> {
 	const primaryDetail = await buildPublishedStyleDetail(db, primary);
+	const suite = options?.suite;
 	const context = mergeProjectContext(
 		{
 			...primaryDetail.projectDefaults,
 			entryOrigin: "suite",
-			sourceStyleId: primary.id,
-			sourceStyleName: primary.name,
-			sourceStyleSlug: primary.slug,
-			sourceSuiteId: suite.id,
-			sourceSuiteName: suite.name,
+			...(suite && { sourceSuiteId: suite.id, sourceSuiteName: suite.name }),
 		},
-		body.projectContext,
+		options?.projectContext,
 	);
-
+	const name = `${suite?.name ?? `${primary.name} · 三件套`} · 设计项目`;
 	const projectId = crypto.randomUUID();
-	const now = Date.now();
+	const now = new Date();
 	const sharedQuantity =
-		body.itemParams?.quantity ??
+		options?.itemParams?.quantity ??
 		primaryDetail.itemDefaults.quantity ??
-		suite.moq;
+		suite?.moq ??
+		primary.moq;
 
-	await db.insert(schema.projects).values({
-		id: projectId,
-		name: `${suite.name} · 设计项目`,
-		contextJson: JSON.stringify(context),
-		status: "draft",
-		createdAt: new Date(now),
-		updatedAt: new Date(now),
-	});
-
-	let firstItem: CreateProjectResponse["firstItem"] | null = null;
-
-	for (let sortOrder = 0; sortOrder < memberStyles.length; sortOrder++) {
-		const style = memberStyles[sortOrder]!;
-		const detail = await buildPublishedStyleDetail(db, style);
-		const params = mergeItemParams(detail.itemDefaults, {
-			...body.itemParams,
+	const makeItem = (
+		style: StyleCard,
+		itemDefaults: DesignItemParams,
+		sortOrder: number,
+	): CreateProjectResponse["firstItem"] => ({
+		id: crypto.randomUUID(),
+		projectId,
+		templateId: style.id,
+		source: "template",
+		materialType: style.materialType,
+		name: style.name,
+		params: mergeItemParams(itemDefaults, {
+			...options?.itemParams,
 			quantity: sharedQuantity,
-		});
-		const content = templateItemContent(
+		}),
+		content: templateItemContent(
 			style.materialType,
 			context.brandName,
 			context.targetLanguages,
-		);
-		const itemId = crypto.randomUUID();
-		await db.insert(schema.designItems).values({
-			id: itemId,
-			projectId,
-			templateId: style.id,
-			source: "template",
-			materialType: style.materialType,
-			name: style.name,
-			paramsJson: JSON.stringify(params),
-			contentJson: JSON.stringify(content),
+		),
+		status: "draft",
+		sortOrder,
+	});
+	const firstItem = makeItem(primary, primaryDetail.itemDefaults, 0);
+	const otherItems = await Promise.all(
+		companions.map(async (style, index) => {
+			const detail = await buildPublishedStyleDetail(db, style);
+			return makeItem(style, detail.itemDefaults, index + 1);
+		}),
+	);
+
+	// D1 不支持跨调用的交互式事务；同一个 batch 整体提交或回滚。
+	await db.batch([
+		db.insert(schema.projects).values({
+			id: projectId,
+			name,
+			contextJson: JSON.stringify(context),
 			status: "draft",
-			sortOrder,
-			createdAt: new Date(now),
-			updatedAt: new Date(now),
-		});
+			createdAt: now,
+			updatedAt: now,
+		}),
+		...[firstItem, ...otherItems].map(({ params, content, ...item }) =>
+			db.insert(schema.designItems).values({
+				...item,
+				paramsJson: JSON.stringify(params),
+				contentJson: JSON.stringify(content),
+				createdAt: now,
+				updatedAt: now,
+			}),
+		),
+	]);
 
-		if (sortOrder === 0) {
-			firstItem = {
-				id: itemId,
-				projectId,
-				templateId: style.id,
-				source: "template",
-				materialType: style.materialType,
-				name: style.name,
-				params,
-				content,
-				status: "draft",
-				sortOrder: 0,
-			};
-		}
-	}
-
-	if (!firstItem) {
-		return c.json({ error: "suite_create_failed" }, 500);
-	}
-
-	const response: CreateProjectResponse = {
+	return {
 		project: {
 			id: projectId,
-			name: `${suite.name} · 设计项目`,
+			name,
 			status: "draft",
 			context,
-			createdAt: new Date(now).toISOString(),
+			createdAt: now.toISOString(),
 		},
 		firstItem,
 	};
+}
 
-	return c.json(response, 201);
-});
+const legacyMaterialTypesForRole: Record<SuiteRole, string[]> = {
+	main: ["main_label", "hangtag"],
+	size: ["size_label"],
+	care: ["care_label"],
+};
+
+async function findPublishedStyleForItem(
+	db: ReturnType<typeof createDb>,
+	materialType: MaterialType,
+	sourceStyleId: string,
+	styleId: string | undefined,
+): Promise<StyleCard | undefined> {
+	const templates = schema.productTemplates;
+	if (styleId !== undefined) {
+		await ensureCatalogReady(db);
+		const selected = await db
+			.select()
+			.from(templates)
+			.where(and(eq(templates.id, styleId), eq(templates.status, "published")))
+			.get();
+		return selected && rowToStyleCard(selected);
+	}
+
+	const relations = schema.templateRelations;
+	const publishedType = and(
+		eq(templates.materialType, materialType),
+		eq(templates.status, "published"),
+	);
+	const related = await db
+		.select({ template: templates })
+		.from(relations)
+		.innerJoin(templates, eq(relations.relatedTemplateId, templates.id))
+		.where(and(
+			eq(relations.templateId, sourceStyleId),
+			eq(relations.materialType, materialType),
+			publishedType,
+		))
+		.orderBy(asc(relations.sortOrder))
+		.limit(1)
+		.get();
+	if (related) return rowToStyleCard(related.template);
+
+	const fallback = await db
+		.select()
+		.from(templates)
+		.where(publishedType)
+		.limit(1)
+		.get();
+	return fallback && rowToStyleCard(fallback);
+}
 
 projectRoutes.post("/:projectId/items", async (c) => {
 	const projectId = c.req.param("projectId");
-	const body = (await c.req.json()) as AddProjectItemBody;
+	const body = (await c.req.json().catch(() => null)) as AddProjectItemBody | null;
+	if (typeof body?.materialType !== "string" || !isProductTypeId(body.materialType)) {
+		return c.json({ error: "invalid_material_type" }, 400);
+	}
+	const { materialType, styleId } = body;
+	if (styleId !== undefined && (typeof styleId !== "string" || !styleId.trim())) {
+		return c.json({ error: "invalid_style_id" }, 400);
+	}
 	const db = createDb(c.env.DB);
 
 	const bundle = await loadProjectBundle(db, projectId);
@@ -543,68 +731,80 @@ projectRoutes.post("/:projectId/items", async (c) => {
 		return c.json({ error: "project_not_found" }, 404);
 	}
 
-	if (
-		bundle.items.some((item) => item.materialType === body.materialType)
-	) {
+	const role = suiteRoleFor(materialType);
+	const occupiedTypes = [
+		...materialTypesForRole(role),
+		...legacyMaterialTypesForRole[role],
+	];
+	if (bundle.items.some((item) => occupiedTypes.includes(item.materialType))) {
 		return c.json({ error: "material_type_already_in_project" }, 409);
 	}
 
+	const { context } = bundle.project;
+	const quantity = bundle.items[0]?.params.quantity;
+	const quantityPatch = quantity === undefined ? undefined : { quantity };
 	let params: DesignItemParams;
 	let itemName: string;
 	let itemSource = "template";
+	let templateId: string | null = null;
 
-	if (usesCustomItemDefaults(bundle.project.context)) {
-		params = buildCustomItemParams(body.materialType, {
-			quantity: bundle.items[0]?.params.quantity,
-		});
-		itemName = customItemDisplayName(body.materialType);
-		itemSource = bundle.project.context.entryOrigin === "upload" ? "upload" : "custom";
+	if (styleId === undefined && usesCustomItemDefaults(context)) {
+		params = buildCustomItemParams(materialType, quantityPatch);
+		itemName = customItemDisplayName(materialType);
+		itemSource = context.entryOrigin === "upload" ? "upload" : "custom";
 	} else {
-		const sourceStyleId = bundle.project.context.sourceStyleId;
-		const style = await findCompanionStyleForProject(
+		const style = await findPublishedStyleForItem(
 			db,
-			sourceStyleId,
-			body.materialType,
+			materialType,
+			context.sourceStyleId,
+			styleId,
 		);
 		if (!style) {
-			return c.json({ error: "companion_style_not_found" }, 404);
+			const error = styleId === undefined ? "companion_style_not_found" : "style_not_found";
+			return c.json({ error }, 404);
+		}
+		if (style.materialType !== materialType) {
+			return c.json({ error: "style_material_type_mismatch" }, 400);
 		}
 
 		const detail = await buildPublishedStyleDetail(db, style);
-		params = mergeItemParams(detail.itemDefaults, {
-			quantity: bundle.items[0]?.params.quantity,
-		});
+		params = mergeItemParams(detail.itemDefaults, quantityPatch);
 		itemName = style.name;
+		// 兼容旧的快速添加行；显式选择的样式另在行级保存模板 ID。
+		if (styleId !== undefined) templateId = style.id;
 	}
 
 	const itemId = crypto.randomUUID();
 	const now = Date.now();
-	const sortOrder =
-		bundle.items.reduce((max, i) => Math.max(max, i.sortOrder), -1) + 1;
-
 	const itemContent = templateItemContent(
-		body.materialType,
-		bundle.project.context.brandName,
-		bundle.project.context.targetLanguages,
+		materialType,
+		context.brandName,
+		context.targetLanguages,
 	);
 
-	await db.insert(schema.designItems).values({
-		id: itemId,
-		projectId,
-		templateId: null,
-		source: itemSource,
-		materialType: body.materialType,
-		name: itemName,
-		paramsJson: JSON.stringify(params),
-		contentJson: JSON.stringify(itemContent),
-		status: "draft",
-		sortOrder,
-		createdAt: new Date(now),
-		updatedAt: new Date(now),
-	});
+	// 判重、计算顺序和插入合成一条写入，避免并发请求占用同一个角色或顺序。
+	const result = await db.run(sql`
+		INSERT INTO design_items (
+			id, project_id, template_id, source, material_type, name,
+			params_json, content_json, status, sort_order, created_at, updated_at
+		)
+		SELECT ${itemId}, ${projectId}, ${templateId}, ${itemSource}, ${materialType},
+			${itemName}, ${JSON.stringify(params)}, ${JSON.stringify(itemContent)}, 'draft',
+			(SELECT COALESCE(MAX(sort_order), -1) + 1 FROM design_items WHERE project_id = ${projectId}),
+			${now}, ${now}
+		WHERE NOT EXISTS (
+			SELECT 1 FROM design_items
+			WHERE project_id = ${projectId} AND ${inArray(schema.designItems.materialType, occupiedTypes)}
+		)
+	`);
+	if (result.meta.changes === 0) {
+		return c.json({ error: "material_type_already_in_project" }, 409);
+	}
 
 	const updated = await loadProjectBundle(db, projectId);
-	return c.json(updated, 201);
+	if (!updated) return c.json({ error: "project_not_found" }, 404);
+	const response: AddProjectItemResponse = { ...updated, addedItemId: itemId };
+	return c.json(response, 201);
 });
 
 projectRoutes.post("/:projectId/copy", async (c) => {
@@ -801,22 +1001,19 @@ projectRoutes.post(
 			return c.json({ error: "files_binding_missing" }, 503);
 		}
 
-		const nextContent = upsertParamImage(item.content, {
+		const image = {
 			paramKey,
 			fileName: safeName,
 			mimeType: file.type,
 			assetKey,
 			uploadedAt: new Date().toISOString(),
-		});
-		const now = Date.now();
-
-		await db
-			.update(schema.designItems)
-			.set({
-				contentJson: JSON.stringify(nextContent),
-				updatedAt: new Date(now),
-			})
-			.where(eq(schema.designItems.id, itemId));
+		};
+		const result = await mutateItemField(db, projectId, itemId, "contentJson", (row) =>
+			upsertParamImage(parseItemContent(row, bundle.project.context), image));
+		if (result.status !== "saved") {
+			await c.env.FILES.delete(assetKey);
+			return c.json({ error: "item_save_conflict" }, 409);
+		}
 
 		const updated = await loadProjectBundle(db, projectId);
 		return c.json(updated);
@@ -833,25 +1030,17 @@ projectRoutes.patch("/:projectId/items/:itemId/content", async (c) => {
 	if (!bundle) {
 		return c.json({ error: "project_not_found" }, 404);
 	}
-	const item = bundle.items.find((i) => i.id === itemId);
-	if (!item) {
-		return c.json({ error: "item_not_found" }, 404);
+	const result = await mutateItemField(db, projectId, itemId, "contentJson", (row) =>
+		applyItemContentSnapshot(parseItemContent(row, bundle.project.context), body.content),
+		body.expectedVersion);
+	if (result.status === "missing") return c.json({ error: "item_not_found" }, 404);
+	if (result.status === "invalid") return c.json({ error: "invalid_content" }, 400);
+	if (result.status === "conflict") {
+		c.header("X-LabelsKit-Save-Version", result.version);
+		return c.json({ error: "item_save_conflict" }, 409);
 	}
-
-	// 仅 design_items.content_json；不回写产品类型/模板定义
-	const next = applyItemContentSnapshot(item.content, body.content);
-	const now = Date.now();
-
-	await db
-		.update(schema.designItems)
-		.set({
-			contentJson: JSON.stringify(next),
-			updatedAt: new Date(now),
-		})
-		.where(eq(schema.designItems.id, itemId));
-
-	const updated = await loadProjectBundle(db, projectId);
-	return c.json(updated);
+	c.header("X-LabelsKit-Save-Version", result.version);
+	return c.json(await loadProjectBundle(db, projectId));
 });
 
 projectRoutes.patch("/:projectId/items/:itemId", async (c) => {
@@ -860,37 +1049,26 @@ projectRoutes.patch("/:projectId/items/:itemId", async (c) => {
 	const body = (await c.req.json()) as UpdateDesignItemParamsBody;
 	const db = createDb(c.env.DB);
 
-	const row = await db
-		.select()
-		.from(schema.designItems)
-		.where(eq(schema.designItems.id, itemId))
-		.get();
-
-	if (!row || row.projectId !== projectId) {
-		return c.json({ error: "item_not_found" }, 404);
+	// Quantity/confirmation edits must not re-derive the saved template geometry.
+	const operationalFields = ["quantity", "leadTimeDaysMin", "leadTimeDaysMax", "paramConfirmations"];
+	const result = await mutateItemField(db, projectId, itemId, "paramsJson", (row) => {
+		try {
+			const current = parseItemParams(row.paramsJson);
+			return Object.keys(body.params ?? {}).every((key) => operationalFields.includes(key))
+				? { ...current, ...body.params }
+				: applyItemParamPatch(current, body.params);
+		} catch {
+			return null;
+		}
+	}, body.expectedVersion);
+	if (result.status === "missing") return c.json({ error: "item_not_found" }, 404);
+	if (result.status === "invalid") return c.json({ error: "invalid_params" }, 500);
+	if (result.status === "conflict") {
+		c.header("X-LabelsKit-Save-Version", result.version);
+		return c.json({ error: "item_save_conflict" }, 409);
 	}
-
-	let current: DesignItemParams;
-	try {
-		current = JSON.parse(row.paramsJson) as DesignItemParams;
-	} catch {
-		return c.json({ error: "invalid_params" }, 500);
-	}
-
-	// 仅 design_items.params_json；模板 parameter_presets 不被修改
-	const next = applyItemParamPatch(current, body.params);
-	const now = Date.now();
-
-	await db
-		.update(schema.designItems)
-		.set({
-			paramsJson: JSON.stringify(next),
-			updatedAt: new Date(now),
-		})
-		.where(eq(schema.designItems.id, itemId));
-
-	const updated = await loadProjectBundle(db, projectId);
-	return c.json(updated);
+	c.header("X-LabelsKit-Save-Version", result.version);
+	return c.json(await loadProjectBundle(db, projectId));
 });
 
 projectRoutes.get("/:projectId/quote", async (c) => {
@@ -936,6 +1114,30 @@ projectRoutes.get("/:projectId/work-orders", async (c) => {
 			payload.checks,
 		),
 	);
+});
+
+projectRoutes.get("/:projectId/items/:itemId/artwork.svg", async (c) => {
+	const { projectId, itemId } = c.req.param();
+	const db = createDb(c.env.DB);
+	const bundle = await loadProjectBundle(db, projectId);
+	if (!bundle) return c.json({ error: "project_not_found" }, 404);
+	const item = bundle.items.find((candidate) => candidate.id === itemId);
+	if (!item) return c.json({ error: "item_not_found" }, 404);
+
+	const spec = await getResolvedProductTypeSpec(db, item.materialType);
+	const artwork = await buildFactoryArtwork(item, spec, factoryArtworkImageReader(c.env.FILES, item));
+	if (!artwork) return c.json({ error: "invalid_artwork_dimensions" }, 422);
+
+	return new Response(artwork.svg, {
+		headers: {
+			"Content-Type": "image/svg+xml; charset=utf-8",
+			"Content-Disposition": `attachment; filename="${factoryArtworkFilename(projectId, itemId)}"`,
+			"Cache-Control": "private, no-store",
+			"Content-Security-Policy": "default-src 'none'; img-src data:; sandbox",
+			"X-Content-Type-Options": "nosniff",
+			[FACTORY_ARTWORK_WARNINGS_HEADER]: [...new Set(artwork.warnings.map(({ code }) => code))].join(","),
+		},
+	});
 });
 
 projectRoutes.get("/:projectId/export", async (c) => {

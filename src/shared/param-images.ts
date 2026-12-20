@@ -97,47 +97,55 @@ export function previewRoleForParamKey(paramKey: string): ParamImagePreviewRole 
 	return "color";
 }
 
-export function resolveCanvasPreviewImages(
+type CanvasPreviewImageRefs = Partial<Record<ParamImagePreviewRole, {
+	assetKey: string;
+	paramKey: string;
+	source: "upload" | "preset";
+}>>;
+
+/** Identical image selection for the canvas and the server-side artwork exporter. */
+export function resolveCanvasPreviewImageRefs(
 	content: ItemContent,
 	spec: ProductTypeSpec,
 	item?: {
 		material?: string;
 		baseColorHex?: string;
 	},
-): {
-	logoUrl?: string;
-	materialTextureUrl?: string;
-	colorSwatchUrl?: string;
-} {
-	const out: {
-		logoUrl?: string;
-		materialTextureUrl?: string;
-		colorSwatchUrl?: string;
-	} = {};
-
-	const apply = (paramKey: string, assetKey: string) => {
-		const url = paramImageFileUrl(assetKey);
+): CanvasPreviewImageRefs {
+	const out: CanvasPreviewImageRefs = {};
+	const apply = (paramKey: string, assetKey: string, source: "upload" | "preset") => {
 		const role = previewRoleForParamKey(paramKey);
-		if (role === "logo" && !out.logoUrl) out.logoUrl = url;
-		if (role === "material" && !out.materialTextureUrl) {
-			out.materialTextureUrl = url;
-		}
-		if (role === "color" && !out.colorSwatchUrl) out.colorSwatchUrl = url;
+		out[role] ??= { assetKey, paramKey, source };
 	};
 
 	for (const p of spec.params) {
 		if (p.imageRule === "none") continue;
 		const uploaded = findParamImage(content, p.key);
 		if (uploaded) {
-			apply(p.key, uploaded.assetKey);
+			apply(p.key, uploaded.assetKey, "upload");
 			continue;
 		}
 		if (!item) continue;
 		const value = paramValueForPresetLookup(p, item);
 		if (!value) continue;
 		const preset = findPresetParamImage(spec, p.key, value);
-		if (preset) apply(p.key, preset.assetKey);
+		if (preset) apply(p.key, preset.assetKey, "preset");
 	}
 
 	return out;
+}
+
+export function resolveCanvasPreviewImages(
+	...args: Parameters<typeof resolveCanvasPreviewImageRefs>
+): {
+	logoUrl?: string;
+	materialTextureUrl?: string;
+	colorSwatchUrl?: string;
+} {
+	const refs = resolveCanvasPreviewImageRefs(...args);
+	return {
+		logoUrl: refs.logo && paramImageFileUrl(refs.logo.assetKey),
+		materialTextureUrl: refs.material && paramImageFileUrl(refs.material.assetKey),
+		colorSwatchUrl: refs.color && paramImageFileUrl(refs.color.assetKey),
+	};
 }

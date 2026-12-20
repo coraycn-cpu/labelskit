@@ -108,7 +108,6 @@ export function mergeItemContent(
 	patch: ItemContentMergePatch,
 ): ItemContent {
 	const {
-		companyPresetContent: _dropped,
 		textStyles: textStylesPatch,
 		canvasElements: canvasElementsPatch,
 		removeCanvasElementKeys,
@@ -191,6 +190,11 @@ export function applyItemContentSnapshot(
 		if (!(key in snapshot)) {
 			delete next[key];
 		}
+	}
+	if (snapshot.canvasElements !== undefined) {
+		next.canvasElements = Object.keys(snapshot.canvasElements).length
+			? snapshot.canvasElements
+			: undefined;
 	}
 	return next;
 }

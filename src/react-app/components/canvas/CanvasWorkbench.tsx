@@ -1,13 +1,14 @@
 import {
 	useCallback,
 	useEffect,
+	useLayoutEffect,
 	useMemo,
 	useRef,
 	useState,
 	type ReactNode,
 } from "react";
 import { Link } from "react-router-dom";
-import type { MaterialType } from "../../../shared/catalog";
+import type { MaterialType, StyleCard } from "../../../shared/catalog";
 import type { ProductTypeSpec } from "../../../shared/product-types";
 import {
 	ALL_PRODUCT_TYPES,
@@ -20,29 +21,19 @@ import type {
 	ProjectBundleResponse,
 } from "../../../shared/design";
 import {
-	CANVAS_PX_PER_MM,
 	CANVAS_RULER_PX,
 	type CanvasItemPosition,
 	type CanvasUiState,
-	type CanvasViewMode,
 } from "../../../shared/canvas-ui";
-import {
-	applyItemParamPatch,
-	resolveSewOptionValue,
-	sewPlacementFromGuide,
-} from "../../../shared/item-params";
-import { mergeProjectBundleAfterSave } from "../../../shared/merge-project-bundle";
 import {
 	buildProjectQuotePayload,
 	quoteSummaryForHeader,
 } from "../../../shared/quote";
-import { defaultSchemaFor } from "../../../shared/parameter-schemas";
-import {
-	ensureItemPositions,
-	loadCanvasUi,
-	saveCanvasUi,
-	suiteLayoutOffsetMm,
-} from "../../lib/canvas-ui-storage";
+import { mergeAddedProjectItem } from "../../../shared/merge-project-bundle";
+import { deriveEditableRegionMm, hasPrintableEditableRegion } from "../../../shared/canvas-editable-region";
+import { loadCanvasUi, saveCanvasUi } from "../../lib/canvas-ui-storage";
+import { fitWorkbenchItems, placeWorkbenchItems } from "../../lib/workbench-layout";
+import { useWorkbenchProject } from "../../lib/use-workbench-project";
 import type { ItemContent } from "../../../shared/item-content";
 import { definitionSummaryLabel, listItemDefinitionGaps } from "../../../shared/item-definition";
 import {
@@ -50,16 +41,10 @@ import {
 	seedCustomerCanvasDefaults,
 } from "../../../shared/item-content";
 import { foldFixPairHint, LABEL_KIND_LABELS } from "../../../shared/woven-taxonomy";
-import {
-	addProjectItem,
-	fetchProjectBundle,
-	patchDesignItemContent,
-	patchDesignItemParams,
-} from "../../lib/projects-api";
+import { addProjectItem, explainProjectError, fetchProjectBundle } from "../../lib/projects-api";
 import {
 	SUITE_ROLE_LABELS,
 	SUITE_ROLE_ORDER,
-	preferredMaterialTypeForRole,
 	suiteRoleFor,
 	type SuiteRole,
 } from "../../../shared/suite-roles";
@@ -72,34 +57,40 @@ import { CustomerSpecsDrawer } from "./CustomerSpecsDrawer";
 import { PhysicalCasePhoto } from "../PhysicalCasePhoto";
 import { LiteEditorBar } from "./LiteEditorBar";
 import { MmCanvasViewport } from "./MmCanvasViewport";
+import { TemplatePicker } from "../TemplatePicker";
 
 type RightPanelTab = "elements" | "specs";
 
 interface CanvasWorkbenchProps {
 	projectId: string;
 	initialBundle: ProjectBundleResponse;
-	onBundleChange: (bundle: ProjectBundleResponse) => void;
 }
 
 export function CanvasWorkbench({
 	projectId,
 	initialBundle,
-	onBundleChange,
 }: CanvasWorkbenchProps) {
-	const [bundle, setBundle] = useState(initialBundle);
-	const [ui, setUi] = useState<CanvasUiState>(() =>
-		loadCanvasUi(projectId),
-	);
+	const { bundle, bundleRef, update, edit, upload, queue, editKey, retry, hasConflict } =
+		useWorkbenchProject(projectId, initialBundle);
+	const [ui, setUi] = useState<CanvasUiState>(() => {
+		const stored = loadCanvasUi(projectId);
+		const validSelection = initialBundle.items.some((i) => i.id === stored.selectedItemId);
+		const initialItem = initialBundle.items.find((i) => suiteRoleFor(i.materialType) === "main")
+			?? initialBundle.items[0];
+		return {
+			...stored,
+			selectedItemId: validSelection ? stored.selectedItemId : initialItem?.id ?? null,
+			itemPositions: placeWorkbenchItems(initialBundle.items, stored.itemPositions),
+		};
+	});
 	const [adding, setAdding] = useState(false);
 	const [addError, setAddError] = useState<string | null>(null);
-	const [savingItemId, setSavingItemId] = useState<string | null>(null);
-	const [savingContentItemId, setSavingContentItemId] = useState<
-		string | null
-	>(null);
+	const [pickerRole, setPickerRole] = useState<SuiteRole | null>(null);
+	const [pickedStyle, setPickedStyle] = useState<StyleCard | null>(null);
+	const [panMode, setPanMode] = useState(false);
 	const [rightTab, setRightTab] = useState<RightPanelTab>("elements");
 	const [selectedCanvasElement, setSelectedCanvasElement] =
 		useState<CanvasElementKey | null>(null);
-	const [saveNotice, setSaveNotice] = useState<string | null>(null);
 	const [productTypeSpecs, setProductTypeSpecs] = useState<
 		Record<MaterialType, ProductTypeSpec>
 	>(() =>
@@ -107,29 +98,15 @@ export function CanvasWorkbench({
 			ALL_PRODUCT_TYPES.map((mt) => [mt, getProductTypeSpec(mt)]),
 		) as Record<MaterialType, ProductTypeSpec>,
 	);
-	const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-	const contentSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
-		null,
-	);
-	const pendingSaveItemIdRef = useRef<string | null>(null);
-	const pendingContentItemIdRef = useRef<string | null>(null);
-	const bundleRef = useRef(bundle);
-	bundleRef.current = bundle;
-
-	useEffect(() => {
-		setBundle(initialBundle);
-	}, [initialBundle]);
-
 	useEffect(() => {
 		let cancelled = false;
 		void fetchProductTypes()
 			.then((payload) => {
 				if (cancelled) return;
-				const next = { ...productTypeSpecs };
-				for (const t of payload.productTypes) {
-					next[t.id] = t;
-				}
-				setProductTypeSpecs(next);
+				setProductTypeSpecs((prev) => ({
+					...prev,
+					...Object.fromEntries(payload.productTypes.map((t) => [t.id, t])),
+				}));
 			})
 			.catch(() => {
 				/* 回退代码默认 */
@@ -138,43 +115,6 @@ export function CanvasWorkbench({
 			cancelled = true;
 		};
 	}, []);
-
-	const uiProjectRef = useRef(projectId);
-	useEffect(() => {
-		const stored = loadCanvasUi(projectId);
-		const firstId = bundle.items[0]?.id ?? null;
-		const itemIds = bundle.items.map((i) => i.id);
-		const projectChanged = uiProjectRef.current !== projectId;
-		uiProjectRef.current = projectId;
-		setUi((prev) => {
-			if (projectChanged) {
-				return {
-					...stored,
-					selectedItemId:
-						stored.selectedItemId &&
-						bundle.items.some((i) => i.id === stored.selectedItemId)
-							? stored.selectedItemId
-							: firstId,
-					itemPositions: ensureItemPositions(
-						itemIds,
-						stored.itemPositions ?? {},
-					),
-				};
-			}
-			return {
-				...prev,
-				selectedItemId:
-					prev.selectedItemId &&
-					bundle.items.some((i) => i.id === prev.selectedItemId)
-						? prev.selectedItemId
-						: firstId,
-				itemPositions: ensureItemPositions(
-					itemIds,
-					prev.itemPositions ?? {},
-				),
-			};
-		});
-	}, [projectId, bundle.items]);
 
 	useEffect(() => {
 		saveCanvasUi(projectId, ui);
@@ -221,197 +161,38 @@ export function CanvasWorkbench({
 		return quoteSummaryForHeader(payload.quote);
 	}, [bundle, productTypeSpecs]);
 
-	const flashSaved = useCallback(() => {
-		setSaveNotice("已保存");
-		window.setTimeout(() => setSaveNotice(null), 1600);
-	}, []);
-
-	const flushItemSave = useCallback(async () => {
-		const itemId = pendingSaveItemIdRef.current;
-		pendingSaveItemIdRef.current = null;
-		if (!itemId) return;
+	function updateItemContent(itemId: string, patch: Partial<ItemContent>) {
 		const item = bundleRef.current.items.find((i) => i.id === itemId);
 		if (!item) return;
-		setSavingItemId(itemId);
-		setSaveNotice("保存中…");
-		const paramsSnapshot = item.params;
-		try {
-			const updated = await patchDesignItemParams(
-				projectId,
-				itemId,
-				paramsSnapshot,
-			);
-			const merged = mergeProjectBundleAfterSave(
-				bundleRef.current,
-				updated,
-				itemId,
-				{ params: paramsSnapshot },
-			);
-			setBundle(merged);
-			onBundleChange(merged);
-			flashSaved();
-		} catch {
-			setSaveNotice("保存失败，请重试");
-			/* keep optimistic local state */
-		} finally {
-			setSavingItemId(null);
-		}
-	}, [projectId, onBundleChange, flashSaved]);
+		edit({ itemId, field: "content", value: mergeItemContent(item.content, patch) });
+	}
 
-	const scheduleItemSave = useCallback(
-		(itemId: string) => {
-			pendingSaveItemIdRef.current = itemId;
-			if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
-			saveTimerRef.current = setTimeout(() => {
-				void flushItemSave();
-			}, 450);
-		},
-		[flushItemSave],
-	);
-
-	const flushContentSave = useCallback(async () => {
-		const itemId = pendingContentItemIdRef.current;
-		pendingContentItemIdRef.current = null;
-		if (!itemId) return;
+	function updateItemParams(itemId: string, patch: Partial<DesignItemParams>) {
 		const item = bundleRef.current.items.find((i) => i.id === itemId);
 		if (!item) return;
-		setSavingContentItemId(itemId);
-		setSaveNotice("保存中…");
-		const contentSnapshot = item.content;
-		try {
-			const updated = await patchDesignItemContent(
-				projectId,
-				itemId,
-				contentSnapshot,
-			);
-			const merged = mergeProjectBundleAfterSave(
-				bundleRef.current,
-				updated,
-				itemId,
-				{ content: contentSnapshot },
-			);
-			setBundle(merged);
-			onBundleChange(merged);
-			flashSaved();
-		} catch {
-			setSaveNotice("保存失败，请重试");
-		} finally {
-			setSavingContentItemId(null);
-		}
-	}, [projectId, onBundleChange, flashSaved]);
-
-	const scheduleContentSave = useCallback(
-		(itemId: string) => {
-			pendingContentItemIdRef.current = itemId;
-			if (contentSaveTimerRef.current) {
-				clearTimeout(contentSaveTimerRef.current);
-			}
-			contentSaveTimerRef.current = setTimeout(() => {
-				void flushContentSave();
-			}, 450);
-		},
-		[flushContentSave],
-	);
-
-	useEffect(
-		() => () => {
-			if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
-			if (contentSaveTimerRef.current) {
-				clearTimeout(contentSaveTimerRef.current);
-			}
-		},
-		[],
-	);
-
-	const reloadBundle = useCallback(() => {
-		void fetchProjectBundle(projectId).then((next) => {
-			setBundle(next);
-			onBundleChange(next);
+		const { quantity, leadTimeDaysMin, leadTimeDaysMax, paramConfirmations } = patch;
+		edit({
+			itemId, field: "params", value: {
+				...item.params,
+				...(quantity !== undefined ? { quantity } : {}),
+				...(leadTimeDaysMin !== undefined ? { leadTimeDaysMin } : {}),
+				...(leadTimeDaysMax !== undefined ? { leadTimeDaysMax } : {}),
+				...(paramConfirmations !== undefined ? { paramConfirmations } : {}),
+			},
 		});
-	}, [projectId, onBundleChange]);
+	}
 
-	const updateItemContent = useCallback(
-		(itemId: string, patch: Partial<ItemContent>) => {
-			setBundle((prev) => ({
-				...prev,
-				items: prev.items.map((item) => {
-					if (item.id !== itemId) return item;
-					return {
-						...item,
-						content: mergeItemContent(item.content, patch),
-					};
-				}),
-			}));
-			scheduleContentSave(itemId);
-		},
-		[scheduleContentSave],
-	);
-
-	const updateItemParams = useCallback(
-		(itemId: string, patch: Partial<DesignItemParams>) => {
-			let mergedPatch = { ...patch };
-			if (
-				patch.sewGuideOffsetMm !== undefined &&
-				patch.sewPlacement === undefined
-			) {
-				const item = bundle.items.find((i) => i.id === itemId);
-				if (item) {
-					const sewOptions =
-						defaultSchemaFor(item.materialType).fields.find(
-							(f) => f.key === "sewPlacement",
-						)?.options ?? [];
-					const baseSew = resolveSewOptionValue(
-						item.params.sewPlacement,
-						sewOptions,
-					);
-					mergedPatch = {
-						...patch,
-						sewPlacement: sewPlacementFromGuide(
-							baseSew,
-							patch.sewGuideOffsetMm,
-						),
-					};
-				}
-			}
-
-			setBundle((prev) => ({
-				...prev,
-				items: prev.items.map((item) => {
-					if (item.id !== itemId) return item;
-					return {
-						...item,
-						params: applyItemParamPatch(item.params, mergedPatch),
-					};
-				}),
-			}));
-			scheduleItemSave(itemId);
-		},
-		[bundle.items, scheduleItemSave],
-	);
-
-	const canvasSeedRef = useRef<Set<string>>(new Set());
+	const seededIds = useRef(new Set<string>());
 	useEffect(() => {
-		if (!selectedItem) return;
-		if (canvasSeedRef.current.has(selectedItem.id)) return;
-		const ctx = bundle.project.context;
-		const seeded = seedCustomerCanvasDefaults(
-			selectedItem.content,
-			selectedItem.materialType,
-			ctx.brandName,
-			ctx.targetLanguages,
-		);
-		canvasSeedRef.current.add(selectedItem.id);
-		if (seeded === selectedItem.content) return;
-		setBundle((prev) => ({
-			...prev,
-			items: prev.items.map((item) =>
-				item.id === selectedItem.id
-					? { ...item, content: seeded }
-					: item,
-			),
-		}));
-		void patchDesignItemContent(projectId, selectedItem.id, seeded);
-	}, [selectedItem, bundle.project.context, projectId]);
+		if (!selectedItem || seededIds.current.has(selectedItem.id)) return;
+		seededIds.current.add(selectedItem.id);
+		if (queue.status(editKey(selectedItem.id, "content")) !== "saved") return;
+		const { brandName, targetLanguages } = bundle.project.context;
+		const content = seedCustomerCanvasDefaults(selectedItem.content, selectedItem.materialType, brandName, targetLanguages);
+		if (JSON.stringify(content) !== JSON.stringify(selectedItem.content)) {
+			edit({ itemId: selectedItem.id, field: "content", value: content });
+		}
+	}, [bundle.project.context, edit, editKey, queue, selectedItem]);
 
 	const foldFixHint = useMemo(() => {
 		const tax = selectedItem?.params.wovenTaxonomy;
@@ -421,154 +202,82 @@ export function CanvasWorkbench({
 		return hint.replace(/仍可保存发布。?$/, "画布无法修改四轴。");
 	}, [selectedItem?.params.wovenTaxonomy]);
 
-	const setViewMode = (viewMode: CanvasViewMode) => {
-		patchUi({ viewMode });
-	};
-
 	const zoomPercent = Math.round(ui.viewport.zoom * 100);
+	const canvasFrame = useRef<HTMLDivElement>(null);
+	const needsFit = useRef(true);
+	const readFit = useCallback((items: DesignItemRecord[], positions: CanvasUiState["itemPositions"]) => {
+		const frame = canvasFrame.current;
+		if (!frame) return null;
+		return fitWorkbenchItems(items, positions, {
+			width: frame.clientWidth - CANVAS_RULER_PX,
+			height: frame.clientHeight - CANVAS_RULER_PX,
+		}, ui.showDimensions);
+	}, [ui.showDimensions]);
 
-	const fitCanvas = useCallback(() => {
-		if (!bundle.items.length) return;
-		const narrow =
-			typeof window !== "undefined" && window.innerWidth < 768;
-		const leftRail =
-			narrow || !ui.leftPanelOpen ? 44 : 220;
-		const rightRail =
-			narrow || !ui.rightPanelOpen ? 44 : 280;
-		const headerH = 56;
-		const footerH = 200;
-		const toolbarH = 118;
-		const pad = 0.82;
-		const winW =
-			typeof window !== "undefined" ? window.innerWidth : 1024;
-		const winH =
-			typeof window !== "undefined" ? window.innerHeight : 768;
-		const availW = Math.max(
-			160,
-			winW - leftRail - rightRail - CANVAS_RULER_PX - 12,
-		);
-		const availH = Math.max(
-			180,
-			winH - headerH - footerH - CANVAS_RULER_PX - 12,
-		);
-
-		const suiteOverview =
-			ui.viewMode === "suite" && bundle.items.length > 1;
-		let originXMm: number;
-		let originYMm: number;
-		let bboxWMm: number;
-		let bboxHMm: number;
-		let extraToolbar = toolbarH;
-
-		if (suiteOverview) {
-			let minX = Infinity;
-			let minY = Infinity;
-			let maxX = -Infinity;
-			let maxY = -Infinity;
-			bundle.items.forEach((item, index) => {
-				const fallback = suiteLayoutOffsetMm(index);
-				const stored = ui.itemPositions[item.id];
-				const pos = stored ?? { xMm: fallback.x, yMm: fallback.y };
-				const w = item.params.finishedWidthMm;
-				const h = item.params.finishedHeightMm;
-				minX = Math.min(minX, pos.xMm);
-				minY = Math.min(minY, pos.yMm);
-				maxX = Math.max(maxX, pos.xMm + w);
-				maxY = Math.max(maxY, pos.yMm + h);
-			});
-			originXMm = minX;
-			originYMm = minY;
-			bboxWMm = maxX - minX;
-			bboxHMm = maxY - minY;
-			extraToolbar = 24;
-		} else {
-			const item =
-				bundle.items.find((i) => i.id === ui.selectedItemId) ??
-				bundle.items[0];
-			const p = item.params;
-			originXMm = 70;
-			originYMm = 50;
-			bboxWMm = p.finishedWidthMm;
-			bboxHMm = p.finishedHeightMm;
+	useLayoutEffect(() => {
+		if (!needsFit.current) return;
+		const frame = canvasFrame.current;
+		if (!frame) return;
+		function measure() {
+			const viewport = readFit(bundle.items, ui.itemPositions);
+			if (!viewport || !needsFit.current) return;
+			needsFit.current = false;
+			patchUi({ viewport });
 		}
+		measure();
+		if (!needsFit.current) return;
+		const observer = new ResizeObserver(measure);
+		observer.observe(frame);
+		return () => observer.disconnect();
+	}, [bundle.items, patchUi, readFit, ui.itemPositions]);
 
-		const labelW = bboxWMm * CANVAS_PX_PER_MM;
-		const labelH = bboxHMm * CANVAS_PX_PER_MM;
-		const contentW = Math.max(labelW, 80);
-		const contentH = Math.max(labelH + extraToolbar, 120);
-		const zoom = Math.min(
-			1.55,
-			Math.max(
-				0.35,
-				Math.min(
-					(availW * pad) / contentW,
-					(availH * pad) / contentH,
-				),
-			),
-		);
-		const labelOriginX = originXMm * CANVAS_PX_PER_MM;
-		const labelOriginY = originYMm * CANVAS_PX_PER_MM;
-		const contentTop = labelOriginY - extraToolbar;
-		const contentCenterX = labelOriginX + labelW / 2;
-		const contentCenterY = contentTop + contentH / 2;
-		const panX = Math.round(availW / 2 - contentCenterX * zoom);
-		const panY = Math.round(availH / 2 - contentCenterY * zoom);
-		patchUi({
-			...(narrow
-				? { leftPanelOpen: false, rightPanelOpen: false }
-				: {}),
-			viewport: {
-				...ui.viewport,
-				zoom,
-				panX,
-				panY,
-			},
-		});
-	}, [
-		bundle.items,
-		patchUi,
-		ui.itemPositions,
-		ui.leftPanelOpen,
-		ui.rightPanelOpen,
-		ui.selectedItemId,
-		ui.viewMode,
-		ui.viewport,
-	]);
+	function fitCanvas(items = bundle.items, positions = ui.itemPositions) {
+		const viewport = readFit(items, positions);
+		if (viewport) patchUi({ viewport });
+	}
 
-	const initialFitRef = useRef<string | null>(null);
-	useEffect(() => {
-		if (initialFitRef.current === projectId) return;
-		if (!bundle.items.length) return;
-		initialFitRef.current = projectId;
-		const id = requestAnimationFrame(() => fitCanvas());
-		return () => cancelAnimationFrame(id);
-	}, [projectId, bundle.items.length, fitCanvas]);
+	function selectItem(id: string) {
+		patchUi({ selectedItemId: id });
+	}
 
-	async function addCompanion(materialType: MaterialType) {
+	const addPending = useRef(false);
+	async function addCompanion() {
+		if (!pickedStyle || addPending.current) return;
+		const style = pickedStyle;
+		addPending.current = true;
 		setAdding(true);
 		setAddError(null);
 		try {
-			const updated = await addProjectItem(projectId, { materialType });
-			setBundle(updated);
-			onBundleChange(updated);
-			const newId =
-				updated.items[updated.items.length - 1]?.id ??
-				ui.selectedItemId;
-			const itemIds = updated.items.map((i) => i.id);
-			const itemPositions = ensureItemPositions(
-				itemIds,
-				ui.itemPositions ?? {},
-			);
-			patchUi({
-				viewMode: updated.items.length > 1 ? "suite" : "item",
-				selectedItemId: newId,
-				leftPanelOpen: true,
-				itemPositions,
-			});
+			let newItem: DesignItemRecord | undefined;
+			try {
+				const result = await addProjectItem(projectId, {
+					materialType: style.materialType,
+					styleId: style.id,
+				});
+				newItem = result.items.find((item) => item.id === result.addedItemId);
+			} catch (error) {
+				// A persisted add can succeed before its response is lost. Reconcile only the selected template.
+				const latest = await fetchProjectBundle(projectId).catch(() => null);
+				newItem = latest?.items.find((item) =>
+					item.materialType === style.materialType && item.params.templateId === style.id);
+				if (!newItem) throw error;
+			}
+			if (!newItem) throw new Error("add_failed");
+			const added = newItem;
+			needsFit.current = true;
+			update((current) => mergeAddedProjectItem(current, added));
+			setUi((current) => ({
+				...current,
+				selectedItemId: added.id,
+				itemPositions: placeWorkbenchItems(bundleRef.current.items, current.itemPositions),
+			}));
 			setRightTab("elements");
+			setPickerRole(null);
+			setPickedStyle(null);
 		} catch (err: unknown) {
-			setAddError(err instanceof Error ? err.message : "add_failed");
+			setAddError(explainProjectError(err instanceof Error ? err.message : "add_failed"));
 		} finally {
+			addPending.current = false;
 			setAdding(false);
 		}
 	}
@@ -579,25 +288,7 @@ export function CanvasWorkbench({
 				(i) => suiteRoleFor(i.materialType) === role,
 			),
 	);
-	const suiteCatalogHref = bundle.project.context.sourceSuiteId
-		? `/?suite=${encodeURIComponent(bundle.project.context.sourceSuiteId)}`
-		: "/";
-
-	const activeSuiteRole: SuiteRole = selectedItem
-		? suiteRoleFor(selectedItem.materialType)
-		: "main";
-
-	function selectSuiteRole(role: SuiteRole) {
-		const existing = bundle.items.find((i) => suiteRoleFor(i.materialType) === role);
-		if (existing) {
-			patchUi({
-				selectedItemId: existing.id,
-				viewMode: "item",
-			});
-			return;
-		}
-		void addCompanion(preferredMaterialTypeForRole(role));
-	}
+	const saveState = queue.status();
 
 	return (
 		<div className="flex min-h-[calc(100vh-2rem)] flex-col">
@@ -606,42 +297,14 @@ export function CanvasWorkbench({
 					← 样式库
 				</Link>
 				<h1 className="font-display text-lg text-ink">{bundle.project.name}</h1>
-				<div
-					className="flex rounded-[var(--radius-sm)] border border-line p-0.5"
-					role="tablist"
-					aria-label="成衣三件套"
-				>
-					{SUITE_ROLE_ORDER.map((role) => {
-						const has = bundle.items.some(
-							(i) => suiteRoleFor(i.materialType) === role,
-						);
-						const active = activeSuiteRole === role;
-						return (
-							<button
-								key={role}
-								type="button"
-								role="tab"
-								aria-selected={active}
-								className={`rounded-[var(--radius-sm)] px-3 py-1 text-[length:var(--text-mark)] ${
-									active
-										? "bg-brick text-paper"
-										: has
-											? "text-ink"
-											: "text-brown/60"
-								}`}
-								onClick={() => selectSuiteRole(role)}
-							>
-								{SUITE_ROLE_LABELS[role]}
-								{!has ? " +" : ""}
-							</button>
-						);
-					})}
-				</div>
 				<p className="text-[length:var(--text-mark)] text-ochre">
 					{projectQuoteLabel}
 				</p>
 				<div className="ml-auto flex flex-wrap items-center gap-2">
-					<ViewModeToggle mode={ui.viewMode} onChange={setViewMode} />
+					<button type="button" aria-pressed={panMode} onClick={() => setPanMode(!panMode)}
+						className={`rounded-[var(--radius-sm)] border border-line px-2 py-1 text-[length:var(--text-mark)] ${panMode ? "bg-ink text-paper" : "text-brown"}`}>
+						手形平移
+					</button>
 					<button
 						type="button"
 						className="rounded-[var(--radius-sm)] border border-line px-2 py-1 text-[length:var(--text-mark)] text-brown"
@@ -650,8 +313,8 @@ export function CanvasWorkbench({
 								viewport: {
 									...ui.viewport,
 									zoom: Math.max(
-										0.35,
-										ui.viewport.zoom - 0.15,
+										Math.min(0.1, ui.viewport.zoom),
+										ui.viewport.zoom / 1.16,
 									),
 								},
 							})
@@ -669,7 +332,7 @@ export function CanvasWorkbench({
 							patchUi({
 								viewport: {
 									...ui.viewport,
-									zoom: Math.min(3, ui.viewport.zoom + 0.15),
+									zoom: Math.min(3, ui.viewport.zoom * 1.16),
 								},
 							})
 						}
@@ -678,10 +341,21 @@ export function CanvasWorkbench({
 					</button>
 					<button
 						type="button"
-						onClick={fitCanvas}
+						onClick={() => fitCanvas()}
 						className="rounded-[var(--radius-sm)] border border-line px-2 py-1 text-[length:var(--text-mark)] text-brown"
 					>
-						适应画布
+						适应全部
+					</button>
+					<button type="button" disabled={!selectedItem} onClick={() => selectedItem && fitCanvas([selectedItem])}
+						className="rounded-[var(--radius-sm)] border border-line px-2 py-1 text-[length:var(--text-mark)] text-brown disabled:opacity-40">
+						定位当前
+					</button>
+					<button type="button" disabled={bundle.items.length < 2} onClick={() => {
+						const positions = placeWorkbenchItems(bundle.items);
+						patchUi({ itemPositions: positions });
+						fitCanvas(bundle.items, positions);
+					}} className="rounded-[var(--radius-sm)] border border-line px-2 py-1 text-[length:var(--text-mark)] text-brown disabled:opacity-40">
+						重排
 					</button>
 					<button
 						type="button"
@@ -700,14 +374,16 @@ export function CanvasWorkbench({
 					>
 						尺寸 {ui.showDimensions ? "开" : "关"}
 					</button>
-					{saveNotice ||
-					savingItemId ||
-					savingContentItemId ? (
+					{saveState === "failed" ? (
+						<button type="button" onClick={retry} className="rounded border border-brick px-2 py-1 text-[length:var(--text-mark)] text-brick">
+							{hasConflict ? "已保存稿有更新 · 用当前草稿重试" : "保存失败 · 重试"}
+						</button>
+					) : saveState !== "saved" ? (
 						<span
 							className="rounded-[var(--radius-sm)] border border-line bg-linen px-2 py-1 text-[length:var(--text-mark)] text-brown"
 							aria-live="polite"
 						>
-							{saveNotice ?? "保存中…"}
+							{saveState === "pending" ? "待保存" : "保存中…"}
 						</span>
 					) : null}
 				</div>
@@ -726,37 +402,26 @@ export function CanvasWorkbench({
 						items={bundle.items}
 						selectedId={ui.selectedItemId}
 						productTypeSpecs={productTypeSpecs}
-						onSelect={(id) => {
-							patchUi({
-								selectedItemId: id,
-								viewMode: "item",
-							});
-						}}
+						onSelect={selectItem}
 					/>
 					<div className="mt-4 border-t border-line pt-3">
 						<p className="text-[length:var(--text-mark)] text-brown">
 							添加配套
 						</p>
-						<Link
-							to={suiteCatalogHref}
-							className="mt-2 block rounded-[var(--radius-sm)] border border-line px-2 py-1.5 text-center text-[length:var(--text-mark)] text-brick no-underline hover:border-brown"
-						>
-							从样式库选同套装/材料
-						</Link>
 						<div className="mt-2 flex flex-col gap-1">
 							{missingSuiteRoles.map((role) => (
 								<button
 									key={role}
 									type="button"
 									disabled={adding}
-									onClick={() =>
-										void addCompanion(
-											preferredMaterialTypeForRole(role),
-										)
-									}
+									onClick={() => {
+										setPickerRole(role);
+										setPickedStyle(null);
+										setAddError(null);
+									}}
 									className="rounded-[var(--radius-sm)] border border-line px-2 py-1 text-left text-[length:var(--text-mark)] hover:border-brown disabled:opacity-50"
 								>
-									＋ {SUITE_ROLE_LABELS[role]}（快速占位）
+									＋ {role === "care" ? "洗水标" : SUITE_ROLE_LABELS[role]}
 								</button>
 							))}
 							{missingSuiteRoles.length === 0 ? (
@@ -765,11 +430,23 @@ export function CanvasWorkbench({
 								</p>
 							) : null}
 						</div>
-						{addError ? (
-							<p className="mt-2 text-[length:var(--text-mark)] text-brick">
-								{addError}
-							</p>
-						) : null}
+						{pickerRole && (
+							<section aria-label="选择配套模板" className="mt-3 space-y-2 border-t border-line pt-3">
+								<TemplatePicker role={pickerRole} sourceStyleId={bundle.project.context.sourceStyleId || undefined}
+									onSelect={setPickedStyle} selectedStyleId={pickedStyle?.id} />
+								{addError && <p role="alert" className="text-[length:var(--text-mark)] text-brick">{addError}</p>}
+								<div className="flex gap-2">
+									<button type="button" disabled={!pickedStyle || adding} onClick={() => void addCompanion()}
+										className="rounded bg-brick px-2 py-1 text-[length:var(--text-mark)] text-paper disabled:opacity-40">
+										{adding ? "添加中…" : "添加此标"}
+									</button>
+									<button type="button" disabled={adding} onClick={() => setPickerRole(null)}
+										className="rounded border border-line px-2 py-1 text-[length:var(--text-mark)] text-brown">
+										取消
+									</button>
+								</div>
+							</section>
+						)}
 					</div>
 				</SideRail>
 
@@ -801,13 +478,10 @@ export function CanvasWorkbench({
 							/>
 						</div>
 					) : null}
+					<div ref={canvasFrame} className="relative flex min-h-[420px] flex-1">
 					<MmCanvasViewport
-						items={
-							ui.viewMode === "item" && selectedItem
-								? [selectedItem]
-								: bundle.items
-						}
-						viewMode={ui.viewMode}
+						items={bundle.items}
+						viewMode={bundle.items.length > 1 ? "suite" : "item"}
 						selectedItemId={ui.selectedItemId}
 						showGrid={ui.showGrid}
 						showDimensions={ui.showDimensions}
@@ -816,23 +490,21 @@ export function CanvasWorkbench({
 						panY={ui.viewport.panY}
 						editableGuides={false}
 						liteMode
+						panMode={panMode}
 						previewMode={ui.previewMode}
 						itemPositions={ui.itemPositions ?? {}}
 						resolveProductTypeSpec={(mt) => productTypeSpecs[mt]}
-						onViewportChange={(next) =>
-							patchUi({
-								viewport: { ...ui.viewport, ...next },
-							})
-						}
-						onSelectItem={(id) =>
-							patchUi({ selectedItemId: id, viewMode: "item" })
-						}
+						onViewportChange={(next) => setUi((current) => ({
+							...current, viewport: { ...current.viewport, ...next },
+						}))}
+						onSelectItem={selectItem}
 						onItemPositionChange={setItemPosition}
 						onItemParamsChange={updateItemParams}
 						onItemContentChange={updateItemContent}
 						selectedCanvasElement={selectedCanvasElement}
 						onSelectCanvasElement={handleSelectCanvasElement}
 					/>
+					</div>
 					{selectedItem ? (
 						<DefinitionStatusBar
 							item={selectedItem}
@@ -842,7 +514,7 @@ export function CanvasWorkbench({
 						/>
 					) : null}
 					<p className="border-t border-line bg-linen/50 px-3 py-1.5 text-[length:var(--text-mark)] text-brown">
-						虚线框内为可编辑区：文字、图片与预设图标；区外材料/折缝/四轴只读。更换空白标请返回样式库。
+						拖标名把手只调整工作区摆放；虚线框内可编辑内容。空格加拖动、中键或手形模式平移；成品尺寸、折位与缝位由模板锁定。
 					</p>
 				</div>
 
@@ -884,9 +556,7 @@ export function CanvasWorkbench({
 										onContentChange={(patch) =>
 											updateItemContent(selectedItem.id, patch)
 										}
-										projectId={projectId}
-										itemId={selectedItem.id}
-										onUploadFlowComplete={reloadBundle}
+										onUploadImage={(paramKey, file) => upload(selectedItem.id, paramKey, file)}
 									/>
 									<ItemContentDrawer
 										materialType={selectedItem.materialType}
@@ -895,7 +565,7 @@ export function CanvasWorkbench({
 											productTypeSpecs[selectedItem.materialType]
 										}
 										saving={
-											savingContentItemId === selectedItem.id
+											queue.status(editKey(selectedItem.id, "content")) === "saving"
 										}
 										onChange={(patch) =>
 											updateItemContent(selectedItem.id, patch)
@@ -905,7 +575,7 @@ export function CanvasWorkbench({
 							) : (
 								<CustomerSpecsDrawer
 									item={selectedItem}
-									saving={savingItemId === selectedItem.id}
+									saving={queue.status(editKey(selectedItem.id, "params")) === "saving"}
 									onChange={(patch) =>
 										updateItemParams(selectedItem.id, patch)
 									}
@@ -924,39 +594,21 @@ export function CanvasWorkbench({
 				projectId={projectId}
 				bundle={bundle}
 				productSpecs={productTypeSpecs}
+				waitingForDesignSave={saveState !== "saved" || adding}
 				onSubmitted={(partial) =>
-					setBundle((prev) => ({ ...prev, project: partial.project }))
+					update((prev) => ({ ...prev, project: partial.project }))
 				}
 			/>
 
 			<div className="px-3 pb-2">
-				<WorkOrderPreview bundle={bundle} />
+				<WorkOrderPreview
+					bundle={bundle}
+					canDownloadArtwork={(itemId) =>
+						queue.status(editKey(itemId, "params")) === "saved" &&
+						queue.status(editKey(itemId, "content")) === "saved"
+					}
+				/>
 			</div>
-		</div>
-	);
-}
-
-function ViewModeToggle({
-	mode,
-	onChange,
-}: {
-	mode: CanvasViewMode;
-	onChange: (m: CanvasViewMode) => void;
-}) {
-	return (
-		<div className="flex rounded-[var(--radius-sm)] border border-line p-0.5">
-			{(["suite", "item"] as const).map((m) => (
-				<button
-					key={m}
-					type="button"
-					onClick={() => onChange(m)}
-					className={`rounded-[var(--radius-sm)] px-2 py-0.5 text-[length:var(--text-mark)] ${
-						mode === m ? "bg-ink text-paper" : "text-brown"
-					}`}
-				>
-					{m === "suite" ? "套装总览" : "单物料编辑"}
-				</button>
-			))}
 		</div>
 	);
 }
@@ -1023,6 +675,14 @@ function DefinitionStatusBar({
 	item: DesignItemRecord;
 	productSpec: ProductTypeSpec;
 }) {
+	const region = deriveEditableRegionMm(item.materialType, item.params);
+	if (!hasPrintableEditableRegion(region, item.params.finishedWidthMm, item.params.finishedHeightMm)) {
+		return (
+			<p role="status" className="border-t border-line bg-brick/5 px-3 py-1.5 text-[length:var(--text-mark)] text-brick">
+				当前模板不能确认这件物料的正面可印区。请核对成品规格与折位；暂不能下载这件工厂稿，其他物料不受影响。
+			</p>
+		);
+	}
 	const gaps = listItemDefinitionGaps(item.params, item.content, productSpec);
 	const customerGaps = gaps.filter((g) => g.side === "customer");
 	if (customerGaps.length === 0) {
@@ -1062,6 +722,7 @@ function ItemList({
 					<li key={item.id}>
 						<button
 							type="button"
+							aria-pressed={item.id === selectedId}
 							onClick={() => onSelect(item.id)}
 							className={`w-full rounded-[var(--radius-sm)] border px-2 py-1.5 text-left text-[length:var(--text-mark)] ${
 								item.id === selectedId

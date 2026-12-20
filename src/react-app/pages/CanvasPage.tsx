@@ -99,15 +99,9 @@ export function CanvasPage() {
 
 	return (
 		<CanvasWorkbench
+			key={projectId}
 			projectId={projectId}
 			initialBundle={bundle}
-			onBundleChange={(next) =>
-				setLoadState((prev) =>
-					prev.key === projectId
-						? { ...prev, bundle: next }
-						: prev,
-				)
-			}
 		/>
 	);
 }

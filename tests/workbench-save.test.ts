@@ -1,0 +1,120 @@
+import { describe, expect, test } from "bun:test";
+import { ItemSaveQueue } from "../src/react-app/lib/item-save-queue";
+import { fitWorkbenchItems, placeWorkbenchItems } from "../src/react-app/lib/workbench-layout";
+import { buildCustomItemParams } from "../src/shared/custom-defaults";
+import type { DesignItemRecord } from "../src/shared/design";
+import { templateItemContent } from "../src/shared/item-content";
+import { mergeAddedProjectItem } from "../src/shared/merge-project-bundle";
+import type { ProjectBundleResponse } from "../src/shared/design";
+
+function deferred() {
+	let resolve!: () => void;
+	let reject!: (error: Error) => void;
+	const promise = new Promise<void>((yes, no) => { resolve = yes; reject = no; });
+	return { promise, resolve, reject };
+}
+
+async function drain() {
+	for (let i = 0; i < 10; i += 1) await Promise.resolve();
+}
+
+describe("workbench save queue", () => {
+	test("different labels can finish out of order; the latest same-label edit waits", async () => {
+		const a = deferred();
+		const b = deferred();
+		const snapshots: string[] = [];
+		const queue = new ItemSaveQueue(async (snapshot: string) => {
+			snapshots.push(snapshot);
+			if (snapshot === "a1") await a.promise;
+			if (snapshot === "b1") await b.promise;
+		}, () => undefined, 60_000);
+		queue.enqueue("main:content", "a1");
+		queue.flushPending();
+		queue.enqueue("main:content", "a2");
+		queue.enqueue("size:content", "b1");
+		queue.flushPending();
+		await drain();
+		expect(snapshots).toEqual(["a1", "b1"]);
+		b.resolve();
+		await drain();
+		expect(queue.status("size:content")).toBe("saved");
+		expect(queue.values()).toEqual(["a2"]);
+		a.resolve();
+		await drain();
+		expect(snapshots).toEqual(["a1", "b1", "a2"]);
+		expect(queue.status()).toBe("saved");
+	});
+
+	test("retains a failed draft and keeps upload out of the autosave race", async () => {
+		const a = deferred();
+		const asset = deferred();
+		const snapshots: string[] = [];
+		const queue = new ItemSaveQueue(async (snapshot: string) => {
+			snapshots.push(snapshot);
+			if (snapshot === "a1" && snapshots.length === 1) await a.promise;
+		}, () => undefined, 60_000);
+		queue.enqueue("main:content", "a1");
+		queue.flushPending();
+		const request = queue.runExclusive("main:content", async () => {
+			snapshots.push("asset");
+			await asset.promise;
+		});
+		a.reject(new Error("network"));
+		await drain();
+		expect(snapshots).toEqual(["a1", "asset"]);
+		asset.resolve();
+		await request;
+		expect(queue.status()).toBe("failed");
+		expect(queue.values()).toEqual(["a1"]);
+		queue.retry();
+		await drain();
+		expect(snapshots).toEqual(["a1", "asset", "a1"]);
+		expect(queue.status()).toBe("saved");
+	});
+});
+
+function item(id: string, type: DesignItemRecord["materialType"]): DesignItemRecord {
+	return {
+		id, projectId: "project", templateId: null, source: "template",
+		materialType: type, name: id, params: buildCustomItemParams(type),
+		content: templateItemContent(type, "", []), status: "draft", sortOrder: 0,
+	};
+}
+
+test("merges only the added label and retains an unsaved draft and work order status", () => {
+	const main = item("main", "double_end_main_label");
+	main.content.logoText = "本地尚未保存的稿件";
+	const local: ProjectBundleResponse = {
+		project: {
+			id: "project", name: "test", status: "draft", createdAt: "",
+			context: { brandName: "", styleCode: "", garmentTypes: [], targetLanguages: [], salesMarket: "",
+				sourceStyleId: "", sourceStyleName: "", sourceStyleSlug: "" },
+		},
+		items: [main],
+	};
+	const size = item("size", "single_end_size_label");
+	const after = mergeAddedProjectItem(local, size);
+	expect(after.items.map((row) => row.id)).toEqual(["main", "size"]);
+	expect(after.items[0].content.logoText).toBe("本地尚未保存的稿件");
+	expect(after.project).toBe(local.project);
+	expect(mergeAddedProjectItem(after, size)).toBe(after);
+});
+
+test("packs new labels without moving a manually arranged label and fits actual bounds", () => {
+	const items = [
+		item("care", "single_end_care_label"), item("main", "double_end_main_label"),
+		item("size", "single_end_size_label"),
+	];
+	const main = { xMm: 12, yMm: 14 };
+	const positions = placeWorkbenchItems(items, { main });
+	expect(positions.main).toEqual(main);
+	expect(positions.size.xMm).toBeGreaterThan(main.xMm + items[1].params.finishedWidthMm);
+	expect(positions.care.xMm).toBeGreaterThan(positions.size.xMm + items[2].params.finishedWidthMm);
+	const view = { width: 300, height: 420 };
+	const fit = fitWorkbenchItems(items, positions, view, true);
+	expect(fit).not.toBeNull();
+	for (const i of items) {
+		expect(positions[i.id].xMm * 5 * fit!.zoom + fit!.panX).toBeGreaterThan(0);
+		expect((positions[i.id].xMm + i.params.finishedWidthMm) * 5 * fit!.zoom + fit!.panX).toBeLessThan(view.width);
+	}
+});

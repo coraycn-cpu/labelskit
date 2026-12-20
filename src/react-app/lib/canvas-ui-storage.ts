@@ -13,14 +13,16 @@ export function canvasStorageKey(projectId: string): string {
 
 export function loadCanvasUi(projectId: string): CanvasUiState {
 	if (typeof window === "undefined") return { ...DEFAULT_CANVAS_UI };
+	const narrow = window.innerWidth < 768;
+	const defaults = narrow
+		? { ...DEFAULT_CANVAS_UI, leftPanelOpen: false, rightPanelOpen: false }
+		: DEFAULT_CANVAS_UI;
 	try {
 		const raw = localStorage.getItem(canvasStorageKey(projectId));
-		if (!raw) return { ...DEFAULT_CANVAS_UI };
+		if (!raw) return { ...defaults };
 		const parsed = JSON.parse(raw) as Partial<CanvasUiState>;
-		const narrow =
-			typeof window !== "undefined" && window.innerWidth < 768;
 		return {
-			...DEFAULT_CANVAS_UI,
+			...defaults,
 			...parsed,
 			version: 1,
 			leftPanelOpen: narrow
@@ -46,7 +48,7 @@ export function loadCanvasUi(projectId: string): CanvasUiState {
 			},
 		};
 	} catch {
-		return { ...DEFAULT_CANVAS_UI };
+		return { ...defaults };
 	}
 }
 
