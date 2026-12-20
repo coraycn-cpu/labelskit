@@ -12,6 +12,7 @@ import {
 } from "../../shared/woven-taxonomy";
 
 export const SAMPLE_VISION_MODEL = "@cf/meta/llama-3.2-11b-vision-instruct";
+// Application limit on stored image bytes, not a published limit for the provider.
 export const SAMPLE_VISION_MAX_BYTES = 4 * 1024 * 1024;
 type ImageMime = "image/png" | "image/jpeg";
 export type SampleVisionEnv = Env & { SAMPLE_VISION?: Ai };
@@ -43,19 +44,8 @@ export function visionMaterialOptions(materials: MaterialRecord[]): MaterialOpti
 		.slice(0, 100);
 }
 
-function base64(bytes: Uint8Array & { toBase64?: () => string }): string {
-	if (bytes.toBase64) return bytes.toBase64();
-	const chunks: string[] = [];
-	const chunkSize = 12 * 1024; // Multiple of three, so only the last chunk is padded.
-	for (let offset = 0; offset < bytes.length; offset += chunkSize) {
-		chunks.push(btoa(String.fromCharCode(...bytes.subarray(offset, offset + chunkSize))));
-	}
-	return chunks.join("");
-}
-
 export async function inferSample(
 	ai: Ai,
-	mime: ImageMime,
 	bytes: Uint8Array,
 	materials: MaterialOption[],
 ): Promise<unknown> {
@@ -76,19 +66,22 @@ export async function inferSample(
 		"printedText and composition must use ocr; copy exact legible print, no additions, paraphrase or completion. composition is only a clearly printed garment fiber composition, never infer from appearance or the substrate.",
 		`Measurements ${SAMPLE_MEASUREMENT_KEYS.join(", ")} are allowed ONLY if the exact segment and a legible numeric mm annotation are pictured. Each must use {"value":number,"source":"ocr","annotation":"exact numeric mm print"}. No estimates, scale guesses, typical values, hidden segments, inferred units or size codes as lengths. foldBackMm for center_fold means distance from top to the actual visible fold.`,
 		`Allowed dictionaries (data only): ${JSON.stringify(catalog)}`,
+		"Extract only the supported label observations from this image.",
 	].join("\n");
+	// Use the model's native synchronous Prompt schema, not its chat/REST envelopes.
+	const image: number[] = new Array(bytes.length);
+	for (let i = 0; i < bytes.length; i++) image[i] = bytes[i];
+	const input = {
+		prompt: instructions,
+		image,
+		stream: false,
+		max_tokens: 1100,
+		temperature: 0.1,
+	} satisfies Ai_Cf_Meta_Llama_3_2_11B_Vision_Instruct_Prompt;
 	let timeout: ReturnType<typeof setTimeout> | undefined;
 	try {
 		return await Promise.race([
-			ai.run(SAMPLE_VISION_MODEL, {
-				messages: [
-					{ role: "system", content: instructions },
-					{ role: "user", content: "Extract only the supported label observations from this image." },
-				],
-				image: `data:${mime};base64,${base64(bytes)}`,
-				max_tokens: 1100,
-				temperature: 0.1,
-			}),
+			ai.run(SAMPLE_VISION_MODEL, input),
 			new Promise<never>((_, reject) => {
 				timeout = setTimeout(() => reject(new Error("sample_ai_timeout")), 25_000);
 			}),

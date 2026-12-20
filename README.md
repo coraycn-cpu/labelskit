@@ -37,6 +37,8 @@
 
 AI 解析默认关闭，不影响手工上传。部署责任人确认当前 Cloudflare 账户的 Workers AI 权限、用量和费用政策，并接受 [Meta 模型条款](https://developers.cloudflare.com/workers-ai/models/llama-3.2-11b-vision-instruct/) 后，才在要启用的 `wrangler.jsonc` 环境（优先独立 staging）加入 `"ai": { "binding": "SAMPLE_VISION" }`，运行 `bun run cf-typegen` 并按既有发布流程部署。无需外部密钥；不会自动接受模型条款，也不会自动回退到其他服务。Workers Free 和 Paid 都有每日免费分配，但 [Paid 超出额度可能计费](https://developers.cloudflare.com/workers-ai/platform/pricing/)，启用前需核实。隔离测试使用替身绑定验证接口，并不代表已完成真实调用。
 
+当前对接 [模型的原生同步 Prompt schema](https://developers.cloudflare.com/workers-ai/models/llama-3.2-11b-vision-instruct/sync-input.json)：`prompt` + 顶层 `image: number[]`，只读取 [同步输出的 `response` 字符串](https://developers.cloudflare.com/workers-ai/models/llama-3.2-11b-vision-instruct/sync-output.json)。Cloudflare 将顶层 `image` 标为弃用，建议未来迁移到消息内 `image_url.url` 的 data URL；当前对接不依赖教程里的顶层字符串，也不解析聊天或 REST 响应包装。LabelsKit 解析仅接收一张 JPEG 或 PNG，文件最大 4 MiB；这是应用限制，不是该模型公布的图片上限。
+
 ## 本地开发
 
 要求：Node 22+ 或 [Bun](https://bun.sh)；Cloudflare 账号仅在远程部署时需要。

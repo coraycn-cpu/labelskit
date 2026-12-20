@@ -587,7 +587,7 @@ adminRoutes.post("/templates/:id/physical-case-analysis", async (c) => {
 		if (!validSampleImageHeader(mime, bytes)) return c.json({ error: "sample_image_unsupported" }, 415);
 		const [materials, specs] = await Promise.all([listMaterials(db), listResolvedProductTypeSpecs(db)]);
 		const options = visionMaterialOptions(materials);
-		const output = await inferSample(ai, mime, bytes, options);
+		const output = await inferSample(ai, bytes, options);
 		const result = validateSampleFindings(output, template, options, specs);
 		const current = await readDraft();
 		if (!current || current.status !== "draft" ||

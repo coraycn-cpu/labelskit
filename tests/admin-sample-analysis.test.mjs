@@ -12,6 +12,7 @@ const migrations = new URL("src/worker/db/migrations/", root);
 const origin = "https://labelskit.test";
 const token = { "X-Admin-Token": "local-test-admin" };
 const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACklEQVR4nGNgAAIAAAUAAen63NgAAAAASUVORK5CYII=", "base64");
+const jpeg = Buffer.from("/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAMCAgICAgMCAgIDAwMDBAYEBAQEBAgGBgUGCQgKCgkICQkKDA8MCgsOCwkJDRENDg8QEBEQCgwSExIQEw8QEBD/2wBDAQMDAwQDBAgEBAgQCwkLEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBD/wAARCAAIAAgDASIAAhEBAxEB/8QAFQABAQAAAAAAAAAAAAAAAAAAAAn/xAAUEAEAAAAAAAAAAAAAAAAAAAAA/8QAFAEBAAAAAAAAAAAAAAAAAAAAAP/EABQRAQAAAAAAAAAAAAAAAAAAAAD/2gAMAwEAAhEDEQA/AJVAA//Z", "base64");
 let worker;
 let db;
 let files;
@@ -31,11 +32,17 @@ before(async () => {
 					if (!mode) return app.fetch(request, env, ctx);
 					return app.fetch(request, { ...env, SAMPLE_VISION: {
 						async run(model, payload) {
+							const expected = mode === "jpeg" ? ${JSON.stringify([...jpeg])} : ${JSON.stringify([...png])};
 							if (model !== "@cf/meta/llama-3.2-11b-vision-instruct" ||
-								!payload.image.startsWith("data:image/png;base64,iVBOR") ||
-								!payload.messages[0].content.includes("untrusted data")) throw new Error("bad integration");
+								Object.keys(payload).sort().join(",") !== "image,max_tokens,prompt,stream,temperature" ||
+								typeof payload.prompt !== "string" || !payload.prompt.includes("untrusted data") ||
+								payload.stream !== false || payload.max_tokens !== 1100 || payload.temperature !== 0.1 ||
+								!Array.isArray(payload.image) || payload.image.length !== expected.length ||
+								!payload.image.every((byte, i) => byte === expected[i])) throw new Error("bad native integration");
 							if (mode === "fail") throw new Error("private provider details");
 							if (mode === "invalid") return { response: '{"findings":{}}' };
+							if (mode === "rest-wrapper") return { result: { response: request.headers.get("x-test-model-output") } };
+							if (mode === "chat-wrapper") return { choices: [{ message: { content: request.headers.get("x-test-model-output") } }] };
 							if (mode === "race") await env.DB.prepare("UPDATE product_templates SET updated_at = updated_at + 1000 WHERE id = ?")
 								.bind(new URL(request.url).pathname.split("/")[4]).run();
 							return { response: request.headers.get("x-test-model-output") };
@@ -108,6 +115,28 @@ function analyze(id, key, output, mode = "ok", headers = token) {
 	const vision = mode ? { "x-test-vision": mode, "x-test-model-output": JSON.stringify(output ?? {}) } : {};
 	return api(`${pathFor(id)}/physical-case-analysis`, { assetKey: key }, "POST", { ...headers, ...vision });
 }
+
+test("原生同步调用逐字节提交 PNG/JPEG，消费 response 字符串而非 REST 或 chat 包装", async () => {
+	const draftRow = await draft("原生视觉契约");
+	const p = await upload(draftRow.id);
+	const output = frame({ labelKind: visible("main") });
+	const pngResult = await analyze(p.id, asset(p), output);
+	assert.equal(pngResult.status, 200);
+	assert.deepEqual(pngResult.data.findings.labelKind, visible("main"));
+	for (const mode of ["rest-wrapper", "chat-wrapper"]) {
+		const result = await analyze(p.id, asset(p), output, mode);
+		assert.equal(result.status, 502);
+		assert.equal(result.data.error, "sample_ai_invalid_result");
+	}
+	const j = await upload(p.id, jpeg, "image/jpeg");
+	const jpegResult = await analyze(j.id, asset(j), output, "jpeg");
+	assert.equal(jpegResult.status, 200);
+	assert.deepEqual(jpegResult.data.findings, pngResult.data.findings);
+	const mismatched = await upload(p.id, jpeg, "image/png");
+	assert.equal((await analyze(p.id, asset(mismatched), output)).data.error, "sample_image_unsupported");
+	const oversized = await upload(p.id, Buffer.concat([png, Buffer.alloc(4 * 1024 * 1024)]));
+	assert.equal((await analyze(p.id, asset(oversized), output)).data.error, "sample_image_unsupported");
+});
 
 test("只有管理员能预览和解析当前所属图片；上传替换后旧键失效", async () => {
 	const a = await upload((await draft("样片权限 A")).id);
