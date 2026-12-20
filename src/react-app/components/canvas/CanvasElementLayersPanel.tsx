@@ -5,6 +5,8 @@ import {
 	buildAddPresetIconPatch,
 	buildAddTextSlotPatch,
 	buildRemoveCanvasElementPatch,
+	buildRestoreDismissedCanvasElementPatch,
+	CARE_LABEL_TEXT_CORE_RESTORE_ORDER,
 	canvasElementIsDeletable,
 	CANVAS_ELEMENT_LABELS,
 	canvasElementPanelKind,
@@ -153,6 +155,14 @@ export function CanvasElementLayersPanel({
 		});
 	}
 
+	function restoreDismissedCore(key: CoreCanvasElementKey) {
+		const patch = buildRestoreDismissedCanvasElementPatch(c, key, policy);
+		if (Object.keys(patch).length === 0) return false;
+		onContentChange(patch);
+		onSelectKey(key);
+		return true;
+	}
+
 	function addText() {
 		if (
 			policy.logoText !== false &&
@@ -166,6 +176,14 @@ export function CanvasElementLayersPanel({
 			});
 			onSelectKey("logoText");
 			return;
+		}
+		for (const key of CARE_LABEL_TEXT_CORE_RESTORE_ORDER) {
+			if (
+				c.dismissedCanvasElementKeys?.includes(key) &&
+				!layerKeys.includes(key)
+			) {
+				if (restoreDismissedCore(key)) return;
+			}
 		}
 		const patch = buildAddTextSlotPatch(
 			c,
@@ -564,6 +582,16 @@ export function CanvasElementLayersPanel({
 							: "点选插入图标，每项单独图层。"}
 					</p>
 					<div className="flex flex-wrap gap-1">
+						{c.dismissedCanvasElementKeys?.includes("careSymbols") ? (
+							<button
+								type="button"
+								title={CANVAS_ELEMENT_LABELS.careSymbols}
+								className="flex h-8 min-w-[2.25rem] items-center justify-center rounded border border-dashed border-line/80 bg-paper px-1 text-[8px] text-brown hover:border-brick hover:text-ink"
+								onClick={() => restoreDismissedCore("careSymbols")}
+							>
+								洗涤符号
+							</button>
+						) : null}
 						{presetCatalog.map((preset) => (
 							<button
 								key={preset.id}

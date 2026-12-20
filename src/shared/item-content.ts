@@ -76,6 +76,7 @@ export const DEFAULT_ITEM_CONTENT: ItemContent = {
 	logoNote: "",
 	brandName: "YOUR BRAND",
 	composition: "80% COTTON · 20% POLY",
+	careTextZh: "",
 	sizeLabel: "M / L / XL",
 	languages: ["English"],
 	careSymbols: ["wash_30", "no_bleach", "tumble_low"],
@@ -200,6 +201,7 @@ export function blankCustomerContentFields(): Pick<
 	| "logoNote"
 	| "brandName"
 	| "composition"
+	| "careTextZh"
 	| "sizeLabel"
 	| "careSymbols"
 > {
@@ -208,6 +210,7 @@ export function blankCustomerContentFields(): Pick<
 		logoNote: "",
 		brandName: "",
 		composition: "",
+		careTextZh: "",
 		sizeLabel: "",
 		careSymbols: [],
 	};
@@ -253,6 +256,7 @@ export function buildCompanyPresetContent(
 			return {
 				...base,
 				composition: "面料：棉 80% · 聚酯纤维 20%（模板示例）",
+				careTextZh: "最高洗涤温度 40℃；不可漂白；低温烘干。",
 				careSymbols: ["wash_30", "no_bleach", "tumble_low"],
 			};
 		default:
@@ -286,6 +290,9 @@ export function seedCustomerCanvasDefaults(
 	}
 	if (!content.composition.trim() && defaults.composition) {
 		patch.composition = preset?.composition ?? defaults.composition;
+	}
+	if (!(content.careTextZh?.trim() ?? "") && preset?.careTextZh?.trim()) {
+		patch.careTextZh = preset.careTextZh;
 	}
 	if (
 		(!content.careSymbols || content.careSymbols.length === 0) &&
@@ -352,6 +359,7 @@ export function defaultContentForMaterial(
 			return {
 				...base,
 				composition: "",
+				careTextZh: "",
 				sizeLabel: "",
 				careSymbols: [],
 				layoutHint: "compact",
@@ -361,6 +369,7 @@ export function defaultContentForMaterial(
 			return {
 				...base,
 				composition: "",
+				careTextZh: "",
 				sizeLabel: "M / L / XL",
 				careSymbols: [],
 				layoutHint: "compact",

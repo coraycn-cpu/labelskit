@@ -12,6 +12,8 @@ export interface CanvasContentPolicy {
 	brandName: boolean;
 	sizeLabel: boolean;
 	composition: boolean;
+	/** 洗标中文护理说明（多行） */
+	careTextZh: boolean;
 	careSymbols: boolean;
 }
 
@@ -23,6 +25,7 @@ export function canvasContentPolicy(materialType: MaterialType): CanvasContentPo
 			brandName: false,
 			sizeLabel: true,
 			composition: true,
+			careTextZh: true,
 			careSymbols: true,
 		};
 	}
@@ -33,6 +36,7 @@ export function canvasContentPolicy(materialType: MaterialType): CanvasContentPo
 			brandName: false,
 			sizeLabel: true,
 			composition: false,
+			careTextZh: false,
 			careSymbols: false,
 		};
 	}
@@ -43,6 +47,7 @@ export function canvasContentPolicy(materialType: MaterialType): CanvasContentPo
 			brandName: false,
 			sizeLabel: false,
 			composition: false,
+			careTextZh: false,
 			careSymbols: false,
 		};
 	}
@@ -52,6 +57,7 @@ export function canvasContentPolicy(materialType: MaterialType): CanvasContentPo
 		brandName: false,
 		sizeLabel: false,
 		composition: false,
+		careTextZh: false,
 		careSymbols: false,
 	};
 }
