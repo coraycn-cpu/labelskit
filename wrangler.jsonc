@@ -114,7 +114,10 @@
 					"binding": "KV",
 					"id": "4f7abd3ffdc2471cb5278a72d0ddb50d"
 				}
-			]
+			],
+			"ai": {
+				"binding": "workersAi"
+			}
 		}
 	}
 }

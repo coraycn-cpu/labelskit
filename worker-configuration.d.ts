@@ -8,6 +8,7 @@ interface __BaseEnv_Env {
 	ASSETS: Fetcher;
 	APP_ENV: "staging" | "production" | "development";
 	APP_VERSION: "0.1.0-phase1";
+	workersAi?: Ai;
 }
 declare namespace Cloudflare {
 	interface GlobalProps {
@@ -25,6 +26,7 @@ declare namespace Cloudflare {
 		KV: KVNamespace;
 		FILES: R2Bucket;
 		DB: D1Database;
+		workersAi: Ai;
 		ASSETS: Fetcher;
 		APP_ENV: "production";
 		APP_VERSION: "0.1.0-phase1";
