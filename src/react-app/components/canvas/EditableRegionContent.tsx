@@ -756,7 +756,7 @@ export function EditableRegionContent({
 								{displaySize}
 							</span>
 						),
-						{ missing: missing.has("single_end_size_label") },
+						{ missing: missing.has("size_label") },
 					);
 				}
 

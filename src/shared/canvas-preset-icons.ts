@@ -64,12 +64,12 @@ export function findPresetIconDefinition(
 	return BY_ID.get(id);
 }
 
-/** 主唛不展示洗水符号类预设；® 与线条各标种可用。 */
+/** 洗水符号类预设仅洗标展示；主唛与码标可用 ® 与线条。 */
 export function presetIconsForLabelKind(
 	labelKind: LabelKind,
 ): PresetIconDefinition[] {
 	return CANVAS_PRESET_ICON_CATALOG.filter((p) => {
-		if (labelKind === "main" && p.category === "care") return false;
+		if (p.category === "care" && labelKind !== "care") return false;
 		return true;
 	});
 }
