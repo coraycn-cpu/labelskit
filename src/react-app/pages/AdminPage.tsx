@@ -49,9 +49,8 @@ type AdminSection =
 	| "work-orders";
 
 export function AdminPage() {
-	const [authRequired, setAuthRequired] = useState<boolean | null>(null);
 	const [authConfigured, setAuthConfigured] = useState<boolean | null>(null);
-	const [authEnv, setAuthEnv] = useState<string>("development");
+	const [authStatusFailed, setAuthStatusFailed] = useState(false);
 	const [tokenInput, setTokenInput] = useState(() => getAdminToken());
 	const [adminToken, setAdminTokenState] = useState(() => getAdminToken());
 	const [templates, setTemplates] = useState<ProductTemplateRecord[]>([]);
@@ -122,29 +121,28 @@ export function AdminPage() {
 
 	useEffect(() => {
 		let cancelled = false;
-		void fetchAdminAuthStatus().then((status) => {
-			if (cancelled) return;
-			setAuthRequired(status.required);
-			setAuthConfigured(status.configured);
-			setAuthEnv(status.env);
-		});
+		void fetchAdminAuthStatus()
+			.then((status) => {
+				if (!cancelled) setAuthConfigured(status.configured === true);
+			})
+			.catch(() => {
+				if (!cancelled) setAuthStatusFailed(true);
+			});
 		return () => {
 			cancelled = true;
 		};
 	}, []);
 
 	useEffect(() => {
-		if (authRequired === null) return;
-		if (authRequired && !adminToken) return;
+		if (!authConfigured || !adminToken) return;
 		void loadAdmin();
-	}, [authRequired, adminToken, loadAdmin]);
+	}, [authConfigured, adminToken, loadAdmin]);
 
 	useEffect(() => {
-		if (section !== "templates") return;
-		if (authRequired && !adminToken) return;
-		void listAdminMaterials().then((res) =>
-			setMaterialOptions(res.materials.map((m) => ({ id: m.id, name: m.name }))),
-		);
+		if (section !== "templates" || !authConfigured || !adminToken) return;
+		void listAdminMaterials()
+			.then((res) => setMaterialOptions(res.materials.map((m) => ({ id: m.id, name: m.name }))))
+			.catch(() => {}); // loadAdmin handles authentication errors.
 		void fetchProductTypes()
 			.then((payload) => {
 				const map: Partial<Record<MaterialType, ProductTypeSpec>> = {};
@@ -156,7 +154,7 @@ export function AdminPage() {
 			.catch(() => {
 				setStitchTypeSpecs({});
 			});
-	}, [section, authRequired, adminToken]);
+	}, [section, authConfigured, adminToken]);
 
 	const resolvedStitchSpec = useCallback(
 		(materialType: MaterialType): ProductTypeSpec =>
@@ -422,40 +420,37 @@ export function AdminPage() {
 		);
 	}
 
-	if (authRequired === null) {
+	if (authConfigured === null) {
 		return (
 			<p className="border border-dashed border-line bg-paper p-6 text-brown">
-				检查后台访问策略…
+				{authStatusFailed ? "无法确认后台访问状态，请刷新后重试。" : "检查后台访问策略…"}
 			</p>
 		);
 	}
 
-	if (authRequired && authConfigured === false) {
+	if (!authConfigured) {
 		return (
 			<section className="mx-auto max-w-lg space-y-4">
 				<h1 className="font-display text-2xl text-ink">后台管理</h1>
 				<p className="border border-brick/40 bg-paper px-4 py-3 text-[length:var(--text-body)] text-brick">
-					当前为 <strong>{authEnv}</strong> 环境，但 Worker 未配置{" "}
-					<code>ADMIN_TOKEN</code> 密钥。所有后台 API（含读写）已拒绝，无法通过浏览器改数据。
+					当前 Worker 未配置 <code>ADMIN_TOKEN</code> 密钥，后台读写已锁定。
 				</p>
 				<p className="text-[length:var(--text-body)] text-brown">
-					请在 Cloudflare 为该 Worker 设置密钥后重新打开本页（口令不要写入仓库或提交到聊天）：
+					请联系部署管理员设置 Cloudflare Worker 运行时密钥。本地开发可使用独立的 <code>.dev.vars</code> 口令。
 				</p>
-				<pre className="overflow-x-auto border border-line bg-linen/40 p-3 text-[length:var(--text-meta)] text-ink">
-					{`# 示例（在本地终端，勿把口令贴到聊天）\nnpx wrangler secret put ADMIN_TOKEN --env production\n# 或 staging：--env staging`}
-				</pre>
 			</section>
 		);
 	}
 
-	if (authRequired && !adminToken) {
+	if (!adminToken) {
 		return (
 			<section className="mx-auto max-w-md space-y-4">
 				<h1 className="font-display text-2xl text-ink">后台管理</h1>
 				<p className="text-[length:var(--text-body)] text-brown">
-					请输入 Cloudflare 上为该环境配置的 <code>ADMIN_TOKEN</code>{" "}
+					请输入当前环境配置的 <code>ADMIN_TOKEN</code>{" "}
 					管理口令以继续（仅保存在本浏览器会话）。
 				</p>
+				{message && <p role="alert" className="text-brick">{message}</p>}
 				<label className="block">
 					<span className="text-[length:var(--text-mark)] text-brown">
 						管理口令
@@ -480,11 +475,6 @@ export function AdminPage() {
 
 	return (
 		<section className="space-y-4">
-			{!authRequired ? (
-				<p className="rounded-[var(--radius-sm)] border border-ochre/50 bg-ai px-3 py-2 text-[length:var(--text-meta)] text-brown">
-					当前环境未配置 <code>ADMIN_TOKEN</code>，后台接口未启用口令校验（仅限本地开发）。
-				</p>
-			) : null}
 			<p className="text-[length:var(--text-meta)] text-ochre">
 				后台 · 材料 · 空白标 · 套装 · 常规商品 · 工单/订单
 			</p>
