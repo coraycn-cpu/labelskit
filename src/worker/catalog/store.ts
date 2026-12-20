@@ -83,9 +83,28 @@ function parseSewingSpec(
 export function sampleReferenceFromSewingSpec(
 	sewing: TemplateSewingSpecValues,
 ): SampleReference | undefined {
-	const ref = sewing.sampleReference;
-	if (!ref) return undefined;
-	return ref;
+	return sewing.sampleReference;
+}
+
+/** 建项时从库内 sewingSpec 读取样片核对（不通过公开 catalog 下发）。 */
+export async function loadTemplateSampleReference(
+	db: Db,
+	templateId: string,
+): Promise<SampleReference | undefined> {
+	const row = await db
+		.select({
+			materialType: schema.productTemplates.materialType,
+			sewingSpecJson: schema.productTemplates.sewingSpecJson,
+			defaultSize: schema.productTemplates.defaultSize,
+			defaultSewPlacement: schema.productTemplates.defaultSewPlacement,
+		})
+		.from(schema.productTemplates)
+		.where(eq(schema.productTemplates.id, templateId))
+		.get();
+	if (!row) return undefined;
+	const materialType = migrateLegacyMaterialType(row.materialType);
+	const sewing = parseSewingSpec(row.sewingSpecJson, materialType, row);
+	return sampleReferenceFromSewingSpec(sewing);
 }
 
 export function rowToStyleCard(row: typeof schema.productTemplates.$inferSelect): StyleCard {
@@ -96,7 +115,6 @@ export function rowToStyleCard(row: typeof schema.productTemplates.$inferSelect)
 		brandMark: row.name,
 		tone: "paper",
 	});
-	const sampleReference = sampleReferenceFromSewingSpec(sewing);
 	return {
 		id: row.id,
 		slug: row.slug,
@@ -113,7 +131,6 @@ export function rowToStyleCard(row: typeof schema.productTemplates.$inferSelect)
 			sewing,
 			preview,
 		),
-		sampleReference,
 		defaultMaterial: row.defaultMaterial,
 		defaultSize: row.defaultSize,
 		defaultFold: row.defaultFold,
