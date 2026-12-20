@@ -579,7 +579,9 @@ export function CanvasElementLayersPanel({
 					<p className="text-[9px] text-brown/75">
 						{labelKind === "main"
 							? "主唛可插入 ® 与线条；不展示洗水符号。"
-							: "点选插入图标，每项单独图层。"}
+							: labelKind === "size"
+								? "码标可插入 ® 与线条；不展示洗水符号。"
+								: "点选插入图标，每项单独图层。"}
 					</p>
 					<div className="flex flex-wrap gap-1">
 						{c.dismissedCanvasElementKeys?.includes("careSymbols") ? (
