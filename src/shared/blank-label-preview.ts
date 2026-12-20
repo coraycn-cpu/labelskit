@@ -1,10 +1,11 @@
 /**
  * 后台空白标规格预览几何。坐标单位为毫米，相对成品左上角。
- * 只画空白标规格，不画客户画布上的 Logo、尺码字、成分或护理符号。
+ * 空白标规格几何（折/缝/车缝/安装位）；标面内容由 admin 示意图组件叠加，不读客户画布。
  */
 
 import type { ProductTemplateRecord } from "./template-admin";
 import { resolveWovenTaxonomyFromSpec } from "./sewing-spec";
+import { resolveSchematicFaceLayout } from "./schematic-face-layout";
 import {
 	FIX_METHOD_LABELS,
 	INSTALL_PLACEMENT_LABELS,
@@ -241,6 +242,34 @@ export function buildBlankLabelPreview(
 		pressZone: sews.pressZone,
 		sewEdge: sewGuideEdgeForFix(taxonomy.fixMethod),
 	};
+}
+
+export {
+	resolveSchematicFaceLayout,
+	schematicFoldLineGapMm,
+	splitPreviewLinesForFaceGap,
+	SCHEMATIC_FONT_MM,
+	SCHEMATIC_NO_PRINTABLE_MSG,
+} from "./schematic-face-layout";
+
+/** @deprecated 请用 resolveSchematicFaceLayout */
+export function schematicFaceRegionMm(
+	materialType: import("./catalog").MaterialType,
+	spec: import("./sewing-spec").TemplateSewingSpecValues,
+	model: BlankLabelPreviewModel,
+): PreviewRect {
+	return resolveSchematicFaceLayout(materialType, spec, model).region;
+}
+
+/** 等比例放大示意图（px/mm 一致），不拉伸成品宽高。 */
+export function schematicDisplayScale(
+	model: BlankLabelPreviewModel,
+	maxW: number,
+	maxH: number,
+	opts?: { maxPxPerMm?: number },
+): number {
+	const cap = opts?.maxPxPerMm ?? 14;
+	return Math.min(maxW / model.widthMm, maxH / model.heightMm, cap);
 }
 
 export function installMarker(

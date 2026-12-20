@@ -36,6 +36,7 @@
 		"build:production": "CLOUDFLARE_ENV=production bun run build",
 		"test": "bun test tests/*.test.ts && node --test tests/*.test.mjs",
 		"test:browser": "bun run build && node --test tests/workbench.browser.mjs",
+		"test:admin-schematic": "bun run build && node scripts/capture-schematic-screenshots.mjs /tmp/blank-schematic-main.png /tmp/blank-schematic-care.png",
 		"preview": "vite preview",
 		"lint": "eslint .",
 		"check": "WORKERS_CI=1 WORKERS_CI_BRANCH=main bun run build && bun run check:production-artifact",

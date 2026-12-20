@@ -9,6 +9,12 @@ interface LabelFacePreviewDisplayProps {
 	className?: string;
 	/** 卡片内较小字号 */
 	dense?: boolean;
+	/** 后台示意图：横排缩放到给定像素框内 */
+	schematic?: boolean;
+	/** 示意图主标题字号（px） */
+	schematicMarkPx?: number;
+	/** 示意图副文案字号（px） */
+	schematicMetaPx?: number;
 }
 
 export function LabelFacePreviewDisplay({
@@ -16,13 +22,28 @@ export function LabelFacePreviewDisplay({
 	face,
 	className = "",
 	dense = false,
+	schematic = false,
+	schematicMarkPx = 9,
+	schematicMetaPx = 7,
 }: LabelFacePreviewDisplayProps) {
-	const markClass = dense
-		? "font-display text-xs tracking-wide"
-		: "font-display text-sm tracking-[0.08em]";
-	const metaClass = dense
-		? "text-[length:var(--text-mark)]"
-		: "text-[10px] leading-snug";
+	const markClass = schematic
+		? "font-display tracking-[0.06em] leading-tight whitespace-nowrap"
+		: dense
+			? "font-display text-xs tracking-wide"
+			: "font-display text-sm tracking-[0.08em]";
+	const metaClass = schematic
+		? "leading-snug text-ink"
+		: dense
+			? "text-[length:var(--text-mark)]"
+			: "text-[10px] leading-snug";
+	const markStyle = schematic
+		? { fontSize: schematicMarkPx, maxWidth: "100%" as const }
+		: undefined;
+	const metaStyle = schematic
+		? { fontSize: schematicMetaPx, maxWidth: "100%" as const }
+		: undefined;
+	const schematicRoot =
+		`flex h-full w-full max-h-full max-w-full flex-col items-center justify-center gap-0.5 overflow-hidden text-center ${className}`;
 
 	if (materialType === "single_end_care_label") {
 		const symbols = face.careSymbols ?? [];
@@ -33,15 +54,22 @@ export function LabelFacePreviewDisplay({
 			.slice(0, dense ? 3 : 6);
 		return (
 			<div
-				className={`flex flex-col items-center gap-1 text-center ${className}`}
+				className={
+					schematic
+						? schematicRoot
+						: `flex flex-col items-center gap-1 text-center ${className}`
+				}
 				data-face-preview="care"
 			>
 				{face.logoText ? (
-					<span className={`${markClass} opacity-90`}>{face.logoText}</span>
+					<span className={`${markClass} opacity-90`} style={markStyle}>
+						{face.logoText}
+					</span>
 				) : null}
 				{face.composition ? (
 					<span
-						className={`${metaClass} text-ink ${dense ? "line-clamp-2" : ""}`}
+						className={`${metaClass} ${schematic ? "line-clamp-2" : dense ? "line-clamp-2" : ""}`}
+						style={metaStyle}
 						data-preview-composition=""
 					>
 						{face.composition}
@@ -49,15 +77,16 @@ export function LabelFacePreviewDisplay({
 				) : null}
 				{careLines.length > 0 ? (
 					<div
-						className={`${metaClass} text-brown ${dense ? "line-clamp-2" : "whitespace-pre-line"}`}
+						className={`${metaClass} text-brown ${schematic || dense ? "line-clamp-2" : "whitespace-pre-line"}`}
+						style={metaStyle}
 						data-preview-care-text=""
 					>
-						{dense ? careLines.join(" · ") : careLines.join("\n")}
+						{schematic || dense ? careLines.join(" · ") : careLines.join("\n")}
 					</div>
 				) : null}
 				{symbols.length > 0 ? (
 					<div
-						className="mt-0.5 flex flex-wrap items-center justify-center gap-1 border-t border-dashed border-line pt-1.5"
+						className={`mt-0.5 flex flex-wrap items-center justify-center gap-0.5 border-t border-dashed border-line pt-0.5 ${schematic ? "max-w-full" : ""}`}
 						data-preview-care-symbols=""
 					>
 						{symbols.map((id) => {
@@ -65,7 +94,11 @@ export function LabelFacePreviewDisplay({
 							return presetId ? (
 								<span
 									key={id}
-									className="inline-flex h-5 w-5 shrink-0 items-center justify-center"
+									className={
+										schematic
+											? "inline-flex h-3.5 w-3.5 shrink-0 items-center justify-center"
+											: "inline-flex h-5 w-5 shrink-0 items-center justify-center"
+									}
 									title={findCareSymbolDefinition(id)?.label ?? id}
 								>
 									<PresetIconGlyph
@@ -84,14 +117,21 @@ export function LabelFacePreviewDisplay({
 	if (materialType === "single_end_size_label") {
 		return (
 			<div
-				className={`flex flex-col items-center text-center ${className}`}
+				className={
+					schematic
+						? schematicRoot
+						: `flex flex-col items-center text-center ${className}`
+				}
 				data-face-preview="size"
 			>
-				<span className={`${markClass} leading-none`}>
+				<span className={`${markClass} leading-none`} style={markStyle}>
 					{face.sizeLabel ?? face.logoText}
 				</span>
 				{face.subtitle ? (
-					<span className={`mt-1.5 ${metaClass} text-brown opacity-75`}>
+					<span
+						className={`mt-0.5 ${metaClass} text-brown opacity-75`}
+						style={metaStyle}
+					>
 						{face.subtitle}
 					</span>
 				) : null}
@@ -100,10 +140,18 @@ export function LabelFacePreviewDisplay({
 	}
 
 	return (
-		<div className={`text-center ${className}`} data-face-preview="main">
-			<span className={`block ${markClass}`}>{face.logoText}</span>
+		<div
+			className={schematic ? schematicRoot : `text-center ${className}`}
+			data-face-preview="main"
+		>
+			<span className={markClass} style={markStyle}>
+				{face.logoText}
+			</span>
 			{face.subtitle ? (
-				<span className={`mt-0.5 block ${metaClass} text-brown opacity-75`}>
+				<span
+					className={`mt-0.5 ${metaClass} text-brown opacity-75`}
+					style={metaStyle}
+				>
 					{face.subtitle}
 				</span>
 			) : null}

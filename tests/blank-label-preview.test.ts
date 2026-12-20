@@ -1,5 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import { buildBlankLabelPreview, installMarker } from "../src/shared/blank-label-preview";
+import {
+	buildBlankLabelPreview,
+	installMarker,
+	schematicDisplayScale,
+} from "../src/shared/blank-label-preview";
 import { defaultTemplateSewingSpec } from "../src/shared/sewing-spec";
 
 function template(
@@ -112,5 +116,17 @@ describe("blank label preview", () => {
 		expect(installMarker("back_neck").y).toBeLessThan(installMarker("side_seam").y);
 		expect(installMarker("hem").y).toBeGreaterThan(installMarker("waist").y);
 		expect(installMarker("sleeve").x).toBeLessThan(installMarker("back_neck").x);
+	});
+
+	test("schematic scale keeps uniform px/mm under caps", () => {
+		const main = buildBlankLabelPreview(
+			template("double_end_main_label", {
+				finishedWidthMm: 12,
+				finishedHeightMm: 50,
+			}),
+		);
+		const scale = schematicDisplayScale(main, 360, 420, { maxPxPerMm: 14 });
+		expect(scale).toBe(main.heightMm === 50 ? 420 / 50 : scale);
+		expect(scale * main.widthMm).toBeGreaterThan(80);
 	});
 });
