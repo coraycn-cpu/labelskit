@@ -35,6 +35,7 @@ import { buildFactoryArtwork } from "../../shared/factory-artwork";
 import { itemCareIssues } from "../../shared/care-validation";
 import { itemNeedsWashLabelComposition } from "../../shared/item-definition";
 import { factoryArtworkImageReader } from "./factory-artwork-images";
+import type { SampleReference } from "../../shared/sample-analysis";
 import {
 	contentFromProjectBrand,
 	templateItemContent,
@@ -67,6 +68,7 @@ import {
 	getStyleByIdOrSlug,
 	getSuiteByIdOrSlug,
 	getSuiteMemberStyles,
+	loadTemplateSampleReference,
 	rowToStyleCard,
 } from "../catalog/store";
 import { getResolvedProductTypeSpec } from "../catalog/product-types-store";
@@ -467,6 +469,7 @@ projectRoutes.post("/from-detail", async (c) => {
 		style.materialType,
 		context.brandName,
 		context.targetLanguages,
+		await loadTemplateSampleReference(db, style.id),
 	);
 
 	await db.insert(schema.designItems).values({
@@ -611,11 +614,11 @@ async function createTemplateProject(
 		suite?.moq ??
 		primary.moq;
 
-	const makeItem = (
+	const makeItem = async (
 		style: StyleCard,
 		itemDefaults: DesignItemParams,
 		sortOrder: number,
-	): CreateProjectResponse["firstItem"] => ({
+	): Promise<CreateProjectResponse["firstItem"]> => ({
 		id: crypto.randomUUID(),
 		projectId,
 		templateId: style.id,
@@ -630,11 +633,12 @@ async function createTemplateProject(
 			style.materialType,
 			context.brandName,
 			context.targetLanguages,
+			await loadTemplateSampleReference(db, style.id),
 		),
 		status: "draft",
 		sortOrder,
 	});
-	const firstItem = makeItem(primary, primaryDetail.itemDefaults, 0);
+	const firstItem = await makeItem(primary, primaryDetail.itemDefaults, 0);
 	const otherItems = await Promise.all(
 		companions.map(async (style, index) => {
 			const detail = await buildPublishedStyleDetail(db, style);
@@ -759,6 +763,7 @@ projectRoutes.post("/:projectId/items", async (c) => {
 	let itemName: string;
 	let itemSource = "template";
 	let templateId: string | null = null;
+	let templateSampleReference: SampleReference | undefined;
 
 	if (styleId === undefined && usesCustomItemDefaults(context)) {
 		params = buildCustomItemParams(materialType, quantityPatch);
@@ -784,6 +789,7 @@ projectRoutes.post("/:projectId/items", async (c) => {
 		itemName = style.name;
 		// 兼容旧的快速添加行；显式选择的样式另在行级保存模板 ID。
 		if (styleId !== undefined) templateId = style.id;
+		templateSampleReference = await loadTemplateSampleReference(db, style.id);
 	}
 
 	const itemId = crypto.randomUUID();
@@ -792,6 +798,7 @@ projectRoutes.post("/:projectId/items", async (c) => {
 		materialType,
 		context.brandName,
 		context.targetLanguages,
+		templateSampleReference,
 	);
 
 	// 判重、计算顺序和插入合成一条写入，避免并发请求占用同一个角色或顺序。

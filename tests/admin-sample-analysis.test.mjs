@@ -238,7 +238,7 @@ test("校验四类缝制类型、在用材质、可见图标和明确毫米；�
 	assert.deepEqual(result.data.findings, {});
 });
 
-test("确认、保存、人工更正后才发布；前台使用规格和参考图，不复制 OCR 或图标到画布", async () => {
+test("确认、保存、人工更正后才发布；预览与建项写入 companyPreset，客户字段仍空", async () => {
 	const a = await upload((await draft("样片确认发布")).id);
 	const draftPart = pathFor(a.id);
 	const { data: result } = await analyze(a.id, asset(a), frame({
@@ -273,7 +273,7 @@ test("确认、保存、人工更正后才发布；前台使用规格和参考�
 	assert.equal((await api(`${draftPart}/publish`, {})).status, 200);
 	assert.equal((await analyze(a.id, asset(a), {}, "fail")).data.error, "sample_draft_required");
 	assert.equal((await api(publicFile(asset(a)), undefined, "GET", {})).status, 200);
-	const { data: { detail } } = await api(`/api/catalog/styles/${a.id}/detail`);
+	const { data: { style, detail } } = await api(`/api/catalog/styles/${a.id}/detail`);
 	assert.equal(detail.itemDefaults.physicalCaseAssetKey, asset(a));
 	assert.equal(detail.itemDefaults.finishedWidthMm, 22.5);
 	assert.equal(detail.itemDefaults.finishedHeightMm, 60.5);
@@ -281,10 +281,22 @@ test("确认、保存、人工更正后才发布；前台使用规格和参考�
 	assert.equal(detail.itemDefaults.wovenTaxonomy.installPlacement, "side_seam");
 	assert.equal(detail.itemDefaults.sewPlacement, "侧缝标");
 	assert.ok(detail.itemDefaults.blankLabelSizePresets.some((size) => size.widthMm === 22.5));
-	assert.doesNotMatch(JSON.stringify(detail), /人工复核印字|SAMPLE TEXT ONLY|registered_mark|100% Cotton/);
+	assert.equal(style.facePreview.composition, "100% Cotton");
+	assert.ok(style.facePreview.careTextZh?.includes("40℃"));
+	assert.equal(style.facePreview.logoText, "");
+	assert.deepEqual(style.facePreview.careSymbols, ["wash_30"]);
 	const { data: project } = await api("/api/projects/from-detail", { sourceStyleId: a.id });
 	const { data: bundle } = await api(`/api/projects/${project.project.id}`);
-	assert.doesNotMatch(JSON.stringify(bundle.items[0].content), /人工复核印字|SAMPLE TEXT ONLY|registered_mark|care_wash_30|100% Cotton/);
+	const itemContent = bundle.items[0].content;
+	assert.equal(itemContent.composition, "");
+	assert.equal(itemContent.careTextZh, "");
+	assert.deepEqual(itemContent.careSymbols, []);
+	assert.equal(itemContent.companyPresetContent.composition, "100% Cotton");
+	assert.equal(
+		itemContent.companyPresetContent.careTextZh,
+		style.facePreview.careTextZh,
+	);
+	assert.deepEqual(itemContent.companyPresetContent.careSymbols, ["wash_30"]);
 	const publishedGuard = { assetKey: asset(a), templateUpdatedAt: (await api(draftPart)).data.template.updatedAt };
 	assert.equal((await api(draftPart, { ...patch, sampleDraftGuard: publishedGuard }, "PATCH")).data.error, "sample_draft_changed");
 

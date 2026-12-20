@@ -272,6 +272,7 @@ export function ProductDetailPage() {
 						<div className="space-y-4 border border-line bg-paper p-4">
 							<StyleDetailPreview
 								preview={styleItem.preview}
+								facePreview={styleItem.facePreview}
 								materialType={styleItem.materialType}
 								badge={
 									materialLabels[styleItem.materialType] ??

@@ -1,4 +1,5 @@
 import { and, desc, eq, inArray, or, sql } from "drizzle-orm";
+import { resolveBlankLabelFacePreview } from "../../shared/blank-label-face-preview";
 import {
 	migrateLegacyMaterialType,
 	type GarmentType,
@@ -8,6 +9,7 @@ import {
 	type StyleTag,
 	type SuiteCard,
 } from "../../shared/catalog";
+import type { SampleReference } from "../../shared/sample-analysis";
 import type { StyleDetailPayload } from "../../shared/design";
 import { buildStyleDetail } from "./detail";
 import type {
@@ -78,10 +80,41 @@ function parseSewingSpec(
 	return normalizeTemplateSewingSpec(materialType, parsed, row);
 }
 
+export function sampleReferenceFromSewingSpec(
+	sewing: TemplateSewingSpecValues,
+): SampleReference | undefined {
+	return sewing.sampleReference;
+}
+
+/** 建项时从库内 sewingSpec 读取样片核对（不通过公开 catalog 下发）。 */
+export async function loadTemplateSampleReference(
+	db: Db,
+	templateId: string,
+): Promise<SampleReference | undefined> {
+	const row = await db
+		.select({
+			materialType: schema.productTemplates.materialType,
+			sewingSpecJson: schema.productTemplates.sewingSpecJson,
+			defaultSize: schema.productTemplates.defaultSize,
+			defaultSewPlacement: schema.productTemplates.defaultSewPlacement,
+		})
+		.from(schema.productTemplates)
+		.where(eq(schema.productTemplates.id, templateId))
+		.get();
+	if (!row) return undefined;
+	const materialType = migrateLegacyMaterialType(row.materialType);
+	const sewing = parseSewingSpec(row.sewingSpecJson, materialType, row);
+	return sampleReferenceFromSewingSpec(sewing);
+}
+
 export function rowToStyleCard(row: typeof schema.productTemplates.$inferSelect): StyleCard {
 	const materialType = migrateLegacyMaterialType(row.materialType);
 	const sewing = parseSewingSpec(row.sewingSpecJson, materialType, row);
 	const wovenTaxonomy = resolveWovenTaxonomyFromSpec(materialType, sewing);
+	const preview = parseJson<StylePreview>(row.previewJson, {
+		brandMark: row.name,
+		tone: "paper",
+	});
 	return {
 		id: row.id,
 		slug: row.slug,
@@ -91,10 +124,13 @@ export function rowToStyleCard(row: typeof schema.productTemplates.$inferSelect)
 		materialId: row.materialId ?? null,
 		styleTags: parseJson<StyleTag[]>(row.styleTagsJson, []),
 		garmentTypes: parseJson<GarmentType[]>(row.garmentTypesJson, []),
-		preview: parseJson<StylePreview>(row.previewJson, {
-			brandMark: row.name,
-			tone: "paper",
-		}),
+		preview,
+		facePreview: resolveBlankLabelFacePreview(
+			materialType,
+			preview.brandMark,
+			sewing,
+			preview,
+		),
 		defaultMaterial: row.defaultMaterial,
 		defaultSize: row.defaultSize,
 		defaultFold: row.defaultFold,

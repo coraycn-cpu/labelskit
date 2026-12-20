@@ -14,6 +14,7 @@ import { defaultPresetIconRect } from "../src/shared/canvas-element-layout.ts";
 import { GARMENT_FABRIC_PRESETS, matchGarmentFabricComposition } from "../src/shared/garment-fabric-presets.ts";
 import { currentCareRecommendation, hasManualCare, planCareCompositionCommit } from "../src/shared/garment-fabric-apply.ts";
 import { DEFAULT_ITEM_CONTENT, mergeItemContent, seedCustomerCanvasDefaults, templateItemContent, washLabelCompositionProvided } from "../src/shared/item-content.ts";
+import { effectiveCareSymbols } from "../src/shared/item-definition.ts";
 
 describe("护理符号目录", () => {
 	test("目录 ID 唯一且每项都有对应的护理预设图标", () => {
@@ -117,6 +118,30 @@ describe("护理符号目录", () => {
 		assert.deepEqual(accepted.canvasElements, content.canvasElements);
 		assert.deepEqual(accepted.dismissedCanvasElementKeys, ["sizeLabel"]);
 		assert.equal(planCareCompositionCommit(content, "特殊工艺棉").recommendation, undefined);
+	});
+
+	test("公司预设护理符号为空时，建项 seed 后不补默认三符号", () => {
+		const sample = {
+			assetKey: "x",
+			composition: "特殊工艺棉 90%",
+			printedText: "注意洗涤方式请咨询厂商",
+			iconIds: ["registered_mark"],
+		};
+		const fromTemplate = templateItemContent(
+			"single_end_care_label",
+			"CARE",
+			[],
+			sample,
+		);
+		assert.deepEqual(fromTemplate.companyPresetContent?.careSymbols, []);
+		const seeded = seedCustomerCanvasDefaults(
+			fromTemplate,
+			"single_end_care_label",
+			"",
+			[],
+		);
+		assert.deepEqual(seeded.careSymbols, []);
+		assert.deepEqual(effectiveCareSymbols(seeded), []);
 	});
 
 	test("历史有效成分无需重填，模板/识别示例、纯空格和删除不满足必填", () => {

@@ -1,6 +1,7 @@
 import { useState } from "react";
 import type { DetailPreviewMode, StyleDetailPayload } from "../../shared/design";
-import type { MaterialType, StylePreview } from "../../shared/catalog";
+import type { MaterialType, StyleFacePreview, StylePreview } from "../../shared/catalog";
+import { LabelFacePreviewDisplay } from "./LabelFacePreviewDisplay";
 import { SwatchPreview } from "./SwatchPreview";
 
 const tabs: { id: DetailPreviewMode; label: string }[] = [
@@ -11,6 +12,7 @@ const tabs: { id: DetailPreviewMode; label: string }[] = [
 
 interface StyleDetailPreviewProps {
 	preview: StylePreview;
+	facePreview: StyleFacePreview;
 	materialType: MaterialType;
 	badge?: string;
 	detail: StyleDetailPayload;
@@ -18,6 +20,7 @@ interface StyleDetailPreviewProps {
 
 export function StyleDetailPreview({
 	preview,
+	facePreview,
 	materialType,
 	badge,
 	detail,
@@ -98,15 +101,12 @@ export function StyleDetailPreview({
 								}}
 								aria-label="安全区"
 							/>
-							<div className="flex h-full flex-col items-center justify-center gap-1 px-3 text-center">
-								<span className="font-display text-sm tracking-wide">
-									{preview.brandMark}
-								</span>
-								{preview.subtitle ? (
-									<span className="text-[10px] leading-snug text-brown">
-										{preview.subtitle}
-									</span>
-								) : null}
+							<div className="flex h-full flex-col items-center justify-center gap-1 px-2 text-center">
+								<LabelFacePreviewDisplay
+									materialType={materialType}
+									face={facePreview}
+									dense={materialType === "single_end_care_label"}
+								/>
 							</div>
 						</div>
 						<p className="text-center text-[length:var(--text-mark)] text-brown">
@@ -133,7 +133,12 @@ export function StyleDetailPreview({
 			</p>
 
 			<div className="border border-line bg-paper">
-				<SwatchPreview preview={preview} kind={materialType} badge={badge} />
+				<SwatchPreview
+					preview={preview}
+					face={facePreview}
+					kind={materialType}
+					badge={badge}
+				/>
 			</div>
 		</div>
 	);

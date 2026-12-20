@@ -141,6 +141,16 @@ export interface StylePreview {
 	tone: "paper" | "ink" | "linen" | "moss" | "ochre";
 }
 
+/** 空白标预览设计稿标面（成分/护理/品牌展示）；非客户已填内容。 */
+export interface StyleFacePreview {
+	logoText: string;
+	subtitle?: string;
+	sizeLabel?: string;
+	composition?: string;
+	careTextZh?: string;
+	careSymbols?: string[];
+}
+
 export interface StyleCard {
 	id: string;
 	slug: string;
@@ -153,6 +163,8 @@ export interface StyleCard {
 	styleTags: StyleTag[];
 	garmentTypes: GarmentType[];
 	preview: StylePreview;
+	/** 解析后的标面预览；样式库与建项画布默认展示用 */
+	facePreview: StyleFacePreview;
 	defaultMaterial: string;
 	defaultSize: string;
 	defaultFold: string;

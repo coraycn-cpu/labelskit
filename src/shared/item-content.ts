@@ -4,7 +4,8 @@ import type { MaterialType } from "./catalog";
 import type { ItemUploadSource } from "./upload-source";
 import type { ParamImageAsset } from "./param-images";
 import type { CanvasElementsMap } from "./canvas-element-layout";
-import { findGarmentFabricPreset } from "./garment-fabric-presets";
+import { resolveBlankLabelFacePreview } from "./blank-label-face-preview";
+import type { SampleReference } from "./sample-analysis";
 import {
 	defaultTextStyleForField,
 	mergeTextStylesMap,
@@ -267,6 +268,7 @@ function presetTextStylesForMaterial(
 export function buildCompanyPresetContent(
 	materialType: MaterialType,
 	brandMark: string,
+	sampleReference?: SampleReference,
 ): NonNullable<ItemContent["companyPresetContent"]> {
 	const mark = brandMark.trim() || "样式参考";
 	const base = {
@@ -274,16 +276,28 @@ export function buildCompanyPresetContent(
 		brandName: mark,
 		textStyles: presetTextStylesForMaterial(materialType),
 	};
+	const face = resolveBlankLabelFacePreview(materialType, brandMark, {
+		sampleReference,
+	});
 	switch (materialType) {
 		case "single_end_size_label":
-			return { ...base, sizeLabel: mark.length <= 4 ? mark : "M" };
+			return { ...base, sizeLabel: face.sizeLabel ?? (mark.length <= 4 ? mark : "M") };
 		case "single_end_care_label": {
-			const example = findGarmentFabricPreset("cotton_poly_80_20");
+			const hasSample = Boolean(
+				sampleReference?.composition?.trim() ||
+					sampleReference?.printedText?.trim() ||
+					(sampleReference?.iconIds?.length ?? 0) > 0,
+			);
 			return {
 				...base,
-				composition: CARE_TEMPLATE_COMPOSITION,
-				careTextZh: example?.careTextZh ?? "",
-				careSymbols: [...(example?.careSymbols ?? [])],
+				composition:
+					face.composition !== undefined && face.composition !== ""
+						? face.composition
+						: hasSample
+							? ""
+							: CARE_TEMPLATE_COMPOSITION,
+				careTextZh: face.careTextZh ?? "",
+				careSymbols: [...(face.careSymbols ?? [])],
 			};
 		}
 		default:
@@ -326,14 +340,17 @@ export function seedCustomerCanvasDefaults(
 		patch.careTextZh = preset.careTextZh;
 	}
 	if (
-		seedCare && !dismissed.includes("careSymbols") &&
-		(!content.careSymbols || content.careSymbols.length === 0) &&
-		defaults.careSymbols.length
+		seedCare &&
+		!dismissed.includes("careSymbols") &&
+		(!content.careSymbols || content.careSymbols.length === 0)
 	) {
-		patch.careSymbols =
-			preset?.careSymbols?.length
-				? [...preset.careSymbols]
-				: [...defaults.careSymbols];
+		if (preset !== undefined) {
+			if (preset.careSymbols && preset.careSymbols.length > 0) {
+				patch.careSymbols = [...preset.careSymbols];
+			}
+		} else if (defaults.careSymbols.length) {
+			patch.careSymbols = [...defaults.careSymbols];
+		}
 	}
 
 	const styleSeed = preset?.textStyles ?? presetTextStylesForMaterial(materialType);
@@ -357,6 +374,7 @@ export function templateItemContent(
 	materialType: MaterialType,
 	brandMark: string,
 	languages: string[],
+	sampleReference?: SampleReference,
 ): ItemContent {
 	const blank = blankCustomerContentFields();
 	const langs = languages.length ? languages : ["English"];
@@ -365,7 +383,11 @@ export function templateItemContent(
 		...base,
 		...blank,
 		languages: langs,
-		companyPresetContent: buildCompanyPresetContent(materialType, brandMark),
+		companyPresetContent: buildCompanyPresetContent(
+			materialType,
+			brandMark,
+			sampleReference,
+		),
 	};
 }
 
