@@ -204,6 +204,9 @@ test("校验四类缝制类型、在用材质、可见图标和明确毫米；�
 	for (const [labelKind, fixMethod, targetMaterialType] of [
 		["main", "double_end_sew", "double_end_main_label"],
 		["main", "top_sew", "single_end_main_label"],
+		["main", "left_end_sew", "single_end_main_label"],
+		["main", "right_end_sew", "single_end_main_label"],
+		["main", "bottom_sew", "single_end_main_label"],
 		["size", "top_sew", "single_end_size_label"],
 		["care", "top_sew", "single_end_care_label"],
 	]) {

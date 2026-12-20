@@ -1,6 +1,15 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import type { MaterialType } from "../../shared/catalog";
+import {
+	GARMENT_TYPE_OPTIONS,
+	STYLE_TAG_OPTIONS,
+	type MaterialType,
+} from "../../shared/catalog";
 import type { ProductTemplateRecord } from "../../shared/template-admin";
+import {
+	blankLabelAdminMillimeterFields,
+	resolveWovenTaxonomyFromSpec,
+} from "../../shared/sewing-spec";
+import { INSTALL_PLACEMENT_LABELS } from "../../shared/woven-taxonomy";
 import { MaterialsPanel } from "../components/admin/MaterialsPanel";
 import { RetailGoodsPanel } from "../components/admin/RetailGoodsPanel";
 import { SuitesPanel } from "../components/admin/SuitesPanel";
@@ -14,7 +23,6 @@ import {
 } from "../../shared/blank-label";
 import type { SampleDraftGuard } from "../../shared/sample-analysis";
 import {
-	addTemplatePreset,
 	bootstrapAdminSeed,
 	clearAdminToken,
 	createAdminTemplate,
@@ -25,7 +33,6 @@ import {
 	getAdminToken,
 	listAdminMaterials,
 	listAdminTemplates,
-	patchAdminTemplatePreset,
 	publishCheckTemplate,
 	publishTemplate,
 	setAdminToken,
@@ -233,18 +240,36 @@ export function AdminPage() {
 		setCheckWarnings([]);
 		try {
 			const sewing = selected.sewingSpec;
+			const taxonomy = resolveWovenTaxonomyFromSpec(
+				selected.materialType,
+				sewing,
+			);
 			const sizeLabel =
 				sewing?.finishedWidthMm && sewing?.finishedHeightMm
 					? `${sewing.finishedWidthMm}×${sewing.finishedHeightMm}mm`
 					: selected.defaultSize;
+			const materialName =
+				materialOptions.find((m) => m.id === selected.materialId)?.name ??
+				selected.defaultMaterial;
 			const sewPlacement =
-				sewing?.sewPlacement?.trim() || selected.defaultSewPlacement;
+				INSTALL_PLACEMENT_LABELS[taxonomy.installPlacement];
+			const previousName = bundle?.template.name;
+			const brandMark =
+				!selected.preview?.brandMark?.trim() ||
+				selected.preview.brandMark === previousName
+					? selected.name
+					: selected.preview.brandMark;
 			const { template } = await updateAdminTemplate(selected.id, {
 				name: selected.name,
 				slug: selected.slug,
 				materialType: selected.materialType,
 				materialId: selected.materialId,
-				defaultMaterial: selected.defaultMaterial,
+				styleTags: selected.styleTags.length ? selected.styleTags : ["minimal"],
+				garmentTypes: selected.garmentTypes.length
+					? selected.garmentTypes
+					: ["tee"],
+				preview: { ...selected.preview, brandMark },
+				defaultMaterial: materialName,
 				defaultSize: sizeLabel,
 				defaultFold: selected.defaultFold,
 				defaultSewPlacement: sewPlacement,
@@ -386,30 +411,6 @@ export function AdminPage() {
 			setMessage("已创建草稿空白标");
 		} catch (err: unknown) {
 			setMessage(explainAdminError(err instanceof Error ? err.message : "create_failed"));
-		}
-	}
-
-	async function handleAddPreset() {
-		if (!selected) return;
-		const name = window.prompt("参数方案名称");
-		if (!name?.trim()) return;
-		setMessage(null);
-		try {
-			await addTemplatePreset(selected.id, {
-				name: name.trim(),
-				kind: "recommended",
-				itemParams: {
-					foldMethod: selected.defaultFold,
-					sewPlacement: selected.defaultSewPlacement,
-					material: selected.defaultMaterial,
-				},
-				displaySize: selected.defaultSize,
-				displayMaterial: selected.defaultMaterial,
-			});
-			await loadBundle(selected.id);
-			setMessage("已添加参数方案");
-		} catch (err: unknown) {
-			setMessage(explainAdminError(err instanceof Error ? err.message : "preset_failed"));
 		}
 	}
 
@@ -631,13 +632,6 @@ export function AdminPage() {
 									下架
 								</button>
 							)}
-							<button
-								type="button"
-								className="rounded-[var(--radius-sm)] border border-line px-3 py-1.5 text-brown"
-								onClick={() => void handleAddPreset()}
-							>
-								添加参数方案
-							</button>
 							{(needsSave || sampleGuard) && (
 								<button type="button" disabled={templateBusy}
 									className="rounded-[var(--radius-sm)] border border-line px-3 py-1.5 text-brown"
@@ -740,6 +734,20 @@ export function AdminPage() {
 								/>
 							</label>
 							<label className="block text-[length:var(--text-mark)] text-brown">
+								MOQ
+								<input
+									type="number"
+									min={1}
+									className="mt-0.5 w-full border border-line bg-paper px-2 py-1 text-ink"
+									value={selected.moq}
+									onChange={(e) =>
+										patchSelected({
+											moq: Number(e.target.value) || 0,
+										})
+									}
+								/>
+							</label>
+							<label className="block text-[length:var(--text-mark)] text-brown">
 								参考单价（美分）
 								<input
 									type="number"
@@ -752,148 +760,103 @@ export function AdminPage() {
 									}
 								/>
 							</label>
-							<label className="block text-[length:var(--text-mark)] text-brown">
-								材料名称（展示）
-								<input
-									className="mt-0.5 w-full border border-line bg-paper px-2 py-1 text-ink"
-									value={selected.defaultMaterial}
-									onChange={(e) =>
-										patchSelected({
-											defaultMaterial: e.target.value,
-										})
-									}
-								/>
-							</label>
-							<label className="block text-[length:var(--text-mark)] text-brown">
-								默认尺寸
-								<input
-									className="mt-0.5 w-full border border-line bg-paper px-2 py-1 text-ink"
-									value={selected.defaultSize}
-									onChange={(e) =>
-										patchSelected({ defaultSize: e.target.value })
-									}
-								/>
-							</label>
-							<label className="block text-[length:var(--text-mark)] text-brown sm:col-span-2">
-								夹缝 / 工艺备注（可选，工厂补充）
-								<input
-									className="mt-0.5 w-full border border-line bg-paper px-2 py-1 text-ink"
-									value={selected.defaultSewPlacement}
-									onChange={(e) =>
-										patchSelected({
-											defaultSewPlacement: e.target.value,
-											sewingSpec: {
-												...selected.sewingSpec,
-												sewPlacement: e.target.value,
-											},
-										})
-									}
-								/>
-							</label>
-							<label className="block text-[length:var(--text-mark)] text-brown">
-								Size Pip (mm)
-								<input
-									type="number"
-									className="mt-0.5 w-full border border-line bg-paper px-2 py-1 text-ink"
-									value={selected.sewingSpec?.sizePipMm ?? ""}
-									onChange={(e) =>
-										patchSelected({
-											sewingSpec: {
-												...selected.sewingSpec,
-												sizePipMm: Number(e.target.value) || 0,
-											},
-										})
-									}
-								/>
-							</label>
-							<label className="block text-[length:var(--text-mark)] text-brown">
-								Seam Allowance (mm)
-								<input
-									type="number"
-									className="mt-0.5 w-full border border-line bg-paper px-2 py-1 text-ink"
-									value={selected.sewingSpec?.seamAllowanceMm ?? ""}
-									onChange={(e) =>
-										patchSelected({
-											sewingSpec: {
-												...selected.sewingSpec,
-												seamAllowanceMm: Number(e.target.value) || 0,
-											},
-										})
-									}
-								/>
-							</label>
+							{blankLabelAdminMillimeterFields(
+								resolveWovenTaxonomyFromSpec(
+									selected.materialType,
+									selected.sewingSpec,
+								).labelKind,
+								resolveWovenTaxonomyFromSpec(
+									selected.materialType,
+									selected.sewingSpec,
+								).wovenFoldMethod,
+							).map((field) => (
+								<label
+									key={field.key}
+									className="block text-[length:var(--text-mark)] text-brown"
+								>
+									{field.label}
+									<input
+										type="number"
+										className="mt-0.5 w-full border border-line bg-paper px-2 py-1 text-ink"
+										value={selected.sewingSpec?.[field.key] ?? ""}
+										onChange={(e) =>
+											patchSelected({
+												sewingSpec: {
+													...selected.sewingSpec,
+													[field.key]: Number(e.target.value) || 0,
+												},
+											})
+										}
+									/>
+								</label>
+							))}
+							<fieldset className="sm:col-span-2">
+								<legend className="text-[length:var(--text-mark)] text-brown">
+									风格
+								</legend>
+								<div className="mt-1 flex flex-wrap gap-1.5">
+									{STYLE_TAG_OPTIONS.map((tag) => {
+										const active = selected.styleTags.includes(tag.id);
+										return (
+											<button
+												key={tag.id}
+												type="button"
+												aria-pressed={active}
+												className={
+													active
+														? "rounded-[var(--radius-sm)] border border-ink bg-ink px-2 py-1 text-[length:var(--text-mark)] text-paper"
+														: "rounded-[var(--radius-sm)] border border-line px-2 py-1 text-[length:var(--text-mark)] text-brown"
+												}
+												onClick={() => {
+													const next = active
+														? selected.styleTags.filter((id) => id !== tag.id)
+														: [...selected.styleTags, tag.id];
+													patchSelected({
+														styleTags: next.length ? next : [tag.id],
+													});
+												}}
+											>
+												{tag.label}
+											</button>
+										);
+									})}
+								</div>
+							</fieldset>
+							<fieldset className="sm:col-span-2">
+								<legend className="text-[length:var(--text-mark)] text-brown">
+									适用服装
+								</legend>
+								<div className="mt-1 flex flex-wrap gap-1.5">
+									{GARMENT_TYPE_OPTIONS.map((garment) => {
+										const active = selected.garmentTypes.includes(garment.id);
+										return (
+											<button
+												key={garment.id}
+												type="button"
+												aria-pressed={active}
+												className={
+													active
+														? "rounded-[var(--radius-sm)] border border-ink bg-ink px-2 py-1 text-[length:var(--text-mark)] text-paper"
+														: "rounded-[var(--radius-sm)] border border-line px-2 py-1 text-[length:var(--text-mark)] text-brown"
+												}
+												onClick={() => {
+													const next = active
+														? selected.garmentTypes.filter(
+																(id) => id !== garment.id,
+															)
+														: [...selected.garmentTypes, garment.id];
+													patchSelected({
+														garmentTypes: next.length ? next : [garment.id],
+													});
+												}}
+											>
+												{garment.label}
+											</button>
+										);
+									})}
+								</div>
+							</fieldset>
 						</fieldset>
-
-						<div>
-							<h2 className="font-display text-lg text-ink">
-								参数方案（{bundle.presets.length}）
-							</h2>
-							<ul className="mt-2 space-y-2 text-[length:var(--text-body)] text-brown">
-								{bundle.presets.map((p) => (
-									<li
-										key={p.id}
-										className="flex flex-wrap items-center gap-2 border border-line px-2 py-1.5"
-									>
-										<input
-											className="min-w-[8rem] flex-1 border border-line px-1 py-0.5 text-ink"
-											defaultValue={p.name}
-											onBlur={(e) => {
-												const name = e.target.value.trim();
-												if (!name || name === p.name || !selected) return;
-												void patchAdminTemplatePreset(selected.id, p.id, {
-													name,
-												}).then(() => loadBundle(selected.id));
-											}}
-										/>
-										<span className="text-[length:var(--text-mark)]">
-											{p.isDefault ? "默认" : ""}
-										</span>
-										<input
-											className="w-28 border border-line px-1 py-0.5"
-											placeholder="展示尺寸"
-											defaultValue={p.displaySize ?? ""}
-											onBlur={(e) => {
-												const displaySize = e.target.value.trim();
-												if (displaySize === (p.displaySize ?? "") || !selected)
-													return;
-												void patchAdminTemplatePreset(selected.id, p.id, {
-													displaySize: displaySize || undefined,
-												}).then(() => loadBundle(selected.id));
-											}}
-										/>
-									</li>
-								))}
-							</ul>
-						</div>
-
-						<div>
-							<h2 className="font-display text-lg text-ink">
-								关联物料（{bundle.relations.length}）
-							</h2>
-							<ul className="mt-2 space-y-1 text-[length:var(--text-body)] text-brown">
-								{bundle.relations.map((r) => (
-									<li key={r.id} className="border border-line px-2 py-1">
-										{r.materialType} → {r.relatedTemplateId}
-										{r.reason ? ` · ${r.reason}` : ""}
-									</li>
-								))}
-							</ul>
-							<p className="mt-1 text-[length:var(--text-mark)] text-brown">
-								发布后详情页「推荐物料」从此配置渲染；洗水标 / 主唛 / 码标为
-								MVP 正式物料，吊牌为占位。
-							</p>
-						</div>
-
-						{bundle.schema ? (
-							<div>
-								<h2 className="font-display text-lg text-ink">
-									结构化参数 · {bundle.schema.label}
-								</h2>
-								<p className="text-[length:var(--text-meta)] text-brown">
-									字段由代码缝制类型定义（只读）；空白标通过默认参数与方案锁定工艺能力
-								</p>
-							</div>
-						) : null}
 					</div>
 				) : (
 					<div className="border border-line bg-paper p-6 text-brown">

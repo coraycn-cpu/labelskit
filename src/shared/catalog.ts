@@ -116,6 +116,25 @@ export type GarmentType =
 	| "skirt"
 	| "bag";
 
+export const STYLE_TAG_OPTIONS: { id: StyleTag; label: string }[] = [
+	{ id: "minimal", label: "极简" },
+	{ id: "street", label: "街头" },
+	{ id: "vintage", label: "复古" },
+	{ id: "sport", label: "运动" },
+	{ id: "natural", label: "自然" },
+];
+
+export const GARMENT_TYPE_OPTIONS: { id: GarmentType; label: string }[] = [
+	{ id: "tee", label: "T 恤" },
+	{ id: "hoodie", label: "卫衣" },
+	{ id: "shirt", label: "衬衫" },
+	{ id: "jacket", label: "夹克" },
+	{ id: "pants", label: "长裤" },
+	{ id: "dress", label: "连衣裙" },
+	{ id: "skirt", label: "半裙" },
+	{ id: "bag", label: "包袋" },
+];
+
 export interface StylePreview {
 	brandMark: string;
 	subtitle?: string;

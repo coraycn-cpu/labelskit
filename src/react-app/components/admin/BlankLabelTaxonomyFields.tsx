@@ -15,8 +15,6 @@ import {
 	installPlacementHint,
 	isRecommendedFix,
 	isWeakRecommendedFix,
-	showsCenterFoldMmField,
-	showsFoldBackMmField,
 	type FixMethod,
 	type InstallPlacement,
 	type LabelKind,
@@ -40,6 +38,17 @@ export function BlankLabelTaxonomyFields({
 		selected.materialType,
 		selected.sewingSpec,
 	);
+	const materialChoices =
+		selected.materialId &&
+		!materialOptions.some((m) => m.id === selected.materialId)
+			? [
+					{
+						id: selected.materialId,
+						name: selected.defaultMaterial.trim() || selected.materialId,
+					},
+					...materialOptions,
+				]
+			: materialOptions;
 
 	function patchTaxonomy(
 		next: Partial<typeof taxonomy> & {
@@ -55,6 +64,9 @@ export function BlankLabelTaxonomyFields({
 			fixMethod: merged.fixMethod,
 			installPlacement: merged.installPlacement,
 		};
+		if (merged.labelKind !== "size") {
+			delete sewingSpec.sizePipMm;
+		}
 		const materialType = syncMaterialTypeFromTaxonomy(merged);
 		patchSelected({
 			materialType,
@@ -70,8 +82,6 @@ export function BlankLabelTaxonomyFields({
 		});
 	}
 
-	const showFoldBack = showsFoldBackMmField(taxonomy.wovenFoldMethod);
-	const showCenter = showsCenterFoldMmField(taxonomy.wovenFoldMethod);
 	const foldFixHint = foldFixPairHint(
 		taxonomy.wovenFoldMethod,
 		taxonomy.fixMethod,
@@ -122,7 +132,7 @@ export function BlankLabelTaxonomyFields({
 						}}
 					>
 						<option value="">选择材料…</option>
-						{materialOptions.map((m) => (
+						{materialChoices.map((m) => (
 							<option key={m.id} value={m.id}>
 								{m.name}
 							</option>
@@ -231,42 +241,6 @@ export function BlankLabelTaxonomyFields({
 				</p>
 			</div>
 
-			{showFoldBack ? (
-				<label className="block text-[length:var(--text-mark)] text-brown">
-					Fold Back (mm)
-					<input
-						type="number"
-						className="mt-0.5 w-full border border-line bg-paper px-2 py-1 text-ink"
-						value={selected.sewingSpec?.foldBackMm ?? ""}
-						onChange={(e) =>
-							patchSelected({
-								sewingSpec: {
-									...selected.sewingSpec,
-									foldBackMm: Number(e.target.value) || 0,
-								},
-							})
-						}
-					/>
-				</label>
-			) : null}
-			{showCenter ? (
-				<label className="block text-[length:var(--text-mark)] text-brown">
-					中心折位置 (mm，距顶)
-					<input
-						type="number"
-						className="mt-0.5 w-full border border-line bg-paper px-2 py-1 text-ink"
-						value={selected.sewingSpec?.foldBackMm ?? ""}
-						onChange={(e) =>
-							patchSelected({
-								sewingSpec: {
-									...selected.sewingSpec,
-									foldBackMm: Number(e.target.value) || 0,
-								},
-							})
-						}
-					/>
-				</label>
-			) : null}
 		</div>
 	);
 }

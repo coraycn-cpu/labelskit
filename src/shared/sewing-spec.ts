@@ -9,6 +9,8 @@ import {
 	foldDisplayFromTaxonomy,
 	legacyMaterialTypeFromTaxonomy,
 	mergeTaxonomy,
+	showsCenterFoldMmField,
+	showsFoldBackMmField,
 	type FixMethod,
 	type InstallPlacement,
 	type LabelKind,
@@ -254,6 +256,35 @@ export function sewingShapeFor(materialType: MaterialType): ProductSewingShape {
 	return SEWING_SHAPES[materialType];
 }
 
+export type BlankLabelMillimeterField = {
+	key: "foldBackMm" | "sizePipMm" | "seamAllowanceMm";
+	label: string;
+};
+
+/** 后台空白标按标种和折法显示的毫米参数。 */
+export function blankLabelAdminMillimeterFields(
+	labelKind: LabelKind,
+	fold: WovenFoldMethod,
+): BlankLabelMillimeterField[] {
+	const fields: BlankLabelMillimeterField[] = [];
+	if (labelKind === "size") {
+		fields.push({ key: "sizePipMm", label: "Size Pip（可见高 mm）" });
+		fields.push({ key: "foldBackMm", label: "顶缝折回 (mm)" });
+	} else if (showsCenterFoldMmField(fold)) {
+		fields.push({ key: "foldBackMm", label: "中心折位置 (mm，距顶)" });
+	} else if (showsFoldBackMmField(fold)) {
+		fields.push({
+			key: "foldBackMm",
+			label: labelKind === "care" ? "折位余量 (mm)" : "Fold Back (mm)",
+		});
+	}
+	fields.push({
+		key: "seamAllowanceMm",
+		label: labelKind === "care" ? "顶缝余量 (mm)" : "缝份 (mm)",
+	});
+	return fields;
+}
+
 export function blankLabelSizeConstraints(
 	materialType: MaterialType,
 	sewing: TemplateSewingSpecValues,
@@ -354,11 +385,7 @@ export function defaultTemplateSewingSpec(
 				finishedHeightMm: 50,
 				foldBackMm: 6,
 				seamAllowanceMm: 8,
-				sizePresets: [
-					{ label: "10×40", widthMm: 10, heightMm: 40 },
-					{ label: "12×50", widthMm: 12, heightMm: 50 },
-					{ label: "15×60", widthMm: 15, heightMm: 60 },
-				],
+				sizePresets: [{ label: "12×50", widthMm: 12, heightMm: 50 }],
 			};
 		case "single_end_main_label":
 			return {
@@ -367,11 +394,7 @@ export function defaultTemplateSewingSpec(
 				finishedHeightMm: 50,
 				foldBackMm: 8,
 				seamAllowanceMm: 3,
-				sizePresets: [
-					{ label: "10×40", widthMm: 10, heightMm: 40 },
-					{ label: "12×50", widthMm: 12, heightMm: 50 },
-					{ label: "15×55", widthMm: 15, heightMm: 55 },
-				],
+				sizePresets: [{ label: "12×50", widthMm: 12, heightMm: 50 }],
 			};
 		case "single_end_size_label":
 			return {
@@ -381,11 +404,7 @@ export function defaultTemplateSewingSpec(
 				sizePipMm: 18,
 				foldBackMm: 6,
 				seamAllowanceMm: 3,
-				sizePresets: [
-					{ label: "12×20", widthMm: 12, heightMm: 20 },
-					{ label: "15×25", widthMm: 15, heightMm: 25 },
-					{ label: "18×30", widthMm: 18, heightMm: 30 },
-				],
+				sizePresets: [{ label: "15×25", widthMm: 15, heightMm: 25 }],
 			};
 		case "single_end_care_label":
 			return {
@@ -394,11 +413,7 @@ export function defaultTemplateSewingSpec(
 				finishedHeightMm: 60,
 				foldBackMm: 10,
 				seamAllowanceMm: 8,
-				sizePresets: [
-					{ label: "20×50", widthMm: 20, heightMm: 50 },
-					{ label: "22×60", widthMm: 22, heightMm: 60 },
-					{ label: "25×80", widthMm: 25, heightMm: 80 },
-				],
+				sizePresets: [{ label: "22×60", widthMm: 22, heightMm: 60 }],
 			};
 	}
 }

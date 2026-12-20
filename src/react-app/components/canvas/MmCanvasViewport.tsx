@@ -40,6 +40,7 @@ import {
 	type CanvasElementKey,
 } from "../../../shared/canvas-element-layout";
 import { deriveEditableRegionMm, hasPrintableEditableRegion } from "../../../shared/canvas-editable-region";
+import { sewGuideEdgeForFix } from "../../../shared/woven-taxonomy";
 import { suiteLayoutOffsetMm } from "../../lib/canvas-ui-storage";
 import { TextStyleControls } from "./TextStyleControls";
 import { EditableRegionContent } from "./EditableRegionContent";
@@ -859,14 +860,27 @@ function CanvasLabelItem({
 		if (!rect) return;
 
 		startSurfaceDrag(e, (ev) => {
+			const localX = (ev.clientX - rect.left) / pxPerMm;
 			const localY = (ev.clientY - rect.top) / pxPerMm;
 			if (kind === "fold") {
 				const ratio = Math.min(0.85, Math.max(0.15, localY / h));
 				onParamsChange({ foldLineRatio: ratio });
-			} else {
-				const offset = Math.min(h * 0.4, Math.max(0, localY));
-				onParamsChange({ sewGuideOffsetMm: offset });
+				return;
 			}
+			const edge = sewGuideEdgeForFix(
+				p.wovenTaxonomy?.fixMethod ??
+					(item.materialType === "double_end_main_label" ? "double_end_sew" : "top_sew"),
+			);
+			const raw =
+				edge === "bottom"
+					? h - localY
+					: edge === "left"
+						? localX
+						: edge === "right"
+							? w - localX
+							: localY;
+			const limit = edge === "left" || edge === "right" ? w * 0.4 : h * 0.4;
+			onParamsChange({ sewGuideOffsetMm: Math.min(limit, Math.max(0, raw)) });
 		});
 	};
 
@@ -1158,15 +1172,58 @@ function CanvasLabelItem({
 							style={{ top: `${p.foldLineRatio * 100}%` }}
 						/>
 					) : null}
-					<div
-						data-guide-handle={guidesEditable ? "sew" : undefined}
-						role={guidesEditable ? "slider" : undefined}
-						aria-label={`车缝边 上缘偏移 ${Math.round(p.sewGuideOffsetMm * 10) / 10} mm`}
-						title={`车缝边上缘偏移 ${Math.round(p.sewGuideOffsetMm * 10) / 10} mm`}
-						onPointerDown={(e) => startGuideDrag(e, "sew")}
-						className={`absolute inset-x-1 -mt-2 h-4 border-t border-dashed border-line/50 ${guidesEditable ? "cursor-row-resize" : "pointer-events-none"}`}
-						style={{ top: mmToPx(p.sewGuideOffsetMm) }}
-					/>
+					{(() => {
+						const edge = sewGuideEdgeForFix(
+							p.wovenTaxonomy?.fixMethod ??
+								(item.materialType === "double_end_main_label"
+									? "double_end_sew"
+									: "top_sew"),
+						);
+						if (edge === "none") return null;
+						const offset = mmToPx(p.sewGuideOffsetMm);
+						const label = `车缝边偏移 ${Math.round(p.sewGuideOffsetMm * 10) / 10} mm`;
+						const drag = guidesEditable && (edge === "top" || edge === "bottom" || edge === "left" || edge === "right");
+						const handle = drag ? "sew" : undefined;
+						const lineClass = `absolute border-dashed border-line/50 ${drag ? "" : "pointer-events-none"}`;
+						if (edge === "both_ends" || edge === "four") {
+							return (
+								<>
+									<div className={`${lineClass} pointer-events-none inset-y-1 -ml-2 w-4 border-l`} style={{ left: offset }} aria-hidden />
+									<div className={`${lineClass} pointer-events-none inset-y-1 -mr-2 w-4 border-r`} style={{ right: offset }} aria-hidden />
+									{edge === "four" ? (
+										<>
+											<div className={`${lineClass} pointer-events-none inset-x-1 -mt-2 h-4 border-t`} style={{ top: offset }} aria-hidden />
+											<div className={`${lineClass} pointer-events-none inset-x-1 -mb-2 h-4 border-b`} style={{ bottom: offset }} aria-hidden />
+										</>
+									) : null}
+								</>
+							);
+						}
+						if (edge === "left" || edge === "right") {
+							return (
+								<div
+									data-guide-handle={handle}
+									role={drag ? "slider" : undefined}
+									aria-label={label}
+									title={label}
+									onPointerDown={(e) => startGuideDrag(e, "sew")}
+									className={`${lineClass} inset-y-1 w-4 ${edge === "left" ? "-ml-2 border-l" : "-mr-2 border-r"} ${drag ? "cursor-col-resize" : ""}`}
+									style={edge === "left" ? { left: offset } : { right: offset }}
+								/>
+							);
+						}
+						return (
+							<div
+								data-guide-handle={handle}
+								role={drag ? "slider" : undefined}
+								aria-label={label}
+								title={label}
+								onPointerDown={(e) => startGuideDrag(e, "sew")}
+								className={`${lineClass} inset-x-1 h-4 ${edge === "bottom" ? "-mb-2 border-b" : "-mt-2 border-t"} ${drag ? "cursor-row-resize" : ""}`}
+								style={edge === "bottom" ? { bottom: offset } : { top: offset }}
+							/>
+						);
+					})()}
 				</>
 			) : null}
 			{frameEditable ? (
