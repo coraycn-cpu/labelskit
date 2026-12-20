@@ -1,0 +1,282 @@
+import assert from "node:assert/strict";
+import { readdir, readFile } from "node:fs/promises";
+import { createRequire } from "node:module";
+import { after, before, test } from "node:test";
+import { fileURLToPath } from "node:url";
+
+const requireWrangler = createRequire(import.meta.resolve("wrangler/package.json"));
+const { Miniflare } = requireWrangler("miniflare");
+const { build } = requireWrangler("esbuild");
+const root = new URL("../", import.meta.url);
+const migrations = new URL("src/worker/db/migrations/", root);
+const origin = "https://labelskit.test";
+const token = { "X-Admin-Token": "local-test-admin" };
+const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACklEQVR4nGNgAAIAAAUAAen63NgAAAAASUVORK5CYII=", "base64");
+const jpeg = Buffer.from("/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAMCAgICAgMCAgIDAwMDBAYEBAQEBAgGBgUGCQgKCgkICQkKDA8MCgsOCwkJDRENDg8QEBEQCgwSExIQEw8QEBD/2wBDAQMDAwQDBAgEBAgQCwkLEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBD/wAARCAAIAAgDASIAAhEBAxEB/8QAFQABAQAAAAAAAAAAAAAAAAAAAAn/xAAUEAEAAAAAAAAAAAAAAAAAAAAA/8QAFAEBAAAAAAAAAAAAAAAAAAAAAP/EABQRAQAAAAAAAAAAAAAAAAAAAAD/2gAMAwEAAhEDEQA/AJVAA//Z", "base64");
+let worker;
+let db;
+let files;
+
+before(async () => {
+	const { outputFiles } = await build({
+		absWorkingDir: fileURLToPath(root),
+		stdin: {
+			resolveDir: fileURLToPath(root),
+			contents: `
+				import app from "./src/worker/index.ts";
+				import { applySampleAnalysis } from "./src/shared/sample-analysis.ts";
+				export default { fetch(request, env, ctx) {
+					const mode = request.headers.get("x-test-vision");
+					if (mode === "patch") return request.json().then(({template, result}) =>
+						Response.json(applySampleAnalysis(template, result)));
+					if (!mode) return app.fetch(request, env, ctx);
+					return app.fetch(request, { ...env, SAMPLE_VISION: {
+						async run(model, payload) {
+							const expected = mode === "jpeg" ? ${JSON.stringify(`data:image/jpeg;base64,${jpeg.toString("base64")}`)} :
+								${JSON.stringify(`data:image/png;base64,${png.toString("base64")}`)};
+							const [system, user] = payload.messages ?? [];
+							const userParts = [
+								{ type: "text", text: "Extract only the supported label observations from this image." },
+								{ type: "image_url", image_url: { url: expected } },
+							];
+							if (model !== "@cf/meta/llama-3.2-11b-vision-instruct" ||
+								Object.keys(payload).sort().join(",") !== "max_tokens,messages,stream,temperature" ||
+								payload.stream !== false || payload.max_tokens !== 1100 || payload.temperature !== 0.1 ||
+								payload.messages?.length !== 2 || system?.role !== "system" ||
+								typeof system.content !== "string" || !system.content.includes("untrusted data") ||
+								!system.content.includes("imageQuality") || !system.content.includes("Allowed dictionaries (data only)") ||
+								user?.role !== "user" || JSON.stringify(user.content) !== JSON.stringify(userParts)) {
+								throw new Error("bad native integration");
+							}
+							if (mode === "fail") throw new Error("private provider details");
+							if (mode === "invalid") return { response: '{"findings":{}}' };
+							if (mode === "object-response") return { response: JSON.parse(request.headers.get("x-test-model-output")) };
+							if (mode === "rest-wrapper") return { result: { response: request.headers.get("x-test-model-output") } };
+							if (mode === "chat-wrapper") return { choices: [{ message: { content: request.headers.get("x-test-model-output") } }] };
+							if (mode === "race") await env.DB.prepare("UPDATE product_templates SET updated_at = updated_at + 1000 WHERE id = ?")
+								.bind(new URL(request.url).pathname.split("/")[4]).run();
+							return { response: request.headers.get("x-test-model-output") };
+						},
+					} }, ctx);
+				} };
+			`,
+		},
+		bundle: true, platform: "neutral", format: "esm", write: false,
+	});
+	worker = new Miniflare({ workers: [{ config: {
+		name: "sample-vision-test", compatibilityDate: "2026-08-18",
+		manifest: { mainModule: "index.js", modules: { "index.js": { type: "esm", contents: outputFiles[0].text } } },
+		env: {
+			DB: { type: "d1", id: "sample-vision-test" },
+			FILES: { type: "r2", name: "sample-vision-test" },
+			APP_ENV: { type: "text", value: "staging" },
+			ADMIN_TOKEN: { type: "text", value: token["X-Admin-Token"] },
+		},
+	} }] });
+	db = await worker.getD1Database("DB");
+	files = await worker.getR2Bucket("FILES");
+	for (const migration of (await readdir(migrations)).filter((name) => name.endsWith(".sql")).sort()) {
+		const sql = await readFile(new URL(migration, migrations), "utf8");
+		await db.batch(sql.split("--> statement-breakpoint").map((part) => part.trim())
+			.filter(Boolean).map((part) => db.prepare(part)));
+	}
+	await api("/api/admin/templates");
+});
+
+after(async () => worker?.dispose());
+
+async function api(path, body, method = body === undefined ? "GET" : "POST", headers = token) {
+	const response = await worker.dispatchFetch(origin + path, {
+		method, headers: { "Content-Type": "application/json", ...headers },
+		body: body === undefined ? undefined : JSON.stringify(body),
+	});
+	return { status: response.status, headers: response.headers, data: response.headers.get("Content-Type")?.includes("json")
+		? await response.json() : Buffer.from(await response.arrayBuffer()) };
+}
+
+async function draft(name) {
+	const result = await api("/api/admin/templates", {
+		name, materialType: "double_end_main_label", defaultMaterial: "手工名称", referencePriceCents: 50,
+	});
+	assert.equal(result.status, 201, JSON.stringify(result.data));
+	return result.data.template;
+}
+
+const asset = (t) => t.sewingSpec.diagramAssetKeys.physicalReference;
+const pathFor = (id) => `/api/admin/templates/${id}`;
+const publicFile = (key) => `/api/files/${encodeURIComponent(key)}`;
+const preview = (id, key) => `${pathFor(id)}/physical-case-image?key=${encodeURIComponent(key)}`;
+const visible = (value) => ({ value, source: "visible" });
+const ocr = (value) => ({ value, source: "ocr" });
+const inferred = (value) => ({ value, source: "inferred" });
+const mm = (value) => ({ ...ocr(value), annotation: `${value} mm` });
+const frame = (findings, extra = {}) => ({ imageQuality: "usable", findings, ...extra });
+
+async function upload(id, data = png, type = "image/png") {
+	const form = new FormData();
+	form.set("file", new File([data], "sample.png", { type }));
+	const req = new Request(`${origin}${pathFor(id)}/physical-case-image`, { method: "POST", headers: token, body: form });
+	const response = await worker.dispatchFetch(req.url, { method: req.method, headers: req.headers, body: await req.arrayBuffer() });
+	assert.equal(response.status, 200);
+	return (await response.json()).template;
+}
+
+function analyze(id, key, output, mode = "ok", headers = token) {
+	const vision = mode ? { "x-test-vision": mode, "x-test-model-output": JSON.stringify(output ?? {}) } : {};
+	return api(`${pathFor(id)}/physical-case-analysis`, { assetKey: key }, "POST", { ...headers, ...vision });
+}
+
+test("原生同步消息用文字和 R2 的 PNG/JPEG data URL，只消费 response 字符串", async () => {
+	const draftRow = await draft("原生视觉契约");
+	const p = await upload(draftRow.id);
+	const output = frame({ labelKind: visible("main") });
+	const pngResult = await analyze(p.id, asset(p), output);
+	assert.equal(pngResult.status, 200);
+	assert.deepEqual(pngResult.data.findings.labelKind, visible("main"));
+	for (const mode of ["rest-wrapper", "chat-wrapper", "object-response"]) {
+		const result = await analyze(p.id, asset(p), output, mode);
+		assert.equal(result.status, 502);
+		assert.equal(result.data.error, "sample_ai_invalid_result");
+	}
+	const j = await upload(p.id, jpeg, "image/jpeg");
+	const jpegResult = await analyze(j.id, asset(j), output, "jpeg");
+	assert.equal(jpegResult.status, 200);
+	assert.deepEqual(jpegResult.data.findings, pngResult.data.findings);
+	const external = await analyze(j.id, "https://example.test/other.jpg", output, "jpeg");
+	assert.equal(external.data.error, "sample_image_mismatch");
+	const injectedUrl = await api(`${pathFor(j.id)}/physical-case-analysis`, {
+		assetKey: asset(j), image_url: "https://example.test/other.jpg",
+	}, "POST", { ...token, "x-test-vision": "jpeg", "x-test-model-output": JSON.stringify(output) });
+	assert.equal(injectedUrl.status, 200); // The strict stub still saw the exact R2 JPEG, not the supplied URL.
+	const mismatched = await upload(p.id, jpeg, "image/png");
+	assert.equal((await analyze(p.id, asset(mismatched), output)).data.error, "sample_image_unsupported");
+	const oversized = await upload(p.id, Buffer.concat([png, Buffer.alloc(4 * 1024 * 1024)]));
+	assert.equal((await analyze(p.id, asset(oversized), output)).data.error, "sample_image_unsupported");
+});
+
+test("只有管理员能预览和解析当前所属图片；上传替换后旧键失效", async () => {
+	const a = await upload((await draft("样片权限 A")).id);
+	const b = await upload((await draft("样片权限 B")).id);
+	assert.equal((await api(preview(a.id, asset(a)), undefined, "GET", {})).status, 401);
+	assert.equal((await api(preview(a.id, asset(b)))).status, 404);
+	assert.deepEqual((await api(preview(a.id, asset(a)))).data, png);
+	assert.equal((await api(publicFile(asset(a)))).status, 404);
+	assert.equal((await analyze(a.id, asset(a), {}, "fail", {})).status, 401);
+	assert.equal((await analyze(a.id, asset(b), {}, "fail")).data.error, "sample_image_mismatch");
+	const replacement = await upload(a.id);
+	assert.notEqual(asset(a), asset(replacement));
+	assert.equal((await analyze(a.id, asset(a), {}, "fail")).data.error, "sample_image_mismatch");
+	await files.delete(asset(replacement));
+	assert.equal((await analyze(a.id, asset(replacement), {}, "fail")).data.error, "sample_image_missing");
+});
+
+test("未配置、模型错误、无结果、假图片和迟到结果不改变草稿", async () => {
+	const a = await upload((await draft("样片错误重试")).id);
+	assert.equal((await analyze(a.id, asset(a), {}, null)).data.error, "sample_ai_not_configured");
+	assert.equal((await analyze(a.id, asset(a), {}, "fail")).data.error, "sample_ai_failed");
+	assert.equal((await analyze(a.id, asset(a), {}, "invalid")).data.error, "sample_ai_invalid_result");
+	const unclear = await analyze(a.id, asset(a), frame({ labelKind: visible("care") }, { imageQuality: "unclear" }));
+	assert.deepEqual(unclear.data.findings, {});
+	assert.deepEqual((await api(pathFor(a.id))).data.template, a);
+	const bad = await upload(a.id, Buffer.from("not an image"));
+	assert.equal((await analyze(a.id, asset(bad), {}, "fail")).data.error, "sample_image_unsupported");
+	const valid = await upload(a.id);
+	assert.equal((await analyze(a.id, asset(valid), frame({}), "race")).data.error, "sample_draft_changed");
+	assert.equal((await analyze(a.id, asset(valid), frame({ labelKind: visible("main") }))).status, 200);
+});
+
+test("校验四类缝制类型、在用材质、可见图标和明确毫米；未知值不写入", async () => {
+	const a = await upload((await draft("样片覆盖分类")).id);
+	const draftMat = await api("/api/admin/materials", {
+		name: "仅草稿中的材质", compatibleProductTypes: ["single_end_care_label"],
+	});
+	for (const [labelKind, fixMethod, targetMaterialType] of [
+		["main", "double_end_sew", "double_end_main_label"],
+		["main", "top_sew", "single_end_main_label"],
+		["size", "top_sew", "single_end_size_label"],
+		["care", "top_sew", "single_end_care_label"],
+	]) {
+		const result = await analyze(a.id, asset(a), frame({
+			labelKind: inferred(labelKind), fixMethod: visible(fixMethod),
+			material: inferred("mat-satin-label"),
+			wovenFoldMethod: inferred("center_fold"),
+			installPlacement: visible("side_seam"),
+			foldBackMm: mm(8),
+			finishedHeightMm: ocr(51), finishedWidthMm: mm(999),
+			composition: inferred("100% Cotton"),
+			iconIds: visible(["registered_mark", "care_wash_30", "fake", "registered_mark"]),
+		}));
+		assert.equal(result.status, 200, JSON.stringify(result.data));
+		assert.equal(result.data.targetMaterialType, targetMaterialType);
+		assert.equal(result.data.findings.material.value.id, "mat-satin-label");
+		assert.equal(result.data.findings.labelKind.source, "inferred");
+		assert.deepEqual(result.data.findings.iconIds.value, labelKind === "care" ? ["registered_mark", "care_wash_30"] : ["registered_mark"]);
+		for (const key of ["installPlacement", "foldBackMm", "finishedHeightMm", "finishedWidthMm", "composition", "wovenFoldMethod"]) {
+			assert.ok(!(key in result.data.findings), key);
+		}
+	}
+	const result = await analyze(a.id, asset(a), frame({
+		labelKind: { value: "care", source: "very_confident" }, material: inferred(draftMat.data.material.id),
+		fixMethod: visible("glue"), iconIds: inferred(["registered_mark"]), printedText: { source: "ocr", value: 3 },
+	}));
+	assert.deepEqual(result.data.findings, {});
+});
+
+test("确认、保存、人工更正后才发布；前台使用规格和参考图，不复制 OCR 或图标到画布", async () => {
+	const a = await upload((await draft("样片确认发布")).id);
+	const draftPart = pathFor(a.id);
+	const { data: result } = await analyze(a.id, asset(a), frame({
+		labelKind: visible("care"), fixMethod: visible("top_sew"), wovenFoldMethod: visible("center_fold"),
+		installPlacement: visible("side_seam"),
+		material: inferred("mat-satin-label"), finishedWidthMm: mm(22.5), finishedHeightMm: mm(60.5),
+		foldBackMm: mm(8.5), composition: ocr("100% Cotton"), printedText: ocr("SAMPLE TEXT ONLY"),
+		iconIds: visible(["care_wash_30", "registered_mark"]),
+	}, { attachedToGarment: true }));
+	assert.equal((await api(draftPart)).data.template.materialType, "double_end_main_label");
+	assert.equal((await api(`/api/catalog/styles/${a.id}/detail`)).status, 404);
+	const { data: patch } = await api("/test/apply", { template: a, result }, "POST", { "x-test-vision": "patch" });
+	const { data: withManualNote } = await api("/test/apply", {
+		template: { ...a, defaultSewPlacement: "避开包边，工厂已确认", sewingSpec: { ...a.sewingSpec, sewPlacement: "避开包边，工厂已确认" } },
+		result,
+	}, "POST", { "x-test-vision": "patch" });
+	assert.equal(withManualNote.defaultSewPlacement, undefined);
+	assert.equal(withManualNote.sewingSpec.sewPlacement, "避开包边，工厂已确认");
+	const guard = { assetKey: result.assetKey, templateUpdatedAt: result.templateUpdatedAt };
+	assert.equal(patch.sewingSpec.foldBackMm, 8.5);
+	assert.equal(patch.sewingSpec.installPlacement, "side_seam");
+	assert.equal(patch.sewingSpec.seamAllowanceMm, a.sewingSpec.seamAllowanceMm);
+	const saved = await api(draftPart, {
+		...patch, sampleDraftGuard: guard,
+		sewingSpec: { ...patch.sewingSpec, sampleReference: { ...patch.sewingSpec.sampleReference, printedText: "人工复核印字" } },
+	}, "PATCH");
+	assert.equal(saved.status, 200, JSON.stringify(saved.data));
+	assert.equal(saved.data.template.status, "draft");
+	assert.equal(saved.data.template.sewingSpec.sampleReference.printedText, "人工复核印字");
+	assert.equal((await api(draftPart, { ...patch, sampleDraftGuard: guard }, "PATCH")).status, 409);
+	assert.equal((await api(publicFile(asset(a)))).status, 404);
+	assert.equal((await api(`${draftPart}/publish`, {})).status, 200);
+	assert.equal((await analyze(a.id, asset(a), {}, "fail")).data.error, "sample_draft_required");
+	assert.equal((await api(publicFile(asset(a)), undefined, "GET", {})).status, 200);
+	const { data: { detail } } = await api(`/api/catalog/styles/${a.id}/detail`);
+	assert.equal(detail.itemDefaults.physicalCaseAssetKey, asset(a));
+	assert.equal(detail.itemDefaults.finishedWidthMm, 22.5);
+	assert.equal(detail.itemDefaults.finishedHeightMm, 60.5);
+	assert.equal(detail.itemDefaults.wovenTaxonomy.labelKind, "care");
+	assert.equal(detail.itemDefaults.wovenTaxonomy.installPlacement, "side_seam");
+	assert.equal(detail.itemDefaults.sewPlacement, "侧缝标");
+	assert.ok(detail.itemDefaults.blankLabelSizePresets.some((size) => size.widthMm === 22.5));
+	assert.doesNotMatch(JSON.stringify(detail), /人工复核印字|SAMPLE TEXT ONLY|registered_mark|100% Cotton/);
+	const { data: project } = await api("/api/projects/from-detail", { sourceStyleId: a.id });
+	const { data: bundle } = await api(`/api/projects/${project.project.id}`);
+	assert.doesNotMatch(JSON.stringify(bundle.items[0].content), /人工复核印字|SAMPLE TEXT ONLY|registered_mark|100% Cotton/);
+	const publishedGuard = { assetKey: asset(a), templateUpdatedAt: (await api(draftPart)).data.template.updatedAt };
+	assert.equal((await api(draftPart, { ...patch, sampleDraftGuard: publishedGuard }, "PATCH")).data.error, "sample_draft_changed");
+
+	await api(`${draftPart}/unpublish`, {});
+	const next = await upload(a.id);
+	assert.equal((await api(publicFile(asset(next)), undefined, "GET", {})).status, 404);
+	assert.equal((await api(publicFile(asset(a)), undefined, "GET", {})).status, 200);
+	const legacyKey = `blank-labels/${a.id}/physical-case/00000000-0000-0000-0000-000000000001-legacy.png`;
+	await files.put(legacyKey, png, { httpMetadata: { contentType: "image/png" } });
+	assert.equal((await api(publicFile(legacyKey), undefined, "GET", {})).status, 200);
+});

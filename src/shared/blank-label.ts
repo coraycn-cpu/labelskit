@@ -10,6 +10,20 @@ import type { TemplateSewingSpecValues } from "./sewing-spec";
 /** 与 sewing-spec diagramSlots 中「实物参考图」键一致 */
 export const BLANK_LABEL_PHYSICAL_CASE_SLOT = "physicalReference";
 
+/** New samples are private until first publication; older R2 URLs keep their original behavior. */
+export const PRIVATE_SAMPLE_SCOPE = "v2";
+
+export function privateSampleTemplateId(key: string): string | undefined {
+	const match = /^blank-labels\/([^/]+)\/physical-case\/([^/]+)\//.exec(key);
+	return match?.[2] === PRIVATE_SAMPLE_SCOPE ? match[1] : undefined;
+}
+
+export function publishSampleAsset(sewing: TemplateSewingSpecValues): TemplateSewingSpecValues {
+	const key = physicalCaseAssetKeyFromSpec(sewing);
+	if (!key || !privateSampleTemplateId(key) || sewing.publicSampleAssetKeys?.includes(key)) return sewing;
+	return { ...sewing, publicSampleAssetKeys: [...(sewing.publicSampleAssetKeys ?? []), key] };
+}
+
 export const BLANK_LABEL_ADMIN_SECTION = "空白标";
 export const BLANK_LABEL_LIST_TITLE = "空白标列表";
 export const BLANK_LABEL_CREATE_LABEL = "新建空白标";

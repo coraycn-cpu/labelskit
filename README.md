@@ -31,6 +31,16 @@
 
 确认保存后，在「预览生产工单」按件下载 SVG，与工单一起交付。SVG 是按毫米输出的成品正面，不是展开刀版；折叠件需由工厂确认展开、背面和折回版位。文字未转曲也未嵌入字体，需确认字体与换行。支持的 PNG/JPEG 会内嵌；缺失或不兼容素材以导出提示为准。若模板参数无法确认正面可印区，只暂停该件 SVG，既有 JSON 导出和人工确认流程仍可使用。
 
+## 后台空白标：实样图 AI 解析
+
+在空白标草稿中上传并预览图片，点击「AI 自动解析」，核对建议及当前值后点「确认并填入草稿」。随后可编辑表单、手工填写未识别项、保存，并使用现有发布检查和发布按钮。新上传的草稿图在发布前需要管理员权限；曾发布的图可继续用于已有项目，旧版图片链接也保持兼容。印字、印刷成分及已有图标保存为运营参考，不会随模板变成客户画布或工厂稿的图文。
+
+AI 解析默认关闭，不影响手工上传。部署责任人确认当前 Cloudflare 账户的 Workers AI 权限、用量和费用政策，并接受 [Meta 模型条款](https://developers.cloudflare.com/workers-ai/models/llama-3.2-11b-vision-instruct/) 后，才在要启用的 `wrangler.jsonc` 环境（优先独立 staging）加入 `"ai": { "binding": "SAMPLE_VISION" }`，运行 `bun run cf-typegen` 并按既有发布流程部署。无需外部密钥；不会自动接受模型条款，也不会自动回退到其他服务。Workers Free 和 Paid 都有每日免费分配，但 [Paid 超出额度可能计费](https://developers.cloudflare.com/workers-ai/platform/pricing/)，启用前需核实。隔离测试使用替身绑定验证接口，并不代表已完成真实调用。
+
+当前使用 [Cloudflare 模型定义](https://github.com/cloudflare/cloudflare-docs/blob/production/src/content/workers-ai-models/llama-3.2-11b-vision-instruct.json) 的原生同步 `Messages` 输入：用户消息的 `content` 包含文字和 `image_url.url`。后者只能是 Worker 从当前草稿已上传的 R2 字节生成的 data URL，不接收外部 HTTP(S) URL，也不回退到已弃用的顶层 `image`。只读取 [同步输出的 `response` 字符串](https://developers.cloudflare.com/workers-ai/models/llama-3.2-11b-vision-instruct/sync-output.json)，不解析 OpenAI 兼容或 REST 响应包装。LabelsKit 解析仅接收一张 JPEG 或 PNG，文件最大 4 MiB；这是应用限制，不是该模型公布的图片上限。
+
+实测前，账户所有者先读条款并按 [Cloudflare 官方接受步骤](https://developers.cloudflare.com/workers-ai/guides/tutorials/llama-vision-tutorial/#1-agree-to-metas-license)，在目标账户发送仅含 `{"prompt":"agree"}` 的独立请求。公开 Playground 不需要登录，不能用它确认目标账户的接受状态。接受后如已获准试跑，可用同一账户的 [Workers AI REST API](https://developers.cloudflare.com/workers-ai/get-started/rest-api/) 只发一次原生消息请求，用一张非敏感、清晰的小样片，核对 REST 外层的 `result.response` 是否为可解析字符串。该试跑不需部署、不改商品，只验证模型契约，不代替部署后的绑定验收。
+
 ## 本地开发
 
 要求：Node 22+ 或 [Bun](https://bun.sh)；Cloudflare 账号仅在远程部署时需要。

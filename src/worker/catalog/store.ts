@@ -43,6 +43,8 @@ import { seedRetailGoodsIfEmpty } from "./retail-goods-store";
 import {
 	physicalCaseAssetKeyFromSpec,
 	BLANK_LABEL_PHYSICAL_CASE_SLOT,
+	PRIVATE_SAMPLE_SCOPE,
+	publishSampleAsset,
 } from "../../shared/blank-label";
 import { styleSeed, suiteSeed } from "./seed";
 
@@ -588,7 +590,7 @@ export async function getSuiteByIdOrSlug(
 }
 
 function sanitizeUploadFileName(name: string): string {
-	return name.replace(/[^\w.\-()+\u4e00-\u9fff]/g, "_").slice(0, 120);
+	return name.replace(/[^\w.\-()+\u4e00-\u9fff]/g, "_").replace(/\.{2,}/g, "_").slice(0, 120);
 }
 
 export async function uploadBlankLabelPhysicalCaseImage(
@@ -610,7 +612,7 @@ export async function uploadBlankLabelPhysicalCaseImage(
 	const materialType = migrateLegacyMaterialType(row.materialType);
 	const sewing = parseSewingSpec(row.sewingSpecJson, materialType, row);
 	const safeName = sanitizeUploadFileName(file.name || "physical-case.png");
-	const assetKey = `blank-labels/${templateId}/physical-case/${crypto.randomUUID()}-${safeName}`;
+	const assetKey = `blank-labels/${templateId}/physical-case/${PRIVATE_SAMPLE_SCOPE}/${crypto.randomUUID()}-${safeName}`;
 	await env.FILES.put(assetKey, file.stream(), {
 		httpMetadata: { contentType: type },
 	});
@@ -621,13 +623,22 @@ export async function uploadBlankLabelPhysicalCaseImage(
 			[BLANK_LABEL_PHYSICAL_CASE_SLOT]: assetKey,
 		},
 	};
-	await db
+	const [saved] = await db
 		.update(schema.productTemplates)
 		.set({
-			sewingSpecJson: JSON.stringify(nextSpec),
+			sewingSpecJson: JSON.stringify(row.status === "published" ? publishSampleAsset(nextSpec) : nextSpec),
 			updatedAt: new Date(),
 		})
-		.where(eq(schema.productTemplates.id, templateId));
+		.where(and(
+			eq(schema.productTemplates.id, templateId),
+			eq(schema.productTemplates.sewingSpecJson, row.sewingSpecJson),
+			eq(schema.productTemplates.status, row.status),
+		))
+		.returning({ id: schema.productTemplates.id });
+	if (!saved) {
+		await env.FILES.delete(assetKey).catch(() => undefined);
+		throw new Error("sample_draft_changed");
+	}
 	invalidatePublishedCatalogCache();
 	const updated = await getAdminTemplate(db, templateId);
 	if (!updated) throw new Error("template_not_found");

@@ -4,6 +4,7 @@
  */
 
 import type { MaterialType } from "./catalog";
+import type { SampleReference } from "./sample-analysis";
 import {
 	foldDisplayFromTaxonomy,
 	legacyMaterialTypeFromTaxonomy,
@@ -70,6 +71,10 @@ export interface TemplateSewingSpecValues {
 	sizePresets?: { label: string; widthMm: number; heightMm: number }[];
 	/** 示意图 / 实物参考 R2 keys，按 diagramSlots.key */
 	diagramAssetKeys?: Record<string, string>;
+	/** 运营参考，不用作客户画布内容或工厂稿。 */
+	sampleReference?: SampleReference;
+	/** 已在前台发布过的图片，已有项目可以继续引用。 */
+	publicSampleAssetKeys?: string[];
 }
 
 export const SEWING_SHAPES: Record<MaterialType, ProductSewingShape> = {

@@ -1,5 +1,7 @@
 import type { MaterialType } from "../../shared/catalog";
 import type { DesignItemParams } from "../../shared/design";
+import type { SampleAnalysisResult, SampleDraftGuard } from "../../shared/sample-analysis";
+import type { WovenTaxonomyFields } from "../../shared/woven-taxonomy";
 import type {
 	AdminTemplateBundle,
 	ParameterSchemaRecord,
@@ -16,13 +18,26 @@ const ADMIN_TOKEN_STORAGE = "labelskit:admin-token";
 
 const ADMIN_ERROR_ALIASES: Record<string, string> = {
 	admin_request_failed: "后台请求失败",
+	sample_ai_not_configured: "当前环境未启用实样图 AI 解析，仍可手工填写和发布。",
+	sample_ai_failed: "解析服务暂不可用，可重试或继续手工填写。",
+	sample_ai_timeout: "解析超时，可稍后重试或继续手工填写。",
+	sample_ai_invalid_result: "模型没有返回可校验的结果，可换清晰图片重试。",
+	sample_draft_changed: "草稿或实样图已经变更，请重新打开这份草稿再操作。",
+	sample_draft_required: "仅草稿可以解析实样图。",
+	sample_dimensions_invalid: "成品宽高不在当前缝制类型的规格范围内，请核对后手工填写。",
+	sample_image_mismatch: "此图片不是这份草稿当前的实样图，请重新上传或刷新。",
+	sample_image_missing: "存储中找不到此图片，请重新上传。",
+	sample_image_required: "请先上传实样图。",
+	sample_image_unsupported: "AI 解析支持不超过 4 MB 的真实 JPG 或 PNG，仍可手工填写。",
+	sample_reference_invalid: "实样参考无法保存，请核对图片、文字长度和图标。",
+	sample_taxonomy_invalid: "请先确认草稿中的标种及固定方式。",
 };
 
 export function explainAdminError(message: string): string {
 	if (message.startsWith("admin_request_failed:")) {
 		return `${ADMIN_ERROR_ALIASES.admin_request_failed}（${message.split(":")[1] ?? ""}）`;
 	}
-	return userFacingThrownError(message);
+	return ADMIN_ERROR_ALIASES[message] ?? userFacingThrownError(message);
 }
 
 export function getAdminToken(): string {
@@ -100,7 +115,7 @@ export function createAdminTemplate(body: {
 
 export function updateAdminTemplate(
 	id: string,
-	body: Partial<ProductTemplateRecord>,
+	body: Partial<ProductTemplateRecord> & { sampleDraftGuard?: SampleDraftGuard },
 ): Promise<{ template: ProductTemplateRecord }> {
 	return json(`/api/admin/templates/${encodeURIComponent(id)}`, {
 		method: "PATCH",
@@ -131,6 +146,29 @@ export async function uploadAdminBlankLabelPhysicalCaseImage(
 		throw new Error(body.error ?? `admin_request_failed:${res.status}`);
 	}
 	return { template: body.template! };
+}
+
+export function analyzeAdminBlankLabelSample(
+	id: string,
+	assetKey: string,
+	taxonomy: Pick<WovenTaxonomyFields, "labelKind" | "fixMethod">,
+): Promise<SampleAnalysisResult> {
+	return json(`/api/admin/templates/${encodeURIComponent(id)}/physical-case-analysis`, {
+		method: "POST",
+		body: JSON.stringify({ assetKey, taxonomy }),
+	});
+}
+
+export async function fetchAdminBlankLabelSamplePreview(id: string, key: string, signal: AbortSignal): Promise<Blob> {
+	const res = await fetch(
+		`/api/admin/templates/${encodeURIComponent(id)}/physical-case-image?key=${encodeURIComponent(key)}`,
+		{ headers: adminHeaders(), signal },
+	);
+	if (!res.ok) {
+		const body = (await res.json().catch(() => ({}))) as { error?: string };
+		throw new Error(body.error ?? `admin_request_failed:${res.status}`);
+	}
+	return res.blob();
 }
 
 export function deleteAdminTemplate(id: string): Promise<{ ok: boolean }> {
