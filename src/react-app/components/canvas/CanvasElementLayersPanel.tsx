@@ -62,9 +62,7 @@ interface Props {
 	selectedKey: CanvasElementKey | null;
 	onSelectKey: (key: CanvasElementKey | null) => void;
 	onContentChange: (patch: Partial<ItemContent>) => void;
-	projectId?: string;
-	itemId?: string;
-	onUploadFlowComplete?: () => void;
+	onUploadImage?: (paramKey: string, file: File) => Promise<void>;
 }
 
 const TEXT_FIELDS: Partial<
@@ -101,9 +99,7 @@ export function CanvasElementLayersPanel({
 	selectedKey,
 	onSelectKey,
 	onContentChange,
-	projectId,
-	itemId,
-	onUploadFlowComplete,
+	onUploadImage,
 }: Props) {
 	const c = item.content;
 	const mt = item.materialType;
@@ -144,7 +140,7 @@ export function CanvasElementLayersPanel({
 	);
 
 	const logoParamKey = primaryLogoImageParamKey(productSpec);
-	const uploadReady = Boolean(projectId && itemId && onUploadFlowComplete);
+	const uploadReady = Boolean(onUploadImage);
 	const textSlotCount = layerKeys.filter(
 		(k) => canvasElementPanelKind(k) === "text",
 	).length;
@@ -301,28 +297,24 @@ export function CanvasElementLayersPanel({
 	const backIndex = layerKeys.length - 1;
 
 	function rowMainContent(key: CanvasElementKey) {
-		if (key === "logoImage" && logoParamKey && uploadReady) {
+		if (key === "logoImage" && logoParamKey && onUploadImage) {
 			return (
 				<InlineParamImageControl
-					projectId={projectId!}
-					itemId={itemId!}
 					paramKey={logoParamKey}
 					content={c}
-					onUpdated={onUploadFlowComplete!}
+					onUpload={onUploadImage}
 					emptyLabel="上传图片"
 					replaceLabel="更换"
 				/>
 			);
 		}
-		if (isExtraIconElementKey(key) && uploadReady) {
+		if (isExtraIconElementKey(key) && onUploadImage) {
 			const slotId = extraIconSlotIdFromElementKey(key);
 			return (
 				<InlineParamImageControl
-					projectId={projectId!}
-					itemId={itemId!}
 					paramKey={extraIconParamKey(slotId)}
 					content={c}
-					onUpdated={onUploadFlowComplete!}
+					onUpload={onUploadImage}
 					emptyLabel="上传图片"
 					replaceLabel="更换"
 				/>

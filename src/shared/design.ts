@@ -146,6 +146,11 @@ export interface CreateProjectFromSuiteBody {
 	itemParams?: Partial<DesignItemParams>;
 }
 
+export interface CreateProjectFromSelectionBody {
+	/** 已发布样式的 ID，主唛、码标、洗标各一款。 */
+	items: Array<{ styleId: string }>;
+}
+
 export interface CreateProjectFromCustomBody {
 	materialType: MaterialType;
 	projectContext?: Partial<DesignProjectContext>;
@@ -217,12 +222,15 @@ export interface DesignItemRecord {
 	name: string;
 	params: DesignItemParams;
 	content: ItemContent;
+	/** Optimistic save versions, independent of status and of the other field. */
+	saveVersions?: { content: string; params: string };
 	status: string;
 	sortOrder: number;
 }
 
 export interface UpdateDesignItemContentBody {
 	content: Partial<ItemContent>;
+	expectedVersion?: string;
 }
 
 export interface CreateProjectResponse {
@@ -237,10 +245,17 @@ export interface ProjectBundleResponse {
 
 export interface AddProjectItemBody {
 	materialType: MaterialType;
+	/** 指定已发布样式；省略时使用项目原有的快速添加规则。 */
+	styleId?: string;
+}
+
+export interface AddProjectItemResponse extends ProjectBundleResponse {
+	addedItemId: string;
 }
 
 export interface UpdateDesignItemParamsBody {
 	params: Partial<DesignItemParams>;
+	expectedVersion?: string;
 }
 
 export type ProjectOrderStatus =

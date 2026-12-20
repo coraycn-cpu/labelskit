@@ -1,5 +1,10 @@
-import { useEffect, useMemo, useState } from "react";
-import { useSearchParams } from "react-router-dom";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useNavigate, useSearchParams } from "react-router-dom";
+import {
+	SUITE_ROLE_LABELS,
+	SUITE_ROLE_ORDER,
+	type SuiteRole,
+} from "../../shared/suite-roles";
 import {
 	CatalogFilters,
 	type ActiveFilters,
@@ -8,12 +13,18 @@ import { HomeHeroPoster } from "../components/HomeHeroPoster";
 import { ProcessSteps } from "../components/ProcessSteps";
 import { StyleCard } from "../components/StyleCard";
 import { SuiteCard } from "../components/SuiteCard";
+import { TemplatePicker } from "../components/TemplatePicker";
 import {
 	explainCatalogError,
 	fetchCatalog,
 	type CatalogListResponse,
 	type CatalogMeta,
+	type StyleCard as StyleCardData,
 } from "../lib/catalog-api";
+import {
+	createProjectFromSelection,
+	explainProjectError,
+} from "../lib/projects-api";
 
 function filtersFromParams(params: URLSearchParams): ActiveFilters {
 	return {
@@ -51,6 +62,111 @@ interface CatalogFetchState {
 	key: string | null;
 	data: CatalogListResponse | null;
 	error: string | null;
+}
+
+function CustomSuiteBuilder() {
+	const navigate = useNavigate();
+	const [role, setRole] = useState<SuiteRole | null>(null);
+	const [selection, setSelection] =
+		useState<Partial<Record<SuiteRole, StyleCardData>>>({});
+	const [submitting, setSubmitting] = useState(false);
+	const pending = useRef(false);
+	const [error, setError] = useState<string | null>(null);
+	const items = SUITE_ROLE_ORDER.flatMap((slot) => {
+		const style = selection[slot];
+		return style ? [{ styleId: style.id }] : [];
+	});
+	const complete = items.length === SUITE_ROLE_ORDER.length;
+	const sourceRole = SUITE_ROLE_ORDER.find((slot) => slot !== role && selection[slot]);
+
+	async function createSuite() {
+		if (!complete || pending.current) return;
+		pending.current = true;
+		setSubmitting(true);
+		setError(null);
+		try {
+			const { project } = await createProjectFromSelection({ items });
+			navigate(`/canvas?projectId=${encodeURIComponent(project.id)}`);
+		} catch (err) {
+			setError(err instanceof Error ? explainProjectError(err.message) : "请重试");
+		} finally {
+			pending.current = false;
+			setSubmitting(false);
+		}
+	}
+
+	return (
+		<section className="rounded-[var(--radius-sm)] border border-line bg-paper p-4">
+			<div className="flex flex-wrap items-center justify-between gap-3">
+				<div>
+					<h2 className="font-display text-[length:var(--text-module)]">
+						自选三件套
+					</h2>
+					<p className="text-[length:var(--text-meta)] text-brown">
+						主唛、码标、洗标各选一款，在同一个画板中定制。
+					</p>
+				</div>
+				<button
+					type="button"
+					aria-expanded={role !== null}
+					aria-controls="custom-suite-picker"
+					disabled={submitting}
+					onClick={() => setRole(role ? null : SUITE_ROLE_ORDER[0])}
+					className="rounded-[var(--radius-sm)] border border-brown px-3 py-2 text-[length:var(--text-meta)] text-ink hover:border-brick hover:text-brick disabled:opacity-50"
+				>
+					{role ? "收起自选" : "自选模板"}
+				</button>
+			</div>
+			<div id="custom-suite-picker">
+				{role ? (
+					<fieldset
+						disabled={submitting}
+						className="mt-4 min-w-0 space-y-4 border-t border-line pt-4"
+					>
+						<legend className="sr-only">选择三件套模板</legend>
+						<div className="grid gap-2 sm:grid-cols-3">
+							{SUITE_ROLE_ORDER.map((slot) => (
+								<button
+									key={slot}
+									type="button"
+									aria-pressed={role === slot}
+									onClick={() => setRole(slot)}
+									className={`min-w-0 rounded-[var(--radius-sm)] border px-3 py-2 text-left text-[length:var(--text-meta)] ${role === slot ? "border-moss bg-moss/10" : "border-line hover:border-brown"}`}
+								>
+									<span className="font-medium text-ink">
+										{SUITE_ROLE_LABELS[slot]}
+									</span>
+									<span className="block wrap-break-word text-brown">
+										{selection[slot]?.name ?? "未选择"}
+									</span>
+								</button>
+							))}
+						</div>
+						<TemplatePicker
+							role={role}
+							sourceStyleId={sourceRole ? selection[sourceRole]?.id : undefined}
+							selectedStyleId={selection[role]?.id}
+							onSelect={(style) => {
+								setSelection((current) => ({ ...current, [role]: style }));
+								setError(null);
+							}}
+						/>
+						{error ? (
+							<p role="alert" className="text-brick">创建套装失败：{error}。</p>
+						) : null}
+						<button
+							type="button"
+							disabled={!complete}
+							onClick={createSuite}
+							className="rounded-[var(--radius-sm)] bg-brick px-4 py-2 text-[length:var(--text-meta)] text-paper hover:opacity-90 disabled:opacity-50"
+						>
+							{submitting ? "正在创建…" : "确认并进入画板"}
+						</button>
+					</fieldset>
+				) : null}
+			</div>
+		</section>
+	);
 }
 
 export function HomePage() {
@@ -125,6 +241,8 @@ export function HomePage() {
 			<HomeHeroPoster />
 
 			<section id="style-library" className="scroll-mt-6 space-y-5">
+				<CustomSuiteBuilder />
+
 				{meta ? (
 					<CatalogFilters
 						meta={meta}

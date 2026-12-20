@@ -1,14 +1,11 @@
 import { useRef, useState } from "react";
 import type { ItemContent } from "../../../shared/item-content";
 import { findParamImage, paramImageFileUrl } from "../../../shared/param-images";
-import { uploadParamImage } from "../../lib/projects-api";
 
 interface Props {
-	projectId: string;
-	itemId: string;
 	paramKey: string;
 	content: ItemContent;
-	onUpdated: () => void;
+	onUpload: (paramKey: string, file: File) => Promise<void>;
 	/** 无图时的按钮文案 */
 	emptyLabel?: string;
 	/** 有图时的按钮文案 */
@@ -16,11 +13,9 @@ interface Props {
 }
 
 export function InlineParamImageControl({
-	projectId,
-	itemId,
 	paramKey,
 	content,
-	onUpdated,
+	onUpload,
 	emptyLabel = "上传",
 	replaceLabel = "更换",
 }: Props) {
@@ -34,8 +29,7 @@ export function InlineParamImageControl({
 		setBusy(true);
 		setError(null);
 		try {
-			await uploadParamImage(projectId, itemId, paramKey, file);
-			onUpdated();
+			await onUpload(paramKey, file);
 		} catch (e) {
 			setError(e instanceof Error ? e.message : "upload_failed");
 		} finally {

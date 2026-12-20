@@ -3,6 +3,7 @@ import {
 	useRef,
 	useState,
 	type CSSProperties,
+	type PointerEvent,
 } from "react";
 import type { DesignItemParams, DesignItemRecord } from "../../../shared/design";
 import {
@@ -38,7 +39,7 @@ import {
 import {
 	type CanvasElementKey,
 } from "../../../shared/canvas-element-layout";
-import { deriveEditableRegionMm } from "../../../shared/canvas-editable-region";
+import { deriveEditableRegionMm, hasPrintableEditableRegion } from "../../../shared/canvas-editable-region";
 import { suiteLayoutOffsetMm } from "../../lib/canvas-ui-storage";
 import { TextStyleControls } from "./TextStyleControls";
 import { EditableRegionContent } from "./EditableRegionContent";
@@ -54,8 +55,10 @@ interface ViewportProps {
 	panY: number;
 	/** CAD：可拖折线/车缝引导线（轻量编辑保持 false） */
 	editableGuides: boolean;
-	/** 轻量编辑：允许拖移物料与角点改成品尺寸；折线/车缝引导线仍只读 */
+	/** 轻量编辑：拖移整枚物料和编辑安全区内容，尺寸和折缝只读 */
 	liteMode?: boolean;
+	/** 手掌工具：主指针平移，可用于触屏。 */
+	panMode?: boolean;
 	previewMode?: PreviewRenderMode;
 	itemPositions: Record<string, CanvasItemPosition>;
 	onViewportChange: (next: {
@@ -79,6 +82,34 @@ interface ViewportProps {
 }
 
 type ResizeEdge = "n" | "s" | "e" | "w" | "ne" | "nw" | "se" | "sw";
+type SurfacePointer = PointerEvent<HTMLDivElement>;
+type StartSurfaceDrag = (
+	e: SurfacePointer,
+	move: (e: SurfacePointer) => void,
+) => boolean;
+
+const CONTROL_SELECTOR =
+	"input, textarea, select, button, label, a[href], [contenteditable]:not([contenteditable=false]), [data-canvas-chrome]";
+const TEXT_CONTROL_SELECTOR =
+	"input, textarea, select, [contenteditable]:not([contenteditable=false])";
+const BLANK_EXCLUSION_SELECTOR =
+	`${CONTROL_SELECTOR}, [data-canvas-item]:not([data-canvas-active]), [data-canvas-element], [data-item-move-handle], [data-guide-handle], [data-resize-handle]`;
+const DRAG_THRESHOLD_PX = 3;
+const CANVAS_TEXT_FIELDS: Partial<Record<CanvasElementKey, TextStyleField>> = {
+	logoText: "logoText",
+	brandName: "brandName",
+	composition: "composition",
+	careTextZh: "careTextZh",
+	sizeLabel: "sizeLabel",
+};
+
+function isCanvasControl(target: EventTarget | null): boolean {
+	return target instanceof Element && Boolean(target.closest(CONTROL_SELECTOR));
+}
+
+function isCanvasBlank(target: EventTarget): boolean {
+	return target instanceof Element && !target.closest(BLANK_EXCLUSION_SELECTOR);
+}
 
 function mmToPx(mm: number): number {
 	return mm * CANVAS_PX_PER_MM;
@@ -109,6 +140,7 @@ export function MmCanvasViewport({
 	panY,
 	editableGuides,
 	liteMode = true,
+	panMode = false,
 	previewMode = "sewn",
 	itemPositions,
 	onViewportChange,
@@ -116,66 +148,170 @@ export function MmCanvasViewport({
 	onItemPositionChange,
 	onItemParamsChange,
 	onItemContentChange,
-	selectedCanvasElement = null,
+	selectedCanvasElement: controlledCanvasElement,
 	onSelectCanvasElement,
 	resolveProductTypeSpec,
 }: ViewportProps) {
 	const specFor = (materialType: DesignItemRecord["materialType"]) =>
 		resolveProductTypeSpec?.(materialType) ??
 		getProductTypeSpec(materialType);
-	const dragRef = useRef<{ x: number; y: number; panX: number; panY: number } | null>(
-		null,
-	);
 	const surfaceRef = useRef<HTMLDivElement | null>(null);
+	const dragRef = useRef<{
+		pointerId: number;
+		move: (e: SurfacePointer) => void;
+	} | null>(null);
+	const blankPress = useRef<{
+		pointerId: number;
+		x: number;
+		y: number;
+	} | null>(null);
+	const spaceDown = useRef(false);
+	const spaceUsedForPan = useRef(false);
+	const [spaceHeld, setSpaceHeld] = useState(false);
 	const [isPanning, setIsPanning] = useState(false);
+	const [localSelection, setLocalSelection] = useState<{
+		itemId: string | null;
+		key: CanvasElementKey;
+	} | null>(null);
+	const localCanvasElement = localSelection?.itemId === selectedItemId
+		? localSelection.key
+		: null;
+	const selectedCanvasElement =
+		controlledCanvasElement === undefined ? localCanvasElement : controlledCanvasElement;
+
+	function selectCanvasElement(key: CanvasElementKey | null) {
+		if (controlledCanvasElement === undefined) {
+			setLocalSelection(key === null ? null : { itemId: selectedItemId, key });
+		}
+		onSelectCanvasElement?.(key);
+	}
+
+	useEffect(() => {
+		const keyDown = (e: KeyboardEvent) => {
+			if (e.key !== " " || e.defaultPrevented ||
+				(e.target instanceof Element && e.target.closest(TEXT_CONTROL_SELECTOR))) return;
+			const surface = surfaceRef.current;
+			const pointerOverCanvas = surface?.matches(":hover");
+			const focusInCanvas = e.target instanceof Node && surface?.contains(e.target);
+			if (focusInCanvas && isCanvasControl(e.target)) return;
+			if (!pointerOverCanvas && !focusInCanvas) return;
+			e.preventDefault();
+			if (spaceDown.current || e.repeat) return;
+			spaceDown.current = true;
+			spaceUsedForPan.current = false;
+			setSpaceHeld(true);
+		};
+		const clearSpace = () => {
+			spaceDown.current = false;
+			spaceUsedForPan.current = false;
+			setSpaceHeld(false);
+		};
+		const keyUp = (e: KeyboardEvent) => {
+			if (e.key === " ") clearSpace();
+		};
+		const onBlur = () => {
+			clearSpace();
+			const pointerId = dragRef.current?.pointerId;
+			const surface = surfaceRef.current;
+			blankPress.current = null;
+			dragRef.current = null;
+			setIsPanning(false);
+			if (pointerId != null && surface?.hasPointerCapture(pointerId)) {
+				surface.releasePointerCapture(pointerId);
+			}
+		};
+		window.addEventListener("keydown", keyDown);
+		window.addEventListener("keyup", keyUp);
+		window.addEventListener("blur", onBlur);
+		return () => {
+			window.removeEventListener("keydown", keyDown);
+			window.removeEventListener("keyup", keyUp);
+			window.removeEventListener("blur", onBlur);
+		};
+	}, []);
 
 	useEffect(() => {
 		const el = surfaceRef.current;
 		if (!el) return;
 		const onWheelNative = (e: WheelEvent) => {
+			if (dragRef.current || !e.deltaY || isCanvasControl(e.target)) return;
 			e.preventDefault();
 			const delta = e.deltaY > 0 ? -0.08 : 0.08;
-			const nextZoom = Math.min(3, Math.max(0.35, zoom + delta * zoom));
+			const nextZoom = Math.min(3, Math.max(Math.min(0.1, zoom), zoom + delta * zoom));
 			onViewportChange({ zoom: nextZoom });
 		};
 		el.addEventListener("wheel", onWheelNative, { passive: false });
 		return () => el.removeEventListener("wheel", onWheelNative);
 	}, [zoom, onViewportChange]);
 
-	const onPointerDown = (e: React.PointerEvent) => {
-		if (e.button !== 0 && e.button !== 1) return;
-		const target = e.target as HTMLElement;
-		// 材质浮层 / 文字样式条 / 标注等 chrome 不启动平移，也不抢物料命中
-		if (target.closest("[data-canvas-item]")) return;
-		if (target.closest("[data-canvas-chrome]")) return;
-		if (target.closest("[data-guide-handle]")) return;
-		if (target.closest("[data-resize-handle]")) return;
-		e.currentTarget.setPointerCapture(e.pointerId);
-		dragRef.current = { x: e.clientX, y: e.clientY, panX, panY };
-		setIsPanning(true);
+	const startSurfaceDrag: StartSurfaceDrag = (e, move) => {
+		const surface = surfaceRef.current;
+		if (!surface || dragRef.current) return false;
+		e.stopPropagation();
+		e.preventDefault();
+		surface.focus({ preventScroll: true });
+		surface.setPointerCapture(e.pointerId);
+		blankPress.current = null;
+		dragRef.current = { pointerId: e.pointerId, move };
+		return true;
 	};
 
-	const onPointerMove = (e: React.PointerEvent) => {
+	const onPointerDownCapture = (e: SurfacePointer) => {
+		if (isCanvasControl(e.target)) return;
+		const primary = e.button === 0 && e.isPrimary;
+		if (dragRef.current) {
+			e.stopPropagation();
+			e.preventDefault();
+			return;
+		}
+		if (e.button === 1 || (primary && (panMode || spaceDown.current))) {
+			// Capture before item/content handlers can turn this pointer into an edit.
+			const { clientX, clientY } = e;
+			if (startSurfaceDrag(e, (move) => {
+				onViewportChange({
+					panX: panX + move.clientX - clientX,
+					panY: panY + move.clientY - clientY,
+				});
+			})) {
+				if (spaceDown.current) spaceUsedForPan.current = true;
+				setIsPanning(true);
+			}
+		} else if (primary) {
+			blankPress.current = isCanvasBlank(e.target)
+				? { pointerId: e.pointerId, x: e.clientX, y: e.clientY }
+				: null;
+		}
+	};
+
+	const onPointerMove = (e: SurfacePointer) => {
 		const drag = dragRef.current;
-		if (!drag) return;
-		onViewportChange({
-			panX: drag.panX + (e.clientX - drag.x),
-			panY: drag.panY + (e.clientY - drag.y),
-		});
+		if (drag?.pointerId === e.pointerId) drag.move(e);
+		const blank = blankPress.current;
+		if (blank?.pointerId === e.pointerId &&
+			Math.hypot(e.clientX - blank.x, e.clientY - blank.y) >= DRAG_THRESHOLD_PX) {
+			blankPress.current = null;
+		}
 	};
 
-	const onPointerUp = (e: React.PointerEvent) => {
-		dragRef.current = null;
-		setIsPanning(false);
-		try {
-			e.currentTarget.releasePointerCapture(e.pointerId);
-		} catch {
-			/* ignore */
+	const endPointer = (e: SurfacePointer) => {
+		if (dragRef.current?.pointerId === e.pointerId &&
+			(e.type !== "lostpointercapture" || e.target === e.currentTarget)) {
+			dragRef.current = null;
+			setIsPanning(false);
+		}
+		const blank = blankPress.current;
+		if (blank?.pointerId === e.pointerId) {
+			blankPress.current = null;
+			if (e.type === "pointerup" && isCanvasBlank(e.target) &&
+				Math.hypot(e.clientX - blank.x, e.clientY - blank.y) < DRAG_THRESHOLD_PX) {
+				selectCanvasElement(null);
+			}
 		}
 	};
 
 	const worldW = 280;
 	const worldH = 220;
+	const handCursor = isPanning ? "cursor-grabbing" : panMode || spaceHeld ? "cursor-grab" : "";
 
 	const gridStyle = showGrid
 		? {
@@ -219,9 +355,10 @@ export function MmCanvasViewport({
 			</div>
 			<div
 				ref={surfaceRef}
+				tabIndex={-1}
 				role="application"
 				aria-label="毫米画板"
-				className={`absolute touch-none overflow-hidden bg-paper ${isPanning ? "cursor-grabbing" : "cursor-grab"}`}
+				className={`absolute touch-none overflow-hidden bg-paper ${handCursor} ${handCursor ? "[&_[data-canvas-item]]:[cursor:inherit] [&_[data-canvas-element]]:[cursor:inherit] [&_[data-item-move-handle]]:[cursor:inherit]" : ""}`}
 				style={{
 					top: CANVAS_RULER_PX,
 					left: CANVAS_RULER_PX,
@@ -229,10 +366,14 @@ export function MmCanvasViewport({
 					bottom: 0,
 					...gridStyle,
 				}}
-				onPointerDown={onPointerDown}
+				onPointerDownCapture={onPointerDownCapture}
 				onPointerMove={onPointerMove}
-				onPointerUp={onPointerUp}
-				onPointerCancel={onPointerUp}
+				onPointerUp={endPointer}
+				onPointerCancel={endPointer}
+				onLostPointerCapture={endPointer}
+				onPointerLeave={(e) => {
+					if (blankPress.current?.pointerId === e.pointerId) blankPress.current = null;
+				}}
 			>
 				<div
 					className="absolute origin-top-left"
@@ -295,7 +436,12 @@ export function MmCanvasViewport({
 									previewMode={previewMode}
 									showDimensions={showDimensions}
 									dimmed={dimmed}
-									onSelect={() => onSelectItem(item.id)}
+									onSelect={() => {
+										setLocalSelection(null);
+										onSelectItem(item.id);
+									}}
+									startSurfaceDrag={startSurfaceDrag}
+									canActivateWithSpace={() => !spaceUsedForPan.current && !panMode}
 									onMove={(next) =>
 										onItemPositionChange(item.id, next)
 									}
@@ -312,7 +458,7 @@ export function MmCanvasViewport({
 									}
 									onSelectCanvasElement={
 										selected
-											? onSelectCanvasElement
+											? selectCanvasElement
 											: undefined
 									}
 								/>
@@ -613,6 +759,8 @@ function CanvasLabelItem({
 	showDimensions,
 	dimmed,
 	onSelect,
+	startSurfaceDrag,
+	canActivateWithSpace,
 	onMove,
 	onParamsChange,
 	onContentChange,
@@ -632,23 +780,14 @@ function CanvasLabelItem({
 	showDimensions: boolean;
 	dimmed: boolean;
 	onSelect: () => void;
+	startSurfaceDrag: StartSurfaceDrag;
+	canActivateWithSpace: () => boolean;
 	onMove: (next: CanvasItemPosition) => void;
 	onParamsChange: (patch: Partial<DesignItemParams>) => void;
 	onContentChange: (patch: Partial<ItemContent>) => void;
 	selectedCanvasElement: CanvasElementKey | null;
 	onSelectCanvasElement?: (key: CanvasElementKey | null) => void;
 }) {
-	const [selectedTextField, setSelectedTextField] =
-		useState<TextStyleField | null>(null);
-	const canvasElementToTextField: Partial<
-		Record<CanvasElementKey, TextStyleField>
-	> = {
-		logoText: "logoText",
-		brandName: "brandName",
-		composition: "composition",
-		careTextZh: "careTextZh",
-		sizeLabel: "sizeLabel",
-	};
 	const p = withParamDefaults(item.params);
 	const bounds = productSpec.dimensionBounds;
 	const w = p.finishedWidthMm;
@@ -656,23 +795,11 @@ function CanvasLabelItem({
 	const editableRegion = deriveEditableRegionMm(item.materialType, item.params);
 	const visual = item.content.canvasVisual ?? {};
 
-	const allowContentEdit = selected && (guidesEditable || liteMode);
-
-	useEffect(() => {
-		if (!allowContentEdit) {
-			setSelectedTextField(null);
-			onSelectCanvasElement?.(null);
-			return;
-		}
-		const field = selectedCanvasElement
-			? canvasElementToTextField[selectedCanvasElement]
-			: null;
-		setSelectedTextField(field ?? null);
-	}, [
-		allowContentEdit,
-		selectedCanvasElement,
-		onSelectCanvasElement,
-	]);
+	const printableRegion = hasPrintableEditableRegion(editableRegion, w, h);
+	const allowContentEdit = printableRegion && selected && (guidesEditable || liteMode);
+	const selectedTextField = allowContentEdit && selectedCanvasElement
+		? (CANVAS_TEXT_FIELDS[selectedCanvasElement] ?? null)
+		: null;
 	const previewImages = resolveCanvasPreviewImages(item.content, productSpec, {
 		material: p.material,
 		baseColorHex: visual.baseColor,
@@ -724,18 +851,14 @@ function CanvasLabelItem({
 	const pxPerMm = CANVAS_PX_PER_MM * Math.max(zoom, 0.01);
 
 	const startGuideDrag = (
-		e: React.PointerEvent,
+		e: SurfacePointer,
 		kind: "fold" | "sew",
 	) => {
-		if (!guidesEditable) return;
-		e.stopPropagation();
-		e.preventDefault();
-		const el = e.currentTarget as HTMLElement;
-		el.setPointerCapture(e.pointerId);
-		const rect = el.parentElement?.getBoundingClientRect();
+		if (!guidesEditable || e.button !== 0 || !e.isPrimary) return;
+		const rect = e.currentTarget.parentElement?.getBoundingClientRect();
 		if (!rect) return;
 
-		const onMovePtr = (ev: PointerEvent) => {
+		startSurfaceDrag(e, (ev) => {
 			const localY = (ev.clientY - rect.top) / pxPerMm;
 			if (kind === "fold") {
 				const ratio = Math.min(0.85, Math.max(0.15, localY / h));
@@ -744,22 +867,11 @@ function CanvasLabelItem({
 				const offset = Math.min(h * 0.4, Math.max(0, localY));
 				onParamsChange({ sewGuideOffsetMm: offset });
 			}
-		};
-
-		const onUp = () => {
-			el.releasePointerCapture(e.pointerId);
-			window.removeEventListener("pointermove", onMovePtr);
-			window.removeEventListener("pointerup", onUp);
-		};
-
-		window.addEventListener("pointermove", onMovePtr);
-		window.addEventListener("pointerup", onUp);
+		});
 	};
 
-	const startResize = (e: React.PointerEvent, edge: ResizeEdge) => {
-		if (!frameEditable) return;
-		e.stopPropagation();
-		e.preventDefault();
+	const startResize = (e: SurfacePointer, edge: ResizeEdge) => {
+		if (!frameEditable || e.button !== 0 || !e.isPrimary) return;
 		const startX = e.clientX;
 		const startY = e.clientY;
 		const startW = w;
@@ -777,7 +889,7 @@ function CanvasLabelItem({
 				Math.max(bounds.finishedHeightMm.min, v),
 			);
 
-		const onMovePtr = (ev: PointerEvent) => {
+		startSurfaceDrag(e, (ev) => {
 			const dx = (ev.clientX - startX) / pxPerMm;
 			const dy = (ev.clientY - startY) / pxPerMm;
 			let nextW = startW;
@@ -817,57 +929,25 @@ function CanvasLabelItem({
 				expandedWidthMm: expanded.expandedWidthMm,
 				expandedHeightMm: expanded.expandedHeightMm,
 			});
-		};
-
-		const onUp = () => {
-			window.removeEventListener("pointermove", onMovePtr);
-			window.removeEventListener("pointerup", onUp);
-		};
-
-		window.addEventListener("pointermove", onMovePtr);
-		window.addEventListener("pointerup", onUp);
+		});
 	};
 
-	const startMoveDrag = (e: React.PointerEvent) => {
-		const target = e.target as HTMLElement;
-		if (target.closest("[data-resize-handle]")) return;
-		if (target.closest("[data-guide-handle]")) return;
-		if (target.closest("[data-canvas-chrome]")) return;
-		if (target.closest("[data-text-style-toolbar]")) return;
-		if (target.closest("[data-canvas-element]")) return;
-		// 文案/符号就地编辑区不启动拖移，其余命中区可点选并拖移
-		if (target.closest("input, textarea, select, button")) {
-			onSelect();
-			return;
-		}
-		e.stopPropagation();
-		e.preventDefault();
-		onSelect();
-		if (!frameEditable) return;
-		const startX = e.clientX;
-		const startY = e.clientY;
-		const originX = originMm.xMm;
-		const originY = originMm.yMm;
+	const startMoveDrag = (e: SurfacePointer) => {
+		if (e.button !== 0 || !e.isPrimary) return;
+		const { clientX, clientY } = e;
 		let moved = false;
 
-		const onMovePtr = (ev: PointerEvent) => {
-			const dxMm = (ev.clientX - startX) / pxPerMm;
-			const dyMm = (ev.clientY - startY) / pxPerMm;
-			if (!moved && Math.hypot(dxMm, dyMm) < 0.4) return;
+		const started = startSurfaceDrag(e, (ev) => {
+			const dx = ev.clientX - clientX;
+			const dy = ev.clientY - clientY;
+			if (!moved && Math.hypot(dx, dy) < DRAG_THRESHOLD_PX) return;
 			moved = true;
 			onMove({
-				xMm: Math.round((originX + dxMm) * 10) / 10,
-				yMm: Math.round((originY + dyMm) * 10) / 10,
+				xMm: Math.round((originMm.xMm + dx / pxPerMm) * 10) / 10,
+				yMm: Math.round((originMm.yMm + dy / pxPerMm) * 10) / 10,
 			});
-		};
-
-		const onUp = () => {
-			window.removeEventListener("pointermove", onMovePtr);
-			window.removeEventListener("pointerup", onUp);
-		};
-
-		window.addEventListener("pointermove", onMovePtr);
-		window.addEventListener("pointerup", onUp);
+		});
+		if (started && !selected) onSelect();
 	};
 
 	const handleClass =
@@ -894,6 +974,20 @@ function CanvasLabelItem({
 
 	return (
 		<div className="relative">
+			{liteMode || frameEditable ? (
+				<div
+					data-item-move-handle
+					title={`拖动 ${item.name}`}
+					aria-hidden
+					className="absolute right-0 top-full z-30 flex h-7 w-8 origin-top-right cursor-move select-none items-center justify-center rounded-b-sm border border-line bg-paper text-brown hover:bg-linen"
+					style={{ transform: `scale(${1 / Math.max(zoom, 0.01)})` }}
+					onPointerDown={startMoveDrag}
+				>
+					<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor">
+						<path d="M3 5.5h10M3 8h10M3 10.5h10" strokeLinecap="round" />
+					</svg>
+				</div>
+			) : null}
 			{allowContentEdit && selectedTextField && activeTextStyle ? (
 				<div
 					data-canvas-chrome="text-style"
@@ -917,22 +1011,26 @@ function CanvasLabelItem({
 			role="button"
 			tabIndex={0}
 			data-canvas-item
+			data-canvas-active={selected ? "" : undefined}
 			aria-label={`${item.name} ${dimLabel}`}
 			onClick={(e) => {
-				e.stopPropagation();
-				onSelect();
-				setSelectedTextField(null);
-			}}
-			onKeyDown={(e) => {
-				const target = e.target as HTMLElement;
-				if (target.closest("input, textarea, select, button")) return;
-				if (e.key === "Enter" || e.key === " ") {
-					e.preventDefault();
+				if (!selected && e.button === 0 && !isCanvasControl(e.target)) {
 					onSelect();
 				}
 			}}
-			onPointerDown={startMoveDrag}
-			className={`relative block border p-0 text-left ${frameEditable ? "cursor-move" : "cursor-pointer"} ${selected ? "border-line/80 ring-1 ring-brick/20" : "border-line/55 hover:border-line/75"} ${dimmed ? "opacity-40" : ""} ${visual.surfaceFinish === "哑膜" ? "shadow-inner" : ""} ${darkLabel ? "text-paper" : "text-ink"}`}
+			onKeyDown={(e) => {
+				if (e.target === e.currentTarget && e.key === "Enter") {
+					e.preventDefault();
+					if (!selected) onSelect();
+				}
+			}}
+			onKeyUp={(e) => {
+				if (e.target === e.currentTarget && e.key === " " && canActivateWithSpace()) {
+					e.preventDefault();
+					if (!selected) onSelect();
+				}
+			}}
+			className={`relative block border p-0 text-left ${selected ? "border-line/80 ring-1 ring-brick/20" : "cursor-pointer border-line/55 hover:border-line/75"} ${dimmed ? "opacity-40" : ""} ${visual.surfaceFinish === "哑膜" ? "shadow-inner" : ""} ${darkLabel ? "text-paper" : "text-ink"}`}
 			style={{
 				width: mmToPx(w),
 				height: mmToPx(h),
@@ -1141,7 +1239,7 @@ function CanvasLabelItem({
 					/>
 				</>
 			) : null}
-			<div
+			{printableRegion && <div
 				className="absolute overflow-hidden"
 				style={{
 					left: mmToPx(editableRegion.left),
@@ -1161,18 +1259,16 @@ function CanvasLabelItem({
 					logoImageUrl={previewImages.logoUrl}
 					darkSurface={darkLabel}
 					selectedElement={selectedCanvasElement}
-					onSelectElement={(key) => {
-						onSelectCanvasElement?.(key);
-						const field = key
-							? canvasElementToTextField[key]
-							: undefined;
-						setSelectedTextField(field ?? null);
-					}}
+					onSelectElement={(key) => onSelectCanvasElement?.(key)}
 					selectedTextField={selectedTextField}
-					onSelectTextField={setSelectedTextField}
+					onSelectTextField={(field) => {
+						if (field !== "logoNote" && field !== selectedCanvasElement) {
+							onSelectCanvasElement?.(field);
+						}
+					}}
 					onContentChange={onContentChange}
 				/>
-			</div>
+			</div>}
 		</div>
 		</div>
 	);

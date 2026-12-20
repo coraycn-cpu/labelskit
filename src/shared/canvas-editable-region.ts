@@ -17,6 +17,17 @@ export interface EditableRegionResult extends EditableRegionMm {
 	source: EditableRegionSource;
 }
 
+export function hasPrintableEditableRegion(
+	region: EditableRegionMm,
+	width: number,
+	height: number,
+): boolean {
+	return [region.left, region.top, region.width, region.height, width, height].every(Number.isFinite) &&
+		region.width > 0 && region.height > 0 && width > 0 && height > 0 &&
+		Math.max(0, region.left) < Math.min(width, region.left + region.width) &&
+		Math.max(0, region.top) < Math.min(height, region.top + region.height);
+}
+
 /**
  * 从空白标锁定的 params 推算可编辑矩形。
  * 显式字段 `editableRegionMm`（未来后台）优先；否则 safetyInset + foldBack + 车缝引导 + 码标 pip。

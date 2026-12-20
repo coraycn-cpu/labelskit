@@ -4,6 +4,7 @@ import {
 	useRef,
 	useState,
 	type CSSProperties,
+	type PointerEvent,
 } from "react";
 import type { DesignItemRecord } from "../../../shared/design";
 import {
@@ -46,6 +47,7 @@ import {
 } from "../../../shared/text-styles";
 
 type ResizeEdge = "n" | "s" | "e" | "w" | "ne" | "nw" | "se" | "sw";
+type ElementPointer = PointerEvent<HTMLDivElement>;
 
 const ELEMENT_FIELD: Partial<Record<CanvasElementKey, TextStyleField>> = {
 	logoText: "logoText",
@@ -163,7 +165,6 @@ export function EditableRegionContent({
 				[key]: clamped,
 			},
 		});
-		return clamped;
 	}
 
 	const [editingKey, setEditingKey] = useState<CanvasElementKey | null>(null);
@@ -194,81 +195,84 @@ export function EditableRegionContent({
 		setEditingKey(key);
 	}
 
+	const dragRef = useRef<{
+		pointerId: number;
+		target: HTMLDivElement;
+		x: number;
+		y: number;
+		key: CanvasElementKey;
+		rect: CanvasElementRect;
+		edge?: ResizeEdge;
+		pxPerMm: number;
+		moved: boolean;
+	} | null>(null);
+
+	useEffect(() => {
+		if (!editable) return;
+		const cancelDrag = () => {
+			const drag = dragRef.current;
+			dragRef.current = null;
+			if (drag?.target.hasPointerCapture(drag.pointerId)) {
+				drag.target.releasePointerCapture(drag.pointerId);
+			}
+		};
+		window.addEventListener("blur", cancelDrag);
+		return () => {
+			window.removeEventListener("blur", cancelDrag);
+			cancelDrag();
+		};
+	}, [editable]);
+
 	function startDrag(
-		e: React.PointerEvent,
+		e: ElementPointer,
 		key: CanvasElementKey,
 		rect: CanvasElementRect,
+		edge?: ResizeEdge,
 	) {
-		if (!editable) return;
+		if (!editable || e.button !== 0 || !e.isPrimary || dragRef.current) return;
 		e.stopPropagation();
 		e.preventDefault();
-		const el = e.currentTarget as HTMLElement;
-		el.setPointerCapture(e.pointerId);
-		const startX = e.clientX;
-		const startY = e.clientY;
-		const originX = rect.xMm;
-		const originY = rect.yMm;
-
-		const onMove = (ev: PointerEvent) => {
-			const dx = (ev.clientX - startX) / pxPerMm;
-			const dy = (ev.clientY - startY) / pxPerMm;
-			const next = patchElement(key, {
-				...rect,
-				xMm: originX + dx,
-				yMm: originY + dy,
-			});
-			setOutsideHint(elementRectOutsideEditableRegion(next, widthMm, heightMm));
+		e.currentTarget.setPointerCapture(e.pointerId);
+		dragRef.current = {
+			pointerId: e.pointerId,
+			target: e.currentTarget,
+			x: e.clientX,
+			y: e.clientY,
+			key,
+			rect,
+			edge,
+			pxPerMm,
+			moved: false,
 		};
-		const onUp = () => {
-			el.releasePointerCapture(e.pointerId);
-			window.removeEventListener("pointermove", onMove);
-			window.removeEventListener("pointerup", onUp);
-		};
-		window.addEventListener("pointermove", onMove);
-		window.addEventListener("pointerup", onUp);
+		if (!edge) selectElement(key);
 	}
 
-	function startResize(
-		e: React.PointerEvent,
-		key: CanvasElementKey,
-		rect: CanvasElementRect,
-		edge: ResizeEdge,
-	) {
-		if (!editable) return;
-		e.stopPropagation();
-		e.preventDefault();
-		const startX = e.clientX;
-		const startY = e.clientY;
-		const start = { ...rect };
+	function moveDrag(e: ElementPointer) {
+		const drag = dragRef.current;
+		if (!editable || drag?.pointerId !== e.pointerId) return;
+		const dxPx = e.clientX - drag.x;
+		const dyPx = e.clientY - drag.y;
+		if (!drag.moved && Math.hypot(dxPx, dyPx) < 3) return;
+		drag.moved = true;
+		const dx = dxPx / drag.pxPerMm;
+		const dy = dyPx / drag.pxPerMm;
+		const { rect, key, edge } = drag;
+		const { xMm, yMm, widthMm, heightMm } = rect;
+		const nextWidth = edge?.includes("e") ? widthMm + dx
+			: edge?.includes("w") ? widthMm - dx : widthMm;
+		const nextHeight = edge?.includes("s") ? heightMm + dy
+			: edge?.includes("n") ? heightMm - dy : heightMm;
+		patchElement(key, {
+			...rect,
+			xMm: !edge || edge.includes("w") ? xMm + dx : xMm,
+			yMm: !edge || edge.includes("n") ? yMm + dy : yMm,
+			widthMm: nextWidth,
+			heightMm: nextHeight,
+		});
+	}
 
-		const onMove = (ev: PointerEvent) => {
-			const dx = (ev.clientX - startX) / pxPerMm;
-			const dy = (ev.clientY - startY) / pxPerMm;
-			let { xMm, yMm, widthMm: w, heightMm: h } = start;
-			if (edge.includes("e")) w = start.widthMm + dx;
-			if (edge.includes("w")) {
-				w = start.widthMm - dx;
-				xMm = start.xMm + dx;
-			}
-			if (edge.includes("s")) h = start.heightMm + dy;
-			if (edge.includes("n")) {
-				h = start.heightMm - dy;
-				yMm = start.yMm + dy;
-			}
-			patchElement(key, {
-				...start,
-				xMm,
-				yMm,
-				widthMm: w,
-				heightMm: h,
-			});
-		};
-		const onUp = () => {
-			window.removeEventListener("pointermove", onMove);
-			window.removeEventListener("pointerup", onUp);
-		};
-		window.addEventListener("pointermove", onMove);
-		window.addEventListener("pointerup", onUp);
+	function endDrag(e: ElementPointer) {
+		if (dragRef.current?.pointerId === e.pointerId) dragRef.current = null;
 	}
 
 	function fieldCss(field: TextStyleField): CSSProperties {
@@ -293,8 +297,6 @@ export function EditableRegionContent({
 		hasLogoImage,
 		logoImageRequired: missing.has("logo_image"),
 	};
-	const [outsideHint, setOutsideHint] = useState(false);
-
 	const sortedKeys = (
 		Object.keys(elements) as CanvasElementKey[]
 	)
@@ -324,7 +326,7 @@ export function EditableRegionContent({
 				key={edge}
 				data-resize-handle="element"
 				className={`${handleClass} ${pos[edge]}`}
-				onPointerDown={(e) => startResize(e, key, rect, edge)}
+				onPointerDown={(e) => startDrag(e, key, rect, edge)}
 			/>
 		));
 	}
@@ -356,31 +358,19 @@ export function EditableRegionContent({
 					zIndex: rect.zIndex,
 				}}
 				onPointerDown={(e) => {
-					const target = e.target as HTMLElement;
-					if (target.closest("[data-resize-handle]")) return;
-					if (
-						editingKey === key &&
-						target.closest("input, textarea")
-					) {
-						selectElement(key);
-						return;
-					}
-					if (
-						target.closest(
-							"input, textarea, select, button",
-						)
-					) {
-						selectElement(key);
-						return;
-					}
-					selectElement(key);
+					if (e.target instanceof Element && e.target.closest(
+						"[data-resize-handle], input, textarea, select, button, [contenteditable]:not([contenteditable=false])",
+					)) return;
 					startDrag(e, key, rect);
 				}}
 				onDoubleClick={(e) => {
+					if (!editable || e.target instanceof Element && e.target.closest("input, textarea")) return;
 					e.stopPropagation();
 					beginTextEdit(key);
 				}}
-				onClick={(e) => e.stopPropagation()}
+				onClick={(e) => {
+					if (editable) e.stopPropagation();
+				}}
 			>
 				{children}
 				{renderResizeHandles(key, rect)}
@@ -400,11 +390,12 @@ export function EditableRegionContent({
 	return (
 		<div
 			className={`relative h-full w-full ${primary} ${editable ? "" : "pointer-events-none"}`}
-			onPointerDown={(e) => {
-				if (e.target === e.currentTarget) selectElement(null);
-			}}
+			onPointerMove={moveDrag}
+			onPointerUp={endDrag}
+			onPointerCancel={endDrag}
+			onLostPointerCapture={endDrag}
 		>
-			{editable && (outsideHint || selectedOutside) ? (
+			{editable && selectedOutside ? (
 				<p
 					className="pointer-events-none absolute inset-x-0 bottom-0 z-30 bg-paper/90 px-1 py-0.5 text-center text-[7px] leading-tight text-ochre"
 					role="status"

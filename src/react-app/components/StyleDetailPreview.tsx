@@ -5,7 +5,7 @@ import { SwatchPreview } from "./SwatchPreview";
 
 const tabs: { id: DetailPreviewMode; label: string }[] = [
 	{ id: "flat", label: "平面" },
-	{ id: "fold", label: "折叠" },
+	{ id: "fold", label: "展开参考" },
 	{ id: "garment", label: "衣服实装" },
 ];
 
@@ -28,15 +28,16 @@ export function StyleDetailPreview({
 		mode === "fold"
 			? itemDefaults.expandedHeightMm
 			: itemDefaults.finishedHeightMm;
-	const previewWidthMm = itemDefaults.finishedWidthMm;
+	const previewWidthMm = mode === "fold" ? itemDefaults.expandedWidthMm : itemDefaults.finishedWidthMm;
 	const scale = Math.min(
 		1,
 		280 / Math.max(previewWidthMm, previewHeightMm, 1),
 	);
 	const w = previewWidthMm * scale;
 	const h = previewHeightMm * scale;
-	const foldLineY =
-		mode === "fold" ? h / 2 : undefined;
+	const foldLineY = mode === "fold" && itemDefaults.wovenTaxonomy?.wovenFoldMethod === "center_fold" &&
+		previewWidthMm === itemDefaults.finishedWidthMm && previewHeightMm === itemDefaults.finishedHeightMm * 2
+		? h / 2 : undefined;
 
 	return (
 		<div className="space-y-3">
@@ -113,7 +114,7 @@ export function StyleDetailPreview({
 								<>
 									展开 {itemDefaults.expandedWidthMm}×
 									{itemDefaults.expandedHeightMm} mm · 折法{" "}
-									{itemDefaults.foldMethod}（上下对折示意）
+									{itemDefaults.foldMethod}（展开版位以工厂确认稿为准）
 								</>
 							) : (
 								<>
@@ -128,7 +129,7 @@ export function StyleDetailPreview({
 			</div>
 
 			<p className="text-[length:var(--text-mark)] text-brown">
-				预览含成品比例、折线、安全区与实装定位示意；进入画板后可按 mm 精确修改。
+				折线、安全区与实装定位仅作示意。进入画板后可在模板允许的区域内编辑稿件。
 			</p>
 
 			<div className="border border-line bg-paper">

@@ -2,7 +2,8 @@ import {
 	findPresetIconDefinition,
 	type PresetIconDefinition,
 } from "../../../shared/canvas-preset-icons";
-import { CareSymbolSvg } from "./CareSymbolSvg";
+import { REGISTERED_MARK_VECTORS } from "../../../shared/care-symbol-vectors";
+import { CanvasSymbolSvg, CareSymbolSvg } from "./CareSymbolSvg";
 
 interface Props {
 	presetIconId: string;
@@ -57,9 +58,11 @@ export function PresetIconGlyph({ presetIconId, className = "" }: Props) {
 				className={`flex h-full w-full items-center justify-center ${className}`}
 				title={def.label}
 			>
-				<span className="flex aspect-square h-[min(100%,1.2em)] max-h-full items-center justify-center rounded-full border border-current text-[0.65em] font-medium leading-none">
-					{def.glyph}
-				</span>
+				<CanvasSymbolSvg
+					vectors={REGISTERED_MARK_VECTORS}
+					label={def.label}
+					className="h-full w-full"
+				/>
 			</div>
 		);
 	}

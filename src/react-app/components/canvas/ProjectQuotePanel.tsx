@@ -25,6 +25,7 @@ interface ProjectQuotePanelProps {
 	projectId: string;
 	bundle: ProjectBundleResponse;
 	productSpecs?: Partial<Record<MaterialType, ProductTypeSpec>>;
+	waitingForDesignSave?: boolean;
 	onSubmitted: (bundle: ProjectBundleResponse) => void;
 }
 
@@ -32,6 +33,7 @@ export function ProjectQuotePanel({
 	projectId,
 	bundle,
 	productSpecs,
+	waitingForDesignSave = false,
 	onSubmitted,
 }: ProjectQuotePanelProps) {
 	const [open, setOpen] = useState(false);
@@ -50,6 +52,7 @@ export function ProjectQuotePanel({
 	const { quote } = payload;
 
 	async function handleSubmit() {
+		if (waitingForDesignSave) return;
 		setSubmitting(true);
 		setError(null);
 		try {
@@ -69,6 +72,7 @@ export function ProjectQuotePanel({
 	}
 
 	async function handleExport() {
+		if (waitingForDesignSave) return;
 		try {
 			await downloadDesignExport(projectId);
 		} catch (err: unknown) {
@@ -97,7 +101,7 @@ export function ProjectQuotePanel({
 				<div className="ml-auto flex flex-wrap gap-2">
 					<button
 						type="button"
-						disabled={submitting || quote.status === "partial_pending"}
+						disabled={submitting || waitingForDesignSave || quote.status === "partial_pending"}
 						onClick={() => void handleSubmit()}
 						className="rounded-[var(--radius-sm)] bg-ink px-3 py-1 text-[length:var(--text-mark)] text-paper disabled:opacity-40"
 					>
@@ -105,13 +109,17 @@ export function ProjectQuotePanel({
 					</button>
 					<button
 						type="button"
+						disabled={waitingForDesignSave}
 						onClick={() => void handleExport()}
-						className="rounded-[var(--radius-sm)] border border-line px-3 py-1 text-[length:var(--text-mark)] text-brown"
+						className="rounded-[var(--radius-sm)] border border-line px-3 py-1 text-[length:var(--text-mark)] text-brown disabled:opacity-40"
 					>
-						导出设计文件
+						导出设计数据（JSON）
 					</button>
 				</div>
 			</div>
+			{waitingForDesignSave && (
+				<p className="mt-1 text-[length:var(--text-mark)] text-brown">保存所有物料后可提交人工确认并导出项目数据。</p>
+			)}
 			{quote.lockBlockedReason && quote.status === "partial_pending" ? (
 				<p className="mt-1 text-[length:var(--text-mark)] text-brick">
 					{quote.lockBlockedReason}
