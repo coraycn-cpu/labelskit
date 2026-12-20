@@ -45,6 +45,17 @@ export const CANVAS_ELEMENT_LABELS: Record<CoreCanvasElementKey, string> = {
 	careSymbols: "洗涤符号组",
 };
 
+/** 洗标固定文字槽：「添加文字」按此顺序恢复已删项 */
+export const CARE_LABEL_TEXT_CORE_RESTORE_ORDER: readonly CoreCanvasElementKey[] =
+	["sizeLabel", "composition", "careTextZh"];
+
+export const CARE_LABEL_DELETABLE_CORE_KEYS: readonly CoreCanvasElementKey[] = [
+	"careSymbols",
+	"careTextZh",
+	"composition",
+	"sizeLabel",
+];
+
 export function isExtraIconElementKey(
 	key: string,
 ): key is `extraIcon:${string}` {
@@ -248,8 +259,7 @@ export function defaultCanvasElements(
 	let z = 1;
 
 	if (materialType === "single_end_care_label") {
-		const bands = 4;
-		const bandH = regionH / bands;
+		const bandH = regionH / 4;
 		if (policy.sizeLabel) {
 			map.sizeLabel = {
 				xMm: pad,
@@ -268,19 +278,21 @@ export function defaultCanvasElements(
 				zIndex: z++,
 			};
 		}
-		map.careTextZh = {
-			xMm: pad,
-			yMm: bandH * 2 + pad * 0.2,
-			widthMm: regionW - pad * 2,
-			heightMm: bandH - pad * 0.3,
-			zIndex: z++,
-		};
+		if (policy.careTextZh) {
+			map.careTextZh = {
+				xMm: pad,
+				yMm: bandH * 2 + pad * 0.2,
+				widthMm: regionW - pad * 2,
+				heightMm: bandH - pad * 0.3,
+				zIndex: z++,
+			};
+		}
 		if (policy.careSymbols) {
 			map.careSymbols = {
 				xMm: pad,
 				yMm: bandH * 3 + pad * 0.2,
 				widthMm: regionW - pad * 2,
-				heightMm: bandH - pad * 0.5,
+				heightMm: bandH - pad,
 				zIndex: z++,
 			};
 		}
@@ -606,6 +618,28 @@ function withDismissedSlot(
 	return prev.includes(key) ? prev : [...prev, key];
 }
 
+function withoutDismissedSlot(content: ItemContent, key: string): string[] {
+	return (content.dismissedCanvasElementKeys ?? []).filter((k) => k !== key);
+}
+
+function careCorePolicyAllows(
+	key: CoreCanvasElementKey,
+	policy: CanvasContentPolicy,
+): boolean {
+	switch (key) {
+		case "composition":
+			return Boolean(policy.composition);
+		case "careTextZh":
+			return Boolean(policy.careTextZh);
+		case "sizeLabel":
+			return Boolean(policy.sizeLabel);
+		case "careSymbols":
+			return Boolean(policy.careSymbols);
+		default:
+			return false;
+	}
+}
+
 /** 该图层是否可从列表/画布删除（工厂固定槽如成分/尺码等除外）。 */
 export function canvasElementIsDeletable(
 	key: CanvasElementKey,
@@ -623,7 +657,46 @@ export function canvasElementIsDeletable(
 	if (key === "brandName") {
 		return Boolean(ctx.policy.brandName);
 	}
+	if (
+		key === "composition" ||
+		key === "careTextZh" ||
+		key === "sizeLabel" ||
+		key === "careSymbols"
+	) {
+		return careCorePolicyAllows(key, ctx.policy);
+	}
 	return false;
+}
+
+/** 从 dismissed 列表加回固定槽（不写默认文案）。 */
+export function buildRestoreDismissedCanvasElementPatch(
+	content: ItemContent,
+	key: CoreCanvasElementKey,
+	policy: CanvasContentPolicy,
+): Partial<ItemContent> {
+	if (!careCorePolicyAllows(key, policy)) return {};
+	if (!content.dismissedCanvasElementKeys?.includes(key)) return {};
+	return {
+		dismissedCanvasElementKeys: withoutDismissedSlot(content, key),
+	};
+}
+
+/** 成衣面料预设等批量加回洗标核心槽。 */
+export function buildRestoreDismissedCareCoreSlotsPatch(
+	content: ItemContent,
+	policy: CanvasContentPolicy,
+	keys: readonly CoreCanvasElementKey[],
+): Partial<ItemContent> {
+	const dismissed = content.dismissedCanvasElementKeys ?? [];
+	const toRestore = keys.filter(
+		(k) => dismissed.includes(k) && careCorePolicyAllows(k, policy),
+	);
+	if (toRestore.length === 0) return {};
+	let next = dismissed;
+	for (const k of toRestore) {
+		next = next.filter((x) => x !== k);
+	}
+	return { dismissedCanvasElementKeys: next };
 }
 
 /** 从画布与元素列表移除一层；返回可传入 mergeItemContent 的 patch。 */
@@ -686,6 +759,20 @@ export function buildRemoveCanvasElementPatch(
 		patch.dismissedCanvasElementKeys = withDismissedSlot(content, key);
 		if (key === "logoText") patch.logoText = "";
 		if (key === "brandName") patch.brandName = "";
+		return patch;
+	}
+
+	if (key === "composition" || key === "careTextZh" || key === "sizeLabel") {
+		patch.dismissedCanvasElementKeys = withDismissedSlot(content, key);
+		if (key === "composition") patch.composition = "";
+		if (key === "careTextZh") patch.careTextZh = "";
+		if (key === "sizeLabel") patch.sizeLabel = "";
+		return patch;
+	}
+
+	if (key === "careSymbols") {
+		patch.dismissedCanvasElementKeys = withDismissedSlot(content, key);
+		patch.careSymbols = [];
 		return patch;
 	}
 
@@ -771,7 +858,7 @@ export function canvasElementIsVisible(
 		case "composition":
 			return Boolean(ctx.policy.composition);
 		case "careTextZh":
-			return Boolean(ctx.policy.composition);
+			return Boolean(ctx.policy.careTextZh);
 		case "sizeLabel":
 			return Boolean(ctx.policy.sizeLabel);
 		case "careSymbols":

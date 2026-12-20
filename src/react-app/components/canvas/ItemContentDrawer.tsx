@@ -9,6 +9,8 @@ import {
 	customerDeviatedFromGarmentFabricPreset,
 	FABRIC_PRESET_OVERWRITE_CONFIRM_MESSAGE,
 } from "../../../shared/garment-fabric-apply";
+import { buildRestoreDismissedCareCoreSlotsPatch } from "../../../shared/canvas-element-layout";
+import { canvasContentPolicy } from "../../../shared/customer-canvas-policy";
 import type { ProductTypeSpec } from "../../../shared/product-types";
 
 interface ItemContentDrawerProps {
@@ -47,7 +49,16 @@ export function ItemContentDrawer({
 		if (needsConfirm && !window.confirm(FABRIC_PRESET_OVERWRITE_CONFIRM_MESSAGE)) {
 			return;
 		}
-		onChange(buildGarmentFabricPresetPatch(preset));
+		const policy = canvasContentPolicy(materialType);
+		const restore = buildRestoreDismissedCareCoreSlotsPatch(
+			content,
+			policy,
+			["composition", "careTextZh", "careSymbols"],
+		);
+		onChange({
+			...restore,
+			...buildGarmentFabricPresetPatch(preset),
+		});
 	}
 
 	return (

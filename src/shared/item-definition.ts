@@ -59,7 +59,7 @@ export function customerProvidedText(
 	content: ItemContent,
 	field: keyof Pick<
 		ItemContent,
-		"logoText" | "brandName" | "composition" | "sizeLabel"
+		"logoText" | "brandName" | "composition" | "careTextZh" | "sizeLabel"
 	>,
 ): boolean {
 	return Boolean(content[field]?.trim());
@@ -126,6 +126,13 @@ function companyPresetGaps(params: DesignItemParams): DefinitionGap[] {
 	return gaps;
 }
 
+function canvasCoreSlotDismissed(
+	content: ItemContent,
+	key: string,
+): boolean {
+	return (content.dismissedCanvasElementKeys ?? []).includes(key);
+}
+
 function customerContentGaps(
 	params: DesignItemParams,
 	content: ItemContent,
@@ -157,14 +164,20 @@ function customerContentGaps(
 			}
 			break;
 		case "single_end_care_label":
-			if (!customerProvidedText(content, "composition")) {
+			if (
+				!canvasCoreSlotDismissed(content, "composition") &&
+				!customerProvidedText(content, "composition")
+			) {
 				gaps.push({
 					side: "customer",
 					code: "composition",
 					label: "纤维成分文案",
 				});
 			}
-			if (!customerProvidedCareSymbols(content)) {
+			if (
+				!canvasCoreSlotDismissed(content, "careSymbols") &&
+				!customerProvidedCareSymbols(content)
+			) {
 				gaps.push({
 					side: "customer",
 					code: "care_symbols",

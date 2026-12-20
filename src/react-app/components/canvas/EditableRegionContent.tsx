@@ -421,12 +421,17 @@ export function EditableRegionContent({
 				<>
 					<div
 						className="pointer-events-none absolute inset-x-1 border-t border-dashed border-line/40"
-						style={{ top: "30%" }}
+						style={{ top: "25%" }}
 						aria-hidden
 					/>
 					<div
 						className="pointer-events-none absolute inset-x-1 border-t border-dashed border-line/40"
-						style={{ top: "62%" }}
+						style={{ top: "50%" }}
+						aria-hidden
+					/>
+					<div
+						className="pointer-events-none absolute inset-x-1 border-t border-dashed border-line/40"
+						style={{ top: "75%" }}
 						aria-hidden
 					/>
 				</>
@@ -673,7 +678,7 @@ export function EditableRegionContent({
 					);
 				}
 
-				if (key === "careTextZh" && policy.composition) {
+				if (key === "careTextZh" && policy.careTextZh) {
 					const field = "careTextZh";
 					return elementBox(
 						key,
@@ -756,7 +761,7 @@ export function EditableRegionContent({
 								{displaySize}
 							</span>
 						),
-						{ missing: missing.has("single_end_size_label") },
+						{ missing: missing.has("size_label") },
 					);
 				}
 
