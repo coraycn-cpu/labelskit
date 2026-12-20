@@ -74,10 +74,13 @@ export function BlankLabelSchematicFace({
 				: "main";
 
 	if (materialType === "single_end_care_label") {
+		const symbols = face.careSymbols ?? [];
 		const compMm = SCHEMATIC_FONT_MM.composition;
 		const careMm = SCHEMATIC_FONT_MM.careTextZh;
-		const iconMm = SCHEMATIC_FONT_MM.careIcon;
-		const symbols = face.careSymbols ?? [];
+		const iconMm = Math.min(
+			SCHEMATIC_FONT_MM.careIcon,
+			(innerMm.w - 0.8) / Math.max(symbols.length, 1),
+		);
 		const rows: { text: string; sizeMm: number; fill: string }[] = [];
 		if (face.composition) {
 			for (const line of wrapTextLinesMm(
