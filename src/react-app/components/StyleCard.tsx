@@ -26,6 +26,7 @@ export function StyleCard({
 		<article className="flex flex-col rounded-[var(--radius-sm)] border border-line bg-paper">
 			<SwatchPreview
 				preview={style.preview}
+				face={style.facePreview}
 				kind={style.materialType}
 				badge={style.isPlaceholder ? "吊牌 · 占位" : materialLabel}
 			/>

@@ -5,6 +5,7 @@ import {
 	type StyleCard,
 	type SuiteCard,
 } from "./types";
+import { resolveBlankLabelFacePreview } from "../../shared/blank-label-face-preview";
 import type { MaterialRecord } from "../../shared/materials";
 import {
 	defaultTemplateSewingSpec,
@@ -198,16 +199,22 @@ function foldLabel(mt: MaterialType): string {
 }
 
 function attachWovenTaxonomy(
-	card: Omit<StyleCard, "wovenTaxonomy">,
+	card: Omit<StyleCard, "wovenTaxonomy" | "facePreview">,
 ): StyleCard {
 	const spec = defaultTemplateSewingSpec(card.materialType);
 	return {
 		...card,
 		wovenTaxonomy: resolveWovenTaxonomyFromSpec(card.materialType, spec),
+		facePreview: resolveBlankLabelFacePreview(
+			card.materialType,
+			card.preview.brandMark,
+			spec,
+			card.preview,
+		),
 	};
 }
 
-const styleSeedBase: Omit<StyleCard, "wovenTaxonomy">[] = [
+const styleSeedBase: Omit<StyleCard, "wovenTaxonomy" | "facePreview">[] = [
 	{
 		id: "tpl-double-end-main-minimal",
 		slug: "double-end-main-minimal-white",

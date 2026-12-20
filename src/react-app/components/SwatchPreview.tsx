@@ -1,4 +1,6 @@
-import type { MaterialType, StylePreview } from "../../shared/catalog";
+import { resolveBlankLabelFacePreview } from "../../shared/blank-label-face-preview";
+import type { MaterialType, StyleFacePreview, StylePreview } from "../../shared/catalog";
+import { LabelFacePreviewDisplay } from "./LabelFacePreviewDisplay";
 
 const backdropTone: Record<StylePreview["tone"], string> = {
 	paper: "bg-linen",
@@ -20,16 +22,20 @@ type SwatchKind = MaterialType | "suite";
 
 interface SwatchPreviewProps {
 	preview: StylePreview;
+	face?: StyleFacePreview;
 	kind?: SwatchKind;
 	badge?: string;
 }
 
 export function SwatchPreview({
 	preview,
+	face,
 	kind = "single_end_care_label",
 	badge,
 }: SwatchPreviewProps) {
 	const surface = labelTone[preview.tone];
+	const resolvedFace =
+		face ?? resolveBlankLabelFacePreview(kind as MaterialType, preview.brandMark, undefined, preview);
 
 	return (
 		<div
@@ -92,47 +98,32 @@ export function SwatchPreview({
 					className={`relative flex w-16 flex-col items-center border px-2 pb-3 pt-4 text-center ${surface}`}
 				>
 					<span className="absolute inset-x-1 top-1.5 border-t border-dashed border-brick/80" />
-					<span className="font-display text-base leading-none">
-						{preview.brandMark}
-					</span>
-					{preview.subtitle ? (
-						<span className="mt-1.5 text-[length:var(--text-mark)] opacity-75">
-							{preview.subtitle}
-						</span>
-					) : null}
+					<LabelFacePreviewDisplay
+						materialType="single_end_size_label"
+						face={resolvedFace}
+						dense
+					/>
 				</div>
 			) : kind === "single_end_main_label" ? (
 				<div
 					className={`relative flex min-w-[11rem] max-w-[85%] items-center justify-center border px-5 py-3 ${surface}`}
 				>
 					<span className="absolute inset-x-2 top-1.5 border-t border-dashed border-brick/75" />
-					<div className="text-center">
-						<span className="block font-display text-sm tracking-[0.08em]">
-							{preview.brandMark}
-						</span>
-						{preview.subtitle ? (
-							<span className="mt-0.5 block text-[length:var(--text-mark)] opacity-75">
-								{preview.subtitle}
-							</span>
-						) : null}
-					</div>
+					<LabelFacePreviewDisplay
+						materialType="single_end_main_label"
+						face={resolvedFace}
+					/>
 				</div>
 			) : (
 				<div
 					className={`relative flex w-32 flex-col items-center border px-3 pb-3 pt-4 text-center ${surface}`}
 				>
 					<span className="absolute inset-x-1.5 top-1.5 border-t border-dashed border-brick/80" />
-					<span className="font-display text-xs tracking-wide">
-						{preview.brandMark}
-					</span>
-					{preview.subtitle ? (
-						<span className="mt-1 text-[length:var(--text-mark)] opacity-80">
-							{preview.subtitle}
-						</span>
-					) : null}
-					<span className="mt-2.5 block w-full border-t border-dashed border-line pt-1.5 text-[length:var(--text-mark)] opacity-60">
-						30° · ✕ · ⏀
-					</span>
+					<LabelFacePreviewDisplay
+						materialType="single_end_care_label"
+						face={resolvedFace}
+						dense
+					/>
 				</div>
 			)}
 		</div>

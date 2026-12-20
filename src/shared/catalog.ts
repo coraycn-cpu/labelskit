@@ -1,5 +1,6 @@
 /** Shared catalog types — API response shapes for Worker + SPA. */
 
+import type { SampleReference } from "./sample-analysis";
 import type { TemplateSewingSpecValues } from "./sewing-spec";
 import { resolveLabelKind, type WovenTaxonomyFields } from "./woven-taxonomy";
 
@@ -141,6 +142,16 @@ export interface StylePreview {
 	tone: "paper" | "ink" | "linen" | "moss" | "ochre";
 }
 
+/** 空白标预览设计稿标面（成分/护理/品牌展示）；非客户已填内容。 */
+export interface StyleFacePreview {
+	logoText: string;
+	subtitle?: string;
+	sizeLabel?: string;
+	composition?: string;
+	careTextZh?: string;
+	careSymbols?: string[];
+}
+
 export interface StyleCard {
 	id: string;
 	slug: string;
@@ -153,6 +164,10 @@ export interface StyleCard {
 	styleTags: StyleTag[];
 	garmentTypes: GarmentType[];
 	preview: StylePreview;
+	/** 解析后的标面预览；样式库与建项画布默认展示用 */
+	facePreview: StyleFacePreview;
+	/** 样片核对原始字段；建项写入 companyPreset，不写入客户字段 */
+	sampleReference?: SampleReference;
 	defaultMaterial: string;
 	defaultSize: string;
 	defaultFold: string;

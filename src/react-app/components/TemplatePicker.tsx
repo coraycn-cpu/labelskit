@@ -104,6 +104,7 @@ export function TemplatePicker({
 					>
 						<SwatchPreview
 							preview={style.preview}
+							face={style.facePreview}
 							kind={style.materialType}
 							badge={ranks.has(style.id) ? "同系列推荐" : undefined}
 						/>

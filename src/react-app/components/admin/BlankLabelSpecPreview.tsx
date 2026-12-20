@@ -228,7 +228,7 @@ export function BlankLabelSpecPreview({ template }: BlankLabelSpecPreviewProps) 
 			</div>
 			<p className="text-[length:var(--text-meta)] text-ink">{model.summary}</p>
 			<p className="text-[length:var(--text-mark)] text-brown">
-				线稿只画空白标规格。尺寸标在成品外；主唛不画洗水符号，客户画布内容不在这里预览。
+				线稿只画空白标规格（尺寸在成品外）。标面内容见下方「预览设计稿」。
 			</p>
 		</div>
 	);
