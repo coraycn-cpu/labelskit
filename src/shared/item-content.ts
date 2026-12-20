@@ -340,14 +340,17 @@ export function seedCustomerCanvasDefaults(
 		patch.careTextZh = preset.careTextZh;
 	}
 	if (
-		seedCare && !dismissed.includes("careSymbols") &&
-		(!content.careSymbols || content.careSymbols.length === 0) &&
-		defaults.careSymbols.length
+		seedCare &&
+		!dismissed.includes("careSymbols") &&
+		(!content.careSymbols || content.careSymbols.length === 0)
 	) {
-		patch.careSymbols =
-			preset?.careSymbols?.length
-				? [...preset.careSymbols]
-				: [...defaults.careSymbols];
+		if (preset !== undefined) {
+			if (preset.careSymbols && preset.careSymbols.length > 0) {
+				patch.careSymbols = [...preset.careSymbols];
+			}
+		} else if (defaults.careSymbols.length) {
+			patch.careSymbols = [...defaults.careSymbols];
+		}
 	}
 
 	const styleSeed = preset?.textStyles ?? presetTextStylesForMaterial(materialType);
