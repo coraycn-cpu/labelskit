@@ -10,6 +10,8 @@ const root = new URL("../", import.meta.url);
 const client = new URL("dist/client/", root);
 const migrations = new URL("src/worker/db/migrations/", root);
 const origin = "https://labelskit.test";
+const adminToken = "browser-fixture-admin";
+const adminHeaders = { "X-Admin-Token": adminToken };
 let worker;
 let browser;
 const pageErrors = [];
@@ -24,6 +26,8 @@ before(async () => {
 			env: {
 				DB: { type: "d1", id: "browser-workbench" },
 				FILES: { type: "r2", name: "browser-workbench" },
+				APP_ENV: { type: "text", value: "development" },
+				ADMIN_TOKEN: { type: "text", value: adminToken },
 			},
 		} }],
 	});
@@ -86,9 +90,9 @@ function readUi(page, id) {
 }
 
 test("后台实样图保留手填值，解析须确认，保存后才沿原入口发布", async () => {
-	await worker.dispatchFetch(`${origin}/api/admin/templates`);
+	await worker.dispatchFetch(`${origin}/api/admin/templates`, { headers: adminHeaders });
 	const created = await worker.dispatchFetch(`${origin}/api/admin/templates`, {
-		method: "POST", headers: { "Content-Type": "application/json" },
+		method: "POST", headers: { "Content-Type": "application/json", ...adminHeaders },
 		body: JSON.stringify({
 			name: "浏览器实样草稿", materialType: "double_end_main_label",
 			defaultMaterial: "手填原值", referencePriceCents: 50,
@@ -103,7 +107,7 @@ test("后台实样图保留手填值，解析须确认，保存后才沿原入�
 		attempts += 1;
 		if (attempts === 1) return Response.json({ error: "sample_ai_failed" }, { status: 502 });
 		const { assetKey } = request.postDataJSON();
-		const { template } = await (await worker.dispatchFetch(origin + path)).json();
+		const { template } = await (await worker.dispatchFetch(origin + path, { headers: adminHeaders })).json();
 		return Response.json({
 			assetKey, templateUpdatedAt: template.updatedAt, targetMaterialType: "double_end_main_label",
 			findings: {
@@ -115,6 +119,12 @@ test("后台实样图保留手填值，解析须确认，保存后才沿原入�
 	});
 	try {
 		await page.goto(`${origin}/admin`);
+		const tokenInput = page.getByLabel("管理口令");
+		await tokenInput.fill("incorrect");
+		await page.getByRole("button", { name: "进入后台" }).click();
+		await page.getByRole("alert").getByText("管理口令错误或已过期，请重新输入").waitFor();
+		await tokenInput.fill(adminToken);
+		await page.getByRole("button", { name: "进入后台" }).click();
 		await page.getByRole("button", { name: /^浏览器实样草稿/ }).waitFor();
 		const material = page.getByLabel("材料名称（展示）");
 		await material.fill("尚未保存的手填值");
@@ -141,7 +151,7 @@ test("后台实样图保留手填值，解析须确认，保存后才沿原入�
 		assert.equal(await page.getByLabel("可见印字").inputValue(), "Sample OCR");
 		assert.equal(await page.getByLabel(/可见图标/).inputValue(), "registered_mark");
 		assert.ok(await publish.isDisabled());
-		assert.equal((await (await worker.dispatchFetch(origin + path)).json()).template.defaultMaterial, "手填原值");
+		assert.equal((await (await worker.dispatchFetch(origin + path, { headers: adminHeaders })).json()).template.defaultMaterial, "手填原值");
 		await page.getByLabel("可见印字").fill("人工核对后的印字");
 		await page.getByRole("button", { name: "保存", exact: true }).click();
 		await page.getByText("已保存空白标", { exact: true }).waitFor();

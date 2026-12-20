@@ -1,39 +1,22 @@
 import type { Context, Next } from "hono";
 
-/** staging / production 视为公网环境，必须配置 ADMIN_TOKEN（Cloudflare secret）。 */
-export function isAdminRemoteEnv(env: Env): boolean {
-	return env.APP_ENV === "staging" || env.APP_ENV === "production";
-}
-
 export function adminTokenConfigured(env: Env): boolean {
-	const token = env.ADMIN_TOKEN;
-	return typeof token === "string" && token.trim().length > 0;
+	return Boolean(adminToken(env));
 }
 
-/**
- * 前台是否应显示管理口令登录。
- * 公网环境恒为 true；本地仅在已配置 ADMIN_TOKEN 时为 true。
- */
-export function adminAuthRequired(c: Context<{ Bindings: Env }>): boolean {
-	if (isAdminRemoteEnv(c.env)) return true;
-	return adminTokenConfigured(c.env);
+function adminToken(env: Env): string {
+	return typeof env.ADMIN_TOKEN === "string" ? env.ADMIN_TOKEN.trim() : "";
 }
 
-/** 公网环境未配置密钥时，拒绝所有后台写操作（及读接口，避免数据泄露）。 */
+/** 后台始终需要口令；APP_ENV 仅用于展示，不参与授权。 */
 export async function requireAdminToken(
 	c: Context<{ Bindings: Env }>,
 	next: Next,
 ): Promise<Response | void> {
-	const remote = isAdminRemoteEnv(c.env);
-	const expected = c.env.ADMIN_TOKEN?.trim() ?? "";
-
-	if (remote && !expected) {
-		return c.json({ error: "admin_token_not_configured" }, 503);
-	}
+	const expected = adminToken(c.env);
 
 	if (!expected) {
-		await next();
-		return;
+		return c.json({ error: "admin_token_not_configured" }, 503);
 	}
 
 	const auth = c.req.header("Authorization");

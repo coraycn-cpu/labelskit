@@ -53,6 +53,8 @@ bun run dev          # http://localhost:5173
 
 本地由 `@cloudflare/vite-plugin` 在 Workers 运行时中同时跑 SPA 与 API，并模拟 D1 / R2 / KV。
 
+本地使用独立的模拟绑定；首次切换到新的本地 D1 标识时，运行上面的本地迁移命令（旧 `.wrangler/state` 不会被删除）。如需打开 `/admin`，在未纳入版本控制的 `.dev.vars` 中设置独立的本地 `ADMIN_TOKEN` 并重启本地进程；不要复用生产口令。没有口令时后台锁定，前台仍可使用。
+
 冒烟检查：
 
 - 页面：`/`、筛选 `/?category=care_label&style=minimal`、`/products/eu-us-bilingual-minimal-care`
@@ -60,10 +62,20 @@ bun run dev          # http://localhost:5173
 
 ```bash
 bun run build
-bun run check        # tsc + build + wrangler dry-run
+bun run check        # 生产配置构建 + Wrangler dry-run，不上传
 bun run test         # 单元测试与 Miniflare D1/R2 回归
 bun run test:browser # 使用已安装的 Chrome；可用 CHROME_PATH 指定，不启动预览
 ```
+
+## 生产发布与后台口令
+
+仓库定义的是发布命令；Cloudflare 账户的 Workers Builds 设置由账户管理员维护。审核通过后、允许发布之前，在 **Workers & Pages → labelskit → Settings → Build** 的生产配置中确认分支为 `main`、根目录为仓库根目录，Build command 为 `bun run build:production`，Deploy command 为 `bun run deploy:production`。构建先用 `CLOUDFLARE_ENV=production` 生成 `dist/labelskit/wrangler.json` 和前端资源；后续 Wrangler 从同一工作目录自动发现生成配置，并通过 `--env production` 核对构建目标。不要跳过构建或手动传 `--config` 绕开该校验。仓库的 GitHub Actions PR 检查只作 dry-run，无需 Cloudflare 凭据；Cloudflare 的分支预览是独立配置，不复制生产口令。
+
+`ADMIN_TOKEN` 是 **Worker 运行时 Secret**，不在仓库 `vars`、GitHub 或 Cloudflare **Build variables and secrets** 中注入。经批准发布后，账户管理员在 **Workers & Pages → labelskit → Settings → Variables and Secrets** 选择 **Add → Secret**，名称填写 `ADMIN_TOKEN`，在本机密码管理器生成并保管高熵口令，只输入 Dashboard 的值栏。**Deploy** 会发布绑定变更，是独立的生产操作，不是只读设置；不要把口令放入聊天、截图、命令参数或日志。
+
+如果所选 Worker 已有同名普通变量，不能直接并存：先让经批准的生产代码版本移除该普通绑定，再创建运行时 Secret。已有同名 Secret 则无需重置；后续 `main` 构建部署目标不变且不在 `vars` 中声明同名变量时，[Wrangler 会保留运行时 Secret](https://developers.cloudflare.com/workers/wrangler/commands/workers/#deploy)，无需开启 `keep_vars`。`APP_ENV` 由仓库 production 配置管理，不在 Dashboard 手工覆盖。没有运行时 Secret 时，公开页面仍可发布和使用，后台读写返回 `503`。
+
+无密钥值验收：在 Dashboard 的 **Deployments** 检查发布提交及活动版本，在 **Variables and Secrets** 核对名称和类型；用公开首页及 `GET /api/health` 验证前台和 `env: "production"`，再用公开 `GET /api/admin/auth-status` 确认 `required: true`、`configured: true`、`env: "production"`。密钥未加入时 `configured` 应为 `false`。状态接口不验证口令；登录流程由隔离测试覆盖，不用生产后台数据作为探针。
 
 ## 目录
 

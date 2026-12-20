@@ -87,7 +87,6 @@ import {
 } from "../ai/sample-vision";
 import { createDb, schema } from "../db";
 import {
-	adminAuthRequired,
 	adminTokenConfigured,
 	requireAdminToken,
 } from "../middleware/admin-auth";
@@ -113,13 +112,14 @@ function finalizeSewingSpecForWrite(
 	};
 }
 
-adminRoutes.get("/auth-status", (c) =>
-	c.json({
-		required: adminAuthRequired(c),
+adminRoutes.get("/auth-status", (c) => {
+	c.header("Cache-Control", "no-store");
+	return c.json({
+		required: true,
 		configured: adminTokenConfigured(c.env),
 		env: c.env.APP_ENV,
-	}),
-);
+	});
+});
 
 adminRoutes.use("/*", requireAdminToken);
 

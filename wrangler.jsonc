@@ -1,10 +1,10 @@
 /**
  * LabelsKit — single Worker (SPA assets + Hono API).
- * Staging / production are isolated via `env.*` (separate Worker names, D1, R2, KV).
+ * The top-level bindings are for local Miniflare only. Workers Builds must
+ * select `production` for both the Vite build and the Wrangler deploy.
  *
- * Placeholder resource IDs work for local `vite` / Miniflare.
- * Replace with real IDs from `wrangler d1 create` / `r2 bucket create` / `kv namespace create`
- * before remote deploy.
+ * The production Worker name and existing D1/R2/KV resources are set in
+ * `env.production`. Staging has separate placeholders until provisioned.
  */
 {
 	"$schema": "node_modules/wrangler/config-schema.json",
@@ -22,8 +22,7 @@
 	},
 	"vars": {
 		"APP_ENV": "development",
-		"APP_VERSION": "0.1.0-phase1",
-		"ADMIN_TOKEN": ""
+		"APP_VERSION": "0.1.0-phase1"
 	},
 	"assets": {
 		"binding": "ASSETS",
@@ -33,21 +32,21 @@
 	"d1_databases": [
 		{
 			"binding": "DB",
-			"database_name": "labelskit-db",
-			"database_id": "547bd0c0-685d-41b6-85a8-810e4ebaa10f",
+			"database_name": "labelskit-db-local",
+			"database_id": "00000000-0000-0000-0000-000000000001",
 			"migrations_dir": "src/worker/db/migrations"
 		}
 	],
 	"r2_buckets": [
 		{
 			"binding": "FILES",
-			"bucket_name": "labelskit-files"
+			"bucket_name": "labelskit-files-local"
 		}
 	],
 	"kv_namespaces": [
 		{
 			"binding": "KV",
-			"id": "4f7abd3ffdc2471cb5278a72d0ddb50d"
+			"id": "00000000000000000000000000000001"
 		}
 	],
 	"env": {
