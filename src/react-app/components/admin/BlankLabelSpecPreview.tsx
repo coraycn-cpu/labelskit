@@ -3,6 +3,8 @@ import { resolveBlankLabelFacePreview } from "../../../shared/blank-label-face-p
 import {
 	buildBlankLabelPreview,
 	installMarker,
+	schematicDisplayScale,
+	schematicFaceRegionMm,
 } from "../../../shared/blank-label-preview";
 import {
 	FIX_METHOD_LABELS,
@@ -12,7 +14,7 @@ import {
 	isRecommendedFix,
 	isWeakRecommendedFix,
 } from "../../../shared/woven-taxonomy";
-import { LabelFacePreviewDisplay } from "../LabelFacePreviewDisplay";
+import { BlankLabelSchematicFace } from "./BlankLabelSchematicFace";
 
 interface BlankLabelSpecPreviewProps {
 	template: ProductTemplateRecord;
@@ -27,10 +29,14 @@ export function BlankLabelSpecPreview({ template }: BlankLabelSpecPreviewProps) 
 		template.sewingSpec,
 		template.preview,
 	);
-	const clipId = `blank-face-clip-${template.id.replace(/[^a-zA-Z0-9_-]/g, "")}`;
+	const faceRegion = schematicFaceRegionMm(
+		template.materialType,
+		template.sewingSpec,
+		model,
+	);
 	const maxW = 220;
-	const maxH = 150;
-	const scale = Math.min(maxW / model.widthMm, maxH / model.heightMm, 6);
+	const maxH = 200;
+	const scale = schematicDisplayScale(model, maxW, maxH);
 	const bodyW = model.widthMm * scale;
 	const bodyH = model.heightMm * scale;
 	const padL = 68;
@@ -49,12 +55,28 @@ export function BlankLabelSpecPreview({ template }: BlankLabelSpecPreviewProps) 
 
 	const x = (mm: number) => padL + mm * scale;
 	const y = (mm: number) => padT + mm * scale;
+	const facePxW = faceRegion.w * scale;
+	const facePxH = faceRegion.h * scale;
+	const logoLen = Math.max(
+		4,
+		face.logoText.length ||
+			face.composition?.length ||
+			face.sizeLabel?.length ||
+			4,
+	);
+	const schematicMarkPx = Math.min(
+		11,
+		facePxH * 0.22,
+		facePxW / (logoLen * 0.52),
+	);
+	const schematicMetaPx = Math.min(8, schematicMarkPx * 0.82, facePxH * 0.14);
 
 	return (
 		<div
 			className="sm:col-span-2 space-y-2 rounded-[var(--radius-sm)] border border-line bg-paper p-3"
 			data-blank-preview=""
 			data-blank-design-preview=""
+			data-material-type={template.materialType}
 			data-label-kind={model.labelKind}
 			data-fold={model.fold}
 			data-fix={model.fix}
@@ -80,11 +102,6 @@ export function BlankLabelSpecPreview({ template }: BlankLabelSpecPreviewProps) 
 					aria-label={`空白标示意图 ${model.summary}`}
 					className="max-h-72 overflow-visible text-brick"
 				>
-					<defs>
-						<clipPath id={clipId}>
-							<rect x={x(0)} y={y(0)} width={bodyW} height={bodyH} />
-						</clipPath>
-					</defs>
 					<rect
 						x={x(0)}
 						y={y(0)}
@@ -94,24 +111,6 @@ export function BlankLabelSpecPreview({ template }: BlankLabelSpecPreviewProps) 
 						stroke="currentColor"
 						strokeWidth={1.2}
 					/>
-					<foreignObject
-						x={x(0)}
-						y={y(0)}
-						width={bodyW}
-						height={bodyH}
-						clipPath={`url(#${clipId})`}
-					>
-						<div
-							className="flex h-full w-full items-center justify-center overflow-hidden p-1"
-							style={{ boxSizing: "border-box" }}
-						>
-							<LabelFacePreviewDisplay
-								materialType={template.materialType}
-								face={face}
-								dense={template.materialType === "single_end_care_label"}
-							/>
-						</div>
-					</foreignObject>
 					{model.foldBands.map((band, i) => (
 						<rect
 							key={`band-${i}`}
@@ -123,18 +122,6 @@ export function BlankLabelSpecPreview({ template }: BlankLabelSpecPreviewProps) 
 							stroke="currentColor"
 							strokeDasharray="3 2"
 							strokeWidth={0.8}
-						/>
-					))}
-					{model.foldLines.map((line, i) => (
-						<line
-							key={`fold-${i}`}
-							x1={x(line.x1)}
-							y1={y(line.y1)}
-							x2={x(line.x2)}
-							y2={y(line.y2)}
-							stroke="currentColor"
-							strokeDasharray="4 3"
-							strokeWidth={1}
 						/>
 					))}
 					{model.pressZone ? (
@@ -180,6 +167,28 @@ export function BlankLabelSpecPreview({ template }: BlankLabelSpecPreviewProps) 
 							y2={y(line.y2)}
 							stroke="var(--color-moss)"
 							strokeWidth={1.5}
+						/>
+					))}
+					<BlankLabelSchematicFace
+						materialType={template.materialType}
+						face={face}
+						x={x(faceRegion.x)}
+						y={y(faceRegion.y)}
+						w={facePxW}
+						h={facePxH}
+						markPx={Math.max(5.5, schematicMarkPx)}
+						metaPx={Math.max(5, schematicMetaPx)}
+					/>
+					{model.foldLines.map((line, i) => (
+						<line
+							key={`fold-${i}`}
+							x1={x(line.x1)}
+							y1={y(line.y1)}
+							x2={x(line.x2)}
+							y2={y(line.y2)}
+							stroke="currentColor"
+							strokeDasharray="4 3"
+							strokeWidth={1}
 						/>
 					))}
 					<DimH

@@ -3,8 +3,18 @@
  * 空白标规格几何（折/缝/车缝/安装位）；标面内容由 admin 示意图组件叠加，不读客户画布。
  */
 
+import type { MaterialType } from "./catalog";
+import {
+	deriveEditableRegionMm,
+	hasPrintableEditableRegion,
+} from "./canvas-editable-region";
+import type { DesignItemParams } from "./design";
+import { DEFAULT_SAFETY_INSET_MM } from "./item-params";
 import type { ProductTemplateRecord } from "./template-admin";
-import { resolveWovenTaxonomyFromSpec } from "./sewing-spec";
+import {
+	resolveWovenTaxonomyFromSpec,
+	type TemplateSewingSpecValues,
+} from "./sewing-spec";
 import {
 	FIX_METHOD_LABELS,
 	INSTALL_PLACEMENT_LABELS,
@@ -241,6 +251,191 @@ export function buildBlankLabelPreview(
 		pressZone: sews.pressZone,
 		sewEdge: sewGuideEdgeForFix(taxonomy.fixMethod),
 	};
+}
+
+function previewParamsForEditableRegion(
+	materialType: MaterialType,
+	spec: TemplateSewingSpecValues,
+	model: BlankLabelPreviewModel,
+): DesignItemParams {
+	const taxonomy = resolveWovenTaxonomyFromSpec(materialType, spec);
+	return {
+		materialType,
+		finishedWidthMm: model.widthMm,
+		finishedHeightMm: model.heightMm,
+		foldBackMm: model.foldBackMm,
+		sizePipMm: model.sizePipMm,
+		seamAllowanceMm: model.seamAllowanceMm,
+		wovenTaxonomy: taxonomy,
+		safetyInsetMm: DEFAULT_SAFETY_INSET_MM,
+		sewGuideOffsetMm: 0,
+	} as DesignItemParams;
+}
+
+function insetRectFromFoldBands(
+	model: BlankLabelPreviewModel,
+	rect: PreviewRect,
+): PreviewRect {
+	let { x, y, w, h } = rect;
+	for (const band of model.foldBands) {
+		if (band.x <= 0.001) {
+			const edge = band.x + band.w;
+			if (edge > x) {
+				const cut = edge - x;
+				x = edge;
+				w -= cut;
+			}
+		}
+		if (band.x + band.w >= model.widthMm - 0.001) {
+			const edge = band.x;
+			if (edge < x + w) {
+				w = edge - x;
+			}
+		}
+		if (band.y <= 0.001) {
+			const edge = band.y + band.h;
+			if (edge > y) {
+				const cut = edge - y;
+				y = edge;
+				h -= cut;
+			}
+		}
+		if (band.y + band.h >= model.heightMm - 0.001) {
+			const edge = band.y;
+			if (edge < y + h) {
+				h = edge - y;
+			}
+		}
+	}
+	return {
+		x,
+		y,
+		w: Math.max(0, w),
+		h: Math.max(0, h),
+	};
+}
+
+function insetRectFromSeamAllowance(
+	model: BlankLabelPreviewModel,
+	rect: PreviewRect,
+): PreviewRect {
+	const seam = model.seamAllowanceMm;
+	if (seam <= 0 || model.sewEdge === "none") return rect;
+	let { x, y, w, h } = rect;
+	const edge = model.sewEdge;
+	if (edge === "top" || edge === "four") {
+		const newY = Math.max(y, seam);
+		h = Math.max(0, h - (newY - y));
+		y = newY;
+	}
+	if (edge === "bottom" || edge === "four") {
+		h = Math.max(0, Math.min(h, model.heightMm - seam - y));
+	}
+	if (edge === "left" || edge === "both_ends" || edge === "four") {
+		const newX = Math.max(x, seam);
+		w = Math.max(0, w - (newX - x));
+		x = newX;
+	}
+	if (edge === "right" || edge === "both_ends" || edge === "four") {
+		w = Math.max(0, Math.min(w, model.widthMm - seam - x));
+	}
+	return { x, y, w, h };
+}
+
+/** 后台示意图中标面内容应落在此矩形内（毫米，相对成品左上角）。 */
+export function schematicFaceRegionMm(
+	materialType: MaterialType,
+	spec: TemplateSewingSpecValues,
+	model: BlankLabelPreviewModel,
+): PreviewRect {
+	const params = previewParamsForEditableRegion(materialType, spec, model);
+	const editable = deriveEditableRegionMm(materialType, params);
+	let rect: PreviewRect;
+	if (
+		hasPrintableEditableRegion(
+			editable,
+			model.widthMm,
+			model.heightMm,
+		)
+	) {
+		rect = {
+			x: editable.left,
+			y: editable.top,
+			w: editable.width,
+			h: editable.height,
+		};
+	} else {
+		const s = DEFAULT_SAFETY_INSET_MM;
+		rect = {
+			x: s,
+			y: s,
+			w: Math.max(1, model.widthMm - 2 * s),
+			h: Math.max(1, model.heightMm - 2 * s),
+		};
+	}
+	const afterFold = insetRectFromFoldBands(model, rect);
+	if (afterFold.w >= 3 && afterFold.h >= 1.5) {
+		rect = afterFold;
+	}
+	rect = insetRectFromSeamAllowance(model, rect);
+	if (rect.w >= 1.5 && rect.h >= 1.5) return clampFaceRectToLabel(model, rect);
+
+	const betweenFoldsW = Math.max(
+		0,
+		model.widthMm - 2 * (model.foldBackMm > 0 ? model.foldBackMm : 0),
+	);
+	if (betweenFoldsW >= 1.5) {
+		return clampFaceRectToLabel(model, {
+			x: model.foldBackMm,
+			y: rect.y,
+			w: betweenFoldsW,
+			h: Math.max(1.5, rect.h),
+		});
+	}
+
+	const minW = Math.min(model.widthMm * 0.5, Math.max(2, model.widthMm - 4));
+	return clampFaceRectToLabel(model, {
+		x: (model.widthMm - minW) / 2,
+		y: rect.y,
+		w: minW,
+		h: Math.max(1.5, rect.h),
+	});
+}
+
+function clampFaceRectToLabel(
+	model: BlankLabelPreviewModel,
+	rect: PreviewRect,
+): PreviewRect {
+	const x = Math.max(0, Math.min(rect.x, model.widthMm));
+	const y = Math.max(0, Math.min(rect.y, model.heightMm));
+	const w = Math.max(0, Math.min(rect.w, model.widthMm - x));
+	const h = Math.max(0, Math.min(rect.h, model.heightMm - y));
+	return { x, y, w, h };
+}
+
+/** 在不超过画布上限的前提下，保证窄标示意图有足够像素宽度以便横排文案。 */
+export function schematicDisplayScale(
+	model: BlankLabelPreviewModel,
+	maxW: number,
+	maxH: number,
+	opts?: { maxPxPerMm?: number; minFaceWidthPx?: number },
+): number {
+	const maxPxPerMm = opts?.maxPxPerMm ?? 6;
+	const minFaceWidthPx = opts?.minFaceWidthPx ?? 52;
+	let scale = Math.min(
+		maxW / model.widthMm,
+		maxH / model.heightMm,
+		maxPxPerMm,
+	);
+	const bump = minFaceWidthPx / model.widthMm;
+	if (
+		bump > scale &&
+		bump * model.heightMm <= maxH &&
+		bump * model.widthMm <= maxW
+	) {
+		scale = bump;
+	}
+	return scale;
 }
 
 export function installMarker(
