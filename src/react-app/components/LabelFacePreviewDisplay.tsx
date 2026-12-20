@@ -39,11 +39,6 @@ export function LabelFacePreviewDisplay({
 				{face.logoText ? (
 					<span className={`${markClass} opacity-90`}>{face.logoText}</span>
 				) : null}
-				{face.subtitle ? (
-					<span className={`${metaClass} text-brown opacity-80`}>
-						{face.subtitle}
-					</span>
-				) : null}
 				{face.composition ? (
 					<span
 						className={`${metaClass} text-ink ${dense ? "line-clamp-2" : ""}`}

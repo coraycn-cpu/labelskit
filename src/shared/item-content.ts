@@ -282,13 +282,24 @@ export function buildCompanyPresetContent(
 	switch (materialType) {
 		case "single_end_size_label":
 			return { ...base, sizeLabel: face.sizeLabel ?? (mark.length <= 4 ? mark : "M") };
-		case "single_end_care_label":
+		case "single_end_care_label": {
+			const hasSample = Boolean(
+				sampleReference?.composition?.trim() ||
+					sampleReference?.printedText?.trim() ||
+					(sampleReference?.iconIds?.length ?? 0) > 0,
+			);
 			return {
 				...base,
-				composition: face.composition ?? CARE_TEMPLATE_COMPOSITION,
+				composition:
+					face.composition !== undefined && face.composition !== ""
+						? face.composition
+						: hasSample
+							? ""
+							: CARE_TEMPLATE_COMPOSITION,
 				careTextZh: face.careTextZh ?? "",
 				careSymbols: [...(face.careSymbols ?? [])],
 			};
+		}
 		default:
 			return base;
 	}

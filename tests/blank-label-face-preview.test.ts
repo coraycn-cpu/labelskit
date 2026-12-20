@@ -136,7 +136,7 @@ describe("空白标预览设计稿标面", () => {
 		assert.equal(washLabelCompositionProvided(original), false);
 	});
 
-	test("洗水标预览不展示样式 brandMark", () => {
+	test("洗水标预览不展示样式 brandMark 与 subtitle", () => {
 		const face = resolveBlankLabelFacePreview(
 			"single_end_care_label",
 			"STYLE MARK",
@@ -144,6 +144,30 @@ describe("空白标预览设计稿标面", () => {
 			{ subtitle: "COMPOSITION" },
 		);
 		assert.equal(face.logoText, "");
+		assert.equal(face.subtitle, undefined);
+	});
+
+	test("有样片印字或图标但无确认成分时，不画棉涤模板成分", () => {
+		const iconsOnly = resolveCareFacePreview("CARE", {
+			assetKey: "x",
+			iconIds: ["care_wash_30"],
+		});
+		assert.equal(iconsOnly.composition, "");
+		assert.deepEqual(iconsOnly.careSymbols, ["wash_30"]);
+
+		const printOnly = resolveCareFacePreview("CARE", {
+			assetKey: "x",
+			printedText: "不可漂白",
+		});
+		assert.equal(printOnly.composition, "");
+		assert.equal(printOnly.careTextZh, "不可漂白");
+	});
+
+	test("泛泛的「洗」字不构成洗涤说明", () => {
+		assert.equal(
+			extractCareTextZhFromPrintedText("注意洗涤方式请咨询厂商"),
+			undefined,
+		);
 	});
 
 	test("主唛与码标预览展示品牌标识而非空白", () => {

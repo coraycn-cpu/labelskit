@@ -67,7 +67,9 @@ export function resolveCareFacePreview(
 		: undefined;
 	const templateFallback = !hasSampleContent;
 
-	const composition = sampleComposition || CARE_TEMPLATE_COMPOSITION;
+	const composition = templateFallback
+		? CARE_TEMPLATE_COMPOSITION
+		: (sampleComposition ?? "");
 
 	const extractedCare = sampleReference?.printedText?.trim()
 		? extractCareTextZhFromPrintedText(
@@ -113,7 +115,7 @@ export function resolveBlankLabelFacePreview(
 	const subtitle = preview?.subtitle?.trim() || undefined;
 	switch (materialType) {
 		case "single_end_care_label":
-			return { subtitle, ...resolveCareFacePreview(mark, sewingSpec?.sampleReference) };
+			return resolveCareFacePreview(mark, sewingSpec?.sampleReference);
 		case "single_end_size_label":
 			return {
 				logoText: mark,

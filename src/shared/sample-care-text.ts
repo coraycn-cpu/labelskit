@@ -45,11 +45,7 @@ function overlapsCompositionField(line: string, composition?: string): boolean {
 }
 
 function clauseLooksLikeCare(clause: string): boolean {
-	if (recognizeCareInstructionClause(clause)) return true;
-	const n = normalizedLine(clause).toLowerCase();
-	return /(?:洗|漂白|烘干|熨烫|熨|干洗|晾干|晾晒|手洗|机洗|漂白|tumble|bleach|iron|dry\s*clean)/iu.test(
-		n,
-	);
+	return Boolean(recognizeCareInstructionClause(clause));
 }
 
 /**
