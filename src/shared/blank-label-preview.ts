@@ -1,6 +1,6 @@
 /**
  * 后台空白标规格预览几何。坐标单位为毫米，相对成品左上角。
- * 只画空白标规格，不画客户画布上的 Logo、尺码字、成分或护理符号。
+ * 空白标规格几何（折/缝/车缝/安装位）；标面内容由 admin 示意图组件叠加，不读客户画布。
  */
 
 import type { ProductTemplateRecord } from "./template-admin";

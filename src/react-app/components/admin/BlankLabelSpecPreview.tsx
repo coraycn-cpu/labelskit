@@ -1,4 +1,5 @@
 import type { ProductTemplateRecord } from "../../../shared/template-admin";
+import { resolveBlankLabelFacePreview } from "../../../shared/blank-label-face-preview";
 import {
 	buildBlankLabelPreview,
 	installMarker,
@@ -11,14 +12,22 @@ import {
 	isRecommendedFix,
 	isWeakRecommendedFix,
 } from "../../../shared/woven-taxonomy";
+import { LabelFacePreviewDisplay } from "../LabelFacePreviewDisplay";
 
 interface BlankLabelSpecPreviewProps {
 	template: ProductTemplateRecord;
 }
 
-/** 后台空白标规格预览：随表单参数即时更新，尺寸标注在成品外。 */
+/** 后台空白标示意图：规格线稿 + 标面内容 + 安装位置，随表单即时更新。 */
 export function BlankLabelSpecPreview({ template }: BlankLabelSpecPreviewProps) {
 	const model = buildBlankLabelPreview(template);
+	const face = resolveBlankLabelFacePreview(
+		template.materialType,
+		template.preview?.brandMark ?? template.name,
+		template.sewingSpec,
+		template.preview,
+	);
+	const clipId = `blank-face-clip-${template.id.replace(/[^a-zA-Z0-9_-]/g, "")}`;
 	const maxW = 220;
 	const maxH = 150;
 	const scale = Math.min(maxW / model.widthMm, maxH / model.heightMm, 6);
@@ -45,6 +54,7 @@ export function BlankLabelSpecPreview({ template }: BlankLabelSpecPreviewProps) 
 		<div
 			className="sm:col-span-2 space-y-2 rounded-[var(--radius-sm)] border border-line bg-paper p-3"
 			data-blank-preview=""
+			data-blank-design-preview=""
 			data-label-kind={model.labelKind}
 			data-fold={model.fold}
 			data-fix={model.fix}
@@ -67,9 +77,14 @@ export function BlankLabelSpecPreview({ template }: BlankLabelSpecPreviewProps) 
 					viewBox={`0 0 ${svgW} ${svgH}`}
 					width="100%"
 					role="img"
-					aria-label={`空白标规格预览 ${model.summary}`}
+					aria-label={`空白标示意图 ${model.summary}`}
 					className="max-h-72 overflow-visible text-brick"
 				>
+					<defs>
+						<clipPath id={clipId}>
+							<rect x={x(0)} y={y(0)} width={bodyW} height={bodyH} />
+						</clipPath>
+					</defs>
 					<rect
 						x={x(0)}
 						y={y(0)}
@@ -79,6 +94,24 @@ export function BlankLabelSpecPreview({ template }: BlankLabelSpecPreviewProps) 
 						stroke="currentColor"
 						strokeWidth={1.2}
 					/>
+					<foreignObject
+						x={x(0)}
+						y={y(0)}
+						width={bodyW}
+						height={bodyH}
+						clipPath={`url(#${clipId})`}
+					>
+						<div
+							className="flex h-full w-full items-center justify-center overflow-hidden p-1"
+							style={{ boxSizing: "border-box" }}
+						>
+							<LabelFacePreviewDisplay
+								materialType={template.materialType}
+								face={face}
+								dense={template.materialType === "single_end_care_label"}
+							/>
+						</div>
+					</foreignObject>
 					{model.foldBands.map((band, i) => (
 						<rect
 							key={`band-${i}`}
@@ -228,7 +261,7 @@ export function BlankLabelSpecPreview({ template }: BlankLabelSpecPreviewProps) 
 			</div>
 			<p className="text-[length:var(--text-meta)] text-ink">{model.summary}</p>
 			<p className="text-[length:var(--text-mark)] text-brown">
-				线稿只画空白标规格（尺寸在成品外）。标面内容见下方「预览设计稿」。
+				成品轮廓内为标面示意（成分/护理符号或主唛默认文案）；轮廓外为尺寸、折位、缝份与车缝。右侧仍在同一张示意图内标安装位置；样片核对栏原文不进入此图。
 			</p>
 		</div>
 	);
