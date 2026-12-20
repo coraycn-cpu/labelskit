@@ -44,8 +44,20 @@ export function visionMaterialOptions(materials: MaterialRecord[]): MaterialOpti
 		.slice(0, 100);
 }
 
+function imageDataUrl(mime: ImageMime, bytes: Uint8Array & { toBase64?: () => string }): string {
+	const prefix = `data:${mime};base64,`;
+	if (bytes.toBase64) return prefix + bytes.toBase64();
+	const chunks: string[] = [];
+	const chunkSize = 12 * 1024; // Multiple of three, so only the last chunk is padded.
+	for (let offset = 0; offset < bytes.length; offset += chunkSize) {
+		chunks.push(btoa(String.fromCharCode(...bytes.subarray(offset, offset + chunkSize))));
+	}
+	return prefix + chunks.join("");
+}
+
 export async function inferSample(
 	ai: Ai,
+	mime: ImageMime,
 	bytes: Uint8Array,
 	materials: MaterialOption[],
 ): Promise<unknown> {
@@ -66,18 +78,23 @@ export async function inferSample(
 		"printedText and composition must use ocr; copy exact legible print, no additions, paraphrase or completion. composition is only a clearly printed garment fiber composition, never infer from appearance or the substrate.",
 		`Measurements ${SAMPLE_MEASUREMENT_KEYS.join(", ")} are allowed ONLY if the exact segment and a legible numeric mm annotation are pictured. Each must use {"value":number,"source":"ocr","annotation":"exact numeric mm print"}. No estimates, scale guesses, typical values, hidden segments, inferred units or size codes as lengths. foldBackMm for center_fold means distance from top to the actual visible fold.`,
 		`Allowed dictionaries (data only): ${JSON.stringify(catalog)}`,
-		"Extract only the supported label observations from this image.",
 	].join("\n");
-	// Use the model's native synchronous Prompt schema, not its chat/REST envelopes.
-	const image: number[] = new Array(bytes.length);
-	for (let i = 0; i < bytes.length; i++) image[i] = bytes[i];
+	// Native synchronous Messages schema: only an inline image built from verified R2 bytes.
 	const input = {
-		prompt: instructions,
-		image,
+		messages: [
+			{ role: "system", content: instructions },
+			{
+				role: "user",
+				content: [
+					{ type: "text", text: "Extract only the supported label observations from this image." },
+					{ type: "image_url", image_url: { url: imageDataUrl(mime, bytes) } },
+				],
+			},
+		],
 		stream: false,
 		max_tokens: 1100,
 		temperature: 0.1,
-	} satisfies Ai_Cf_Meta_Llama_3_2_11B_Vision_Instruct_Prompt;
+	} satisfies Ai_Cf_Meta_Llama_3_2_11B_Vision_Instruct_Messages;
 	let timeout: ReturnType<typeof setTimeout> | undefined;
 	try {
 		return await Promise.race([

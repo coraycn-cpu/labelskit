@@ -37,7 +37,9 @@
 
 AI 解析默认关闭，不影响手工上传。部署责任人确认当前 Cloudflare 账户的 Workers AI 权限、用量和费用政策，并接受 [Meta 模型条款](https://developers.cloudflare.com/workers-ai/models/llama-3.2-11b-vision-instruct/) 后，才在要启用的 `wrangler.jsonc` 环境（优先独立 staging）加入 `"ai": { "binding": "SAMPLE_VISION" }`，运行 `bun run cf-typegen` 并按既有发布流程部署。无需外部密钥；不会自动接受模型条款，也不会自动回退到其他服务。Workers Free 和 Paid 都有每日免费分配，但 [Paid 超出额度可能计费](https://developers.cloudflare.com/workers-ai/platform/pricing/)，启用前需核实。隔离测试使用替身绑定验证接口，并不代表已完成真实调用。
 
-当前对接 [模型的原生同步 Prompt schema](https://developers.cloudflare.com/workers-ai/models/llama-3.2-11b-vision-instruct/sync-input.json)：`prompt` + 顶层 `image: number[]`，只读取 [同步输出的 `response` 字符串](https://developers.cloudflare.com/workers-ai/models/llama-3.2-11b-vision-instruct/sync-output.json)。Cloudflare 将顶层 `image` 标为弃用，建议未来迁移到消息内 `image_url.url` 的 data URL；当前对接不依赖教程里的顶层字符串，也不解析聊天或 REST 响应包装。LabelsKit 解析仅接收一张 JPEG 或 PNG，文件最大 4 MiB；这是应用限制，不是该模型公布的图片上限。
+当前使用 [Cloudflare 模型定义](https://github.com/cloudflare/cloudflare-docs/blob/production/src/content/workers-ai-models/llama-3.2-11b-vision-instruct.json) 的原生同步 `Messages` 输入：用户消息的 `content` 包含文字和 `image_url.url`。后者只能是 Worker 从当前草稿已上传的 R2 字节生成的 data URL，不接收外部 HTTP(S) URL，也不回退到已弃用的顶层 `image`。只读取 [同步输出的 `response` 字符串](https://developers.cloudflare.com/workers-ai/models/llama-3.2-11b-vision-instruct/sync-output.json)，不解析 OpenAI 兼容或 REST 响应包装。LabelsKit 解析仅接收一张 JPEG 或 PNG，文件最大 4 MiB；这是应用限制，不是该模型公布的图片上限。
+
+实测前，账户所有者先读条款并按 [Cloudflare 官方接受步骤](https://developers.cloudflare.com/workers-ai/guides/tutorials/llama-vision-tutorial/#1-agree-to-metas-license)，在目标账户发送仅含 `{"prompt":"agree"}` 的独立请求。公开 Playground 不需要登录，不能用它确认目标账户的接受状态。接受后如已获准试跑，可用同一账户的 [Workers AI REST API](https://developers.cloudflare.com/workers-ai/get-started/rest-api/) 只发一次原生消息请求，用一张非敏感、清晰的小样片，核对 REST 外层的 `result.response` 是否为可解析字符串。该试跑不需部署、不改商品，只验证模型契约，不代替部署后的绑定验收。
 
 ## 本地开发
 

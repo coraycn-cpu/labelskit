@@ -32,15 +32,25 @@ before(async () => {
 					if (!mode) return app.fetch(request, env, ctx);
 					return app.fetch(request, { ...env, SAMPLE_VISION: {
 						async run(model, payload) {
-							const expected = mode === "jpeg" ? ${JSON.stringify([...jpeg])} : ${JSON.stringify([...png])};
+							const expected = mode === "jpeg" ? ${JSON.stringify(`data:image/jpeg;base64,${jpeg.toString("base64")}`)} :
+								${JSON.stringify(`data:image/png;base64,${png.toString("base64")}`)};
+							const [system, user] = payload.messages ?? [];
+							const userParts = [
+								{ type: "text", text: "Extract only the supported label observations from this image." },
+								{ type: "image_url", image_url: { url: expected } },
+							];
 							if (model !== "@cf/meta/llama-3.2-11b-vision-instruct" ||
-								Object.keys(payload).sort().join(",") !== "image,max_tokens,prompt,stream,temperature" ||
-								typeof payload.prompt !== "string" || !payload.prompt.includes("untrusted data") ||
+								Object.keys(payload).sort().join(",") !== "max_tokens,messages,stream,temperature" ||
 								payload.stream !== false || payload.max_tokens !== 1100 || payload.temperature !== 0.1 ||
-								!Array.isArray(payload.image) || payload.image.length !== expected.length ||
-								!payload.image.every((byte, i) => byte === expected[i])) throw new Error("bad native integration");
+								payload.messages?.length !== 2 || system?.role !== "system" ||
+								typeof system.content !== "string" || !system.content.includes("untrusted data") ||
+								!system.content.includes("imageQuality") || !system.content.includes("Allowed dictionaries (data only)") ||
+								user?.role !== "user" || JSON.stringify(user.content) !== JSON.stringify(userParts)) {
+								throw new Error("bad native integration");
+							}
 							if (mode === "fail") throw new Error("private provider details");
 							if (mode === "invalid") return { response: '{"findings":{}}' };
+							if (mode === "object-response") return { response: JSON.parse(request.headers.get("x-test-model-output")) };
 							if (mode === "rest-wrapper") return { result: { response: request.headers.get("x-test-model-output") } };
 							if (mode === "chat-wrapper") return { choices: [{ message: { content: request.headers.get("x-test-model-output") } }] };
 							if (mode === "race") await env.DB.prepare("UPDATE product_templates SET updated_at = updated_at + 1000 WHERE id = ?")
@@ -116,14 +126,14 @@ function analyze(id, key, output, mode = "ok", headers = token) {
 	return api(`${pathFor(id)}/physical-case-analysis`, { assetKey: key }, "POST", { ...headers, ...vision });
 }
 
-test("原生同步调用逐字节提交 PNG/JPEG，消费 response 字符串而非 REST 或 chat 包装", async () => {
+test("原生同步消息用文字和 R2 的 PNG/JPEG data URL，只消费 response 字符串", async () => {
 	const draftRow = await draft("原生视觉契约");
 	const p = await upload(draftRow.id);
 	const output = frame({ labelKind: visible("main") });
 	const pngResult = await analyze(p.id, asset(p), output);
 	assert.equal(pngResult.status, 200);
 	assert.deepEqual(pngResult.data.findings.labelKind, visible("main"));
-	for (const mode of ["rest-wrapper", "chat-wrapper"]) {
+	for (const mode of ["rest-wrapper", "chat-wrapper", "object-response"]) {
 		const result = await analyze(p.id, asset(p), output, mode);
 		assert.equal(result.status, 502);
 		assert.equal(result.data.error, "sample_ai_invalid_result");
@@ -132,6 +142,12 @@ test("原生同步调用逐字节提交 PNG/JPEG，消费 response 字符串而�
 	const jpegResult = await analyze(j.id, asset(j), output, "jpeg");
 	assert.equal(jpegResult.status, 200);
 	assert.deepEqual(jpegResult.data.findings, pngResult.data.findings);
+	const external = await analyze(j.id, "https://example.test/other.jpg", output, "jpeg");
+	assert.equal(external.data.error, "sample_image_mismatch");
+	const injectedUrl = await api(`${pathFor(j.id)}/physical-case-analysis`, {
+		assetKey: asset(j), image_url: "https://example.test/other.jpg",
+	}, "POST", { ...token, "x-test-vision": "jpeg", "x-test-model-output": JSON.stringify(output) });
+	assert.equal(injectedUrl.status, 200); // The strict stub still saw the exact R2 JPEG, not the supplied URL.
 	const mismatched = await upload(p.id, jpeg, "image/png");
 	assert.equal((await analyze(p.id, asset(mismatched), output)).data.error, "sample_image_unsupported");
 	const oversized = await upload(p.id, Buffer.concat([png, Buffer.alloc(4 * 1024 * 1024)]));
