@@ -21,7 +21,6 @@ import {
 	type WovenFoldMethod,
 } from "../../../shared/woven-taxonomy";
 import { WOVEN_FOLD_IDS, WOVEN_FOLD_LABELS } from "../../../shared/woven-taxonomy";
-import { WovenFoldFixDiagram } from "./WovenFoldFixDiagram";
 
 interface BlankLabelTaxonomyFieldsProps {
 	selected: ProductTemplateRecord;
@@ -229,16 +228,6 @@ export function BlankLabelTaxonomyFields({
 						</span>
 					) : null}
 				</label>
-			</div>
-
-			<div className="grid gap-3 md:grid-cols-2">
-				<WovenFoldFixDiagram
-					fold={taxonomy.wovenFoldMethod}
-					fix={taxonomy.fixMethod}
-				/>
-				<p className="self-center text-[length:var(--text-meta)] text-brown">
-					线稿为只读示意：热压固定不显示车缝线；折位毫米仍按工厂规格填写。
-				</p>
 			</div>
 
 		</div>

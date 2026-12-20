@@ -10,6 +10,7 @@ import {
 	resolveWovenTaxonomyFromSpec,
 } from "../../shared/sewing-spec";
 import { INSTALL_PLACEMENT_LABELS } from "../../shared/woven-taxonomy";
+import { BlankLabelSpecPreview } from "../components/admin/BlankLabelSpecPreview";
 import { MaterialsPanel } from "../components/admin/MaterialsPanel";
 import { RetailGoodsPanel } from "../components/admin/RetailGoodsPanel";
 import { SuitesPanel } from "../components/admin/SuitesPanel";
@@ -790,6 +791,7 @@ export function AdminPage() {
 									/>
 								</label>
 							))}
+							<BlankLabelSpecPreview template={selected} />
 							<fieldset className="sm:col-span-2">
 								<legend className="text-[length:var(--text-mark)] text-brown">
 									风格
