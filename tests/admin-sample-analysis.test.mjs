@@ -30,7 +30,7 @@ before(async () => {
 					if (mode === "patch") return request.json().then(({template, result}) =>
 						Response.json(applySampleAnalysis(template, result)));
 					if (!mode) return app.fetch(request, env, ctx);
-					return app.fetch(request, { ...env, SAMPLE_VISION: {
+					return app.fetch(request, { ...env, workersAi: {
 						async run(model, payload) {
 							const expected = mode === "jpeg" ? ${JSON.stringify(`data:image/jpeg;base64,${jpeg.toString("base64")}`)} :
 								${JSON.stringify(`data:image/png;base64,${png.toString("base64")}`)};

@@ -15,7 +15,7 @@ export const SAMPLE_VISION_MODEL = "@cf/meta/llama-3.2-11b-vision-instruct";
 // Application limit on stored image bytes, not a published limit for the provider.
 export const SAMPLE_VISION_MAX_BYTES = 4 * 1024 * 1024;
 type ImageMime = "image/png" | "image/jpeg";
-export type SampleVisionEnv = Env & { SAMPLE_VISION?: Ai };
+export type SampleVisionEnv = Env & { workersAi?: Ai };
 
 export function ownedSampleAsset(templateId: string, key: string): boolean {
 	const prefix = `blank-labels/${templateId}/physical-case/`;

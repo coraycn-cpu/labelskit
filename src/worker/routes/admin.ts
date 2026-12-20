@@ -545,7 +545,7 @@ adminRoutes.get("/templates/:id/physical-case-image", async (c) => {
 
 adminRoutes.post("/templates/:id/physical-case-analysis", async (c) => {
 	c.header("Cache-Control", "no-store");
-	const ai = c.env.SAMPLE_VISION;
+	const ai = c.env.workersAi;
 	if (!ai) return c.json({ error: "sample_ai_not_configured" }, 503);
 	if (!c.env.FILES) return c.json({ error: "files_binding_missing" }, 503);
 	const db = createDb(c.env.DB);
