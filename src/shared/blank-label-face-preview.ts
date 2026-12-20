@@ -11,6 +11,7 @@ import {
 	matchGarmentFabricComposition,
 } from "./garment-fabric-presets";
 import type { SampleReference } from "./sample-analysis";
+import { extractCareTextZhFromPrintedText } from "./sample-care-text";
 import type { TemplateSewingSpecValues } from "./sewing-spec";
 
 export interface BlankLabelFacePreview {
@@ -43,37 +44,62 @@ export function careSymbolIdsFromSampleIconIds(
 	return normalizeCareSymbolOrder([...new Set(symbols)]);
 }
 
-function defaultCareFallback() {
+function defaultTemplateCareFallback() {
 	return findGarmentFabricPreset("cotton_poly_80_20")!;
-}
-
-function careFallbackForComposition(composition: string) {
-	return matchGarmentFabricComposition(composition) ?? defaultCareFallback();
 }
 
 /** 解析洗水标标面字段（成分、洗涤说明、护理符号）。 */
 export function resolveCareFacePreview(
-	brandMark: string,
+	_brandMark: string,
 	sampleReference?: SampleReference,
 ): Pick<
 	BlankLabelFacePreview,
 	"logoText" | "composition" | "careTextZh" | "careSymbols"
 > {
-	const mark = (brandMark ?? "").trim() || "样式参考";
-	const fallback = defaultCareFallback();
 	const sampleComposition = sampleReference?.composition?.trim();
+	const hasSampleContent = Boolean(
+		sampleComposition ||
+			sampleReference?.printedText?.trim() ||
+			(sampleReference?.iconIds?.length ?? 0) > 0,
+	);
+	const matchedPreset = sampleComposition
+		? matchGarmentFabricComposition(sampleComposition)
+		: undefined;
+	const templateFallback = !hasSampleContent;
+
 	const composition = sampleComposition || CARE_TEMPLATE_COMPOSITION;
-	const fabric = sampleComposition
-		? careFallbackForComposition(sampleComposition)
-		: fallback;
-	const sampleCareText = sampleReference?.printedText?.trim();
+
+	const extractedCare = sampleReference?.printedText?.trim()
+		? extractCareTextZhFromPrintedText(
+				sampleReference.printedText,
+				sampleComposition,
+			)
+		: undefined;
+
+	let careTextZh = "";
+	if (extractedCare) {
+		careTextZh = extractedCare;
+	} else if (matchedPreset) {
+		careTextZh = matchedPreset.careTextZh;
+	} else if (templateFallback) {
+		careTextZh = defaultTemplateCareFallback().careTextZh;
+	}
+
 	const sampleSymbols = careSymbolIdsFromSampleIconIds(sampleReference?.iconIds);
+	let careSymbols: string[] = [];
+	if (sampleSymbols.length > 0) {
+		careSymbols = sampleSymbols;
+	} else if (matchedPreset) {
+		careSymbols = [...matchedPreset.careSymbols];
+	} else if (templateFallback) {
+		careSymbols = [...defaultTemplateCareFallback().careSymbols];
+	}
+
 	return {
-		logoText: mark,
+		logoText: "",
 		composition,
-		careTextZh: sampleCareText || fabric.careTextZh,
-		careSymbols:
-			sampleSymbols.length > 0 ? sampleSymbols : [...fabric.careSymbols],
+		careTextZh,
+		careSymbols,
 	};
 }
 

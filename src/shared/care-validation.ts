@@ -54,7 +54,8 @@ function normalizedClause(clause: string): string {
 	return clause.normalize("NFKC").trim().replace(/\s+/g, " ").toLowerCase();
 }
 
-function recognizeClause(clause: string): string | undefined {
+/** 单条护理短句 → 标准符号 id；无法识别则 undefined。 */
+export function recognizeCareInstructionClause(clause: string): string | undefined {
 	const normalized = normalizedClause(clause);
 	const wash = /^(?:最高(?:洗涤|水洗)温度|水洗温度|洗涤|水洗|机洗|machine wash|wash)\s*:?\s*(30|40|50|60|95)\s*(?:°\s*c?|摄氏度|度)$/u.exec(normalized);
 	return wash ? `wash_${wash[1]}` : EXACT_CLAUSES.find(([pattern]) => pattern.test(normalized))?.[1];
@@ -136,7 +137,7 @@ export function listCareIssues(content: ItemContent): CareIssue[] {
 		const unrecognized = new Map<string, CareInstruction>();
 		for (const segment of text.split(/[\n\r;；。.!！]+/u)) {
 			const clauses = segment.split(/[,，]/u);
-			const ids = clauses.map(recognizeClause);
+			const ids = clauses.map(recognizeCareInstructionClause);
 			if (ids.every((id) => id !== undefined)) {
 				ids.forEach((id, index) => add({ id, source: "text", description: `说明「${clauses[index].trim()}」` }));
 			} else {

@@ -282,7 +282,8 @@ test("确认、保存、人工更正后才发布；预览与建项写入 company
 	assert.equal(detail.itemDefaults.sewPlacement, "侧缝标");
 	assert.ok(detail.itemDefaults.blankLabelSizePresets.some((size) => size.widthMm === 22.5));
 	assert.equal(style.facePreview.composition, "100% Cotton");
-	assert.equal(style.facePreview.careTextZh, "人工复核印字");
+	assert.ok(style.facePreview.careTextZh?.includes("40℃"));
+	assert.equal(style.facePreview.logoText, "");
 	assert.deepEqual(style.facePreview.careSymbols, ["wash_30"]);
 	const { data: project } = await api("/api/projects/from-detail", { sourceStyleId: a.id });
 	const { data: bundle } = await api(`/api/projects/${project.project.id}`);
@@ -291,7 +292,10 @@ test("确认、保存、人工更正后才发布；预览与建项写入 company
 	assert.equal(itemContent.careTextZh, "");
 	assert.deepEqual(itemContent.careSymbols, []);
 	assert.equal(itemContent.companyPresetContent.composition, "100% Cotton");
-	assert.equal(itemContent.companyPresetContent.careTextZh, "人工复核印字");
+	assert.equal(
+		itemContent.companyPresetContent.careTextZh,
+		style.facePreview.careTextZh,
+	);
 	assert.deepEqual(itemContent.companyPresetContent.careSymbols, ["wash_30"]);
 	const publishedGuard = { assetKey: asset(a), templateUpdatedAt: (await api(draftPart)).data.template.updatedAt };
 	assert.equal((await api(draftPart, { ...patch, sampleDraftGuard: publishedGuard }, "PATCH")).data.error, "sample_draft_changed");

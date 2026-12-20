@@ -1,5 +1,7 @@
 import type { MaterialType, StyleFacePreview } from "../../shared/catalog";
+import { presetIconIdForCareSymbol } from "../../shared/care-symbol-glyphs";
 import { findCareSymbolDefinition } from "../../shared/care-symbols";
+import { PresetIconGlyph } from "./canvas/PresetIconGlyph";
 
 interface LabelFacePreviewDisplayProps {
 	materialType: MaterialType;
@@ -60,14 +62,24 @@ export function LabelFacePreviewDisplay({
 				) : null}
 				{symbols.length > 0 ? (
 					<div
-						className="mt-0.5 flex flex-wrap items-center justify-center gap-1.5 border-t border-dashed border-line pt-1.5 text-[length:var(--text-mark)] text-brown"
+						className="mt-0.5 flex flex-wrap items-center justify-center gap-1 border-t border-dashed border-line pt-1.5"
 						data-preview-care-symbols=""
 					>
-						{symbols.map((id) => (
-							<span key={id} title={findCareSymbolDefinition(id)?.label ?? id}>
-								{findCareSymbolDefinition(id)?.glyph ?? id}
-							</span>
-						))}
+						{symbols.map((id) => {
+							const presetId = presetIconIdForCareSymbol(id);
+							return presetId ? (
+								<span
+									key={id}
+									className="inline-flex h-5 w-5 shrink-0 items-center justify-center"
+									title={findCareSymbolDefinition(id)?.label ?? id}
+								>
+									<PresetIconGlyph
+										presetIconId={presetId}
+										className="h-full w-full"
+									/>
+								</span>
+							) : null;
+						})}
 					</div>
 				) : null}
 			</div>

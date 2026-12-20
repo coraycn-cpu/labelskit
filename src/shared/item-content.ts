@@ -5,7 +5,6 @@ import type { ItemUploadSource } from "./upload-source";
 import type { ParamImageAsset } from "./param-images";
 import type { CanvasElementsMap } from "./canvas-element-layout";
 import { resolveBlankLabelFacePreview } from "./blank-label-face-preview";
-import { findGarmentFabricPreset } from "./garment-fabric-presets";
 import type { SampleReference } from "./sample-analysis";
 import {
 	defaultTextStyleForField,
@@ -283,15 +282,13 @@ export function buildCompanyPresetContent(
 	switch (materialType) {
 		case "single_end_size_label":
 			return { ...base, sizeLabel: face.sizeLabel ?? (mark.length <= 4 ? mark : "M") };
-		case "single_end_care_label": {
-			const example = findGarmentFabricPreset("cotton_poly_80_20");
+		case "single_end_care_label":
 			return {
 				...base,
 				composition: face.composition ?? CARE_TEMPLATE_COMPOSITION,
-				careTextZh: face.careTextZh ?? example?.careTextZh ?? "",
-				careSymbols: [...(face.careSymbols ?? example?.careSymbols ?? [])],
+				careTextZh: face.careTextZh ?? "",
+				careSymbols: [...(face.careSymbols ?? [])],
 			};
-		}
 		default:
 			return base;
 	}
