@@ -41,7 +41,7 @@ before(async () => {
 							];
 							if (model !== "@cf/google/gemma-4-26b-a4b-it" ||
 								Object.keys(payload).sort().join(",") !== "chat_template_kwargs,max_completion_tokens,messages,response_format,stream,temperature" ||
-								payload.stream !== false || payload.max_completion_tokens !== 1100 || payload.temperature !== 0.1 ||
+								payload.stream !== false || payload.max_completion_tokens !== 1600 || payload.temperature !== 0.1 ||
 								payload.chat_template_kwargs?.enable_thinking !== false ||
 								payload.response_format?.type !== "json_object" ||
 								payload.messages?.length !== 2 || system?.role !== "system" ||
@@ -50,7 +50,10 @@ before(async () => {
 								user?.role !== "user" || JSON.stringify(user.content) !== JSON.stringify(userParts)) {
 								throw new Error("bad native integration");
 							}
-							const content = request.headers.get("x-test-model-output");
+							const encoded = request.headers.get("x-test-model-output") ?? "";
+							const content = encoded
+								? new TextDecoder().decode(Uint8Array.from(atob(encoded), (char) => char.charCodeAt(0)))
+								: "";
 							const completion = (text) => ({ choices: [{ index: 0, message: { role: "assistant", content: text }, finish_reason: "stop" }] });
 							if (mode === "fail") throw new Error("private provider details");
 							if (mode === "invalid") return completion('{"findings":{}}');
@@ -126,7 +129,10 @@ async function upload(id, data = png, type = "image/png") {
 }
 
 function analyze(id, key, output, mode = "ok", headers = token) {
-	const vision = mode ? { "x-test-vision": mode, "x-test-model-output": JSON.stringify(output ?? {}) } : {};
+	const vision = mode ? {
+		"x-test-vision": mode,
+		"x-test-model-output": Buffer.from(JSON.stringify(output ?? {}), "utf8").toString("base64"),
+	} : {};
 	return api(`${pathFor(id)}/physical-case-analysis`, { assetKey: key }, "POST", { ...headers, ...vision });
 }
 
@@ -150,7 +156,7 @@ test("Gemma 4 同步消息用文字和 R2 的 PNG/JPEG data URL，只消费 choi
 	assert.equal(external.data.error, "sample_image_mismatch");
 	const injectedUrl = await api(`${pathFor(j.id)}/physical-case-analysis`, {
 		assetKey: asset(j), image_url: "https://example.test/other.jpg",
-	}, "POST", { ...token, "x-test-vision": "jpeg", "x-test-model-output": JSON.stringify(output) });
+	}, "POST", { ...token, "x-test-vision": "jpeg", "x-test-model-output": Buffer.from(JSON.stringify(output), "utf8").toString("base64") });
 	assert.equal(injectedUrl.status, 200); // The strict stub still saw the exact R2 JPEG, not the supplied URL.
 	const mismatched = await upload(p.id, jpeg, "image/png");
 	assert.equal((await analyze(p.id, asset(mismatched), output)).data.error, "sample_image_unsupported");
@@ -208,13 +214,15 @@ test("校验四类缝制类型、在用材质、可见图标和明确毫米；�
 			foldBackMm: mm(8),
 			finishedHeightMm: ocr(51), finishedWidthMm: mm(999),
 			composition: inferred("100% Cotton"),
-			iconIds: visible(["registered_mark", "care_wash_30", "fake", "registered_mark"]),
+			iconIds: visible(labelKind === "care"
+				? ["registered_mark", "care_wash_30", "fake", "registered_mark"]
+				: ["registered_mark", "fake", "registered_mark"]),
 		}));
 		assert.equal(result.status, 200, JSON.stringify(result.data));
 		assert.equal(result.data.targetMaterialType, targetMaterialType);
 		assert.equal(result.data.findings.material.value.id, "mat-satin-label");
 		assert.equal(result.data.findings.labelKind.source, "inferred");
-		assert.deepEqual(result.data.findings.iconIds.value, labelKind === "care" ? ["registered_mark", "care_wash_30"] : ["registered_mark"]);
+		assert.deepEqual(result.data.findings.iconIds.value, labelKind === "care" ? ["care_wash_30"] : ["registered_mark"]);
 		for (const key of ["installPlacement", "foldBackMm", "finishedHeightMm", "finishedWidthMm", "composition", "wovenFoldMethod"]) {
 			assert.ok(!(key in result.data.findings), key);
 		}
@@ -272,7 +280,7 @@ test("确认、保存、人工更正后才发布；前台使用规格和参考�
 	assert.doesNotMatch(JSON.stringify(detail), /人工复核印字|SAMPLE TEXT ONLY|registered_mark|100% Cotton/);
 	const { data: project } = await api("/api/projects/from-detail", { sourceStyleId: a.id });
 	const { data: bundle } = await api(`/api/projects/${project.project.id}`);
-	assert.doesNotMatch(JSON.stringify(bundle.items[0].content), /人工复核印字|SAMPLE TEXT ONLY|registered_mark|100% Cotton/);
+	assert.doesNotMatch(JSON.stringify(bundle.items[0].content), /人工复核印字|SAMPLE TEXT ONLY|registered_mark|care_wash_30|100% Cotton/);
 	const publishedGuard = { assetKey: asset(a), templateUpdatedAt: (await api(draftPart)).data.template.updatedAt };
 	assert.equal((await api(draftPart, { ...patch, sampleDraftGuard: publishedGuard }, "PATCH")).data.error, "sample_draft_changed");
 
@@ -283,4 +291,66 @@ test("确认、保存、人工更正后才发布；前台使用规格和参考�
 	const legacyKey = `blank-labels/${a.id}/physical-case/00000000-0000-0000-0000-000000000001-legacy.png`;
 	await files.put(legacyKey, png, { httpMetadata: { contentType: "image/png" } });
 	assert.equal((await api(publicFile(legacyKey), undefined, "GET", {})).status, 200);
+});
+
+const careSamplePrint = [
+	"成分 92%人棉 8%氨纶",
+	"等级：合格品",
+	"执行标准：GB/T22849-2024",
+	"安全类别：GB18401-2010(B)类",
+	"直接接触皮肤的产品",
+	"MADE IN CHINA",
+	"洗涤说明",
+	"最高洗涤温度30℃",
+	"不可漂白",
+	"平摊晾干",
+	"熨斗底板最高温度110℃",
+	"常规干洗",
+].join("\n");
+
+test("洗水标印字纠正误判主唛，护理符号对上目录，未见尺寸和安装位置不写入", async () => {
+	const a = await upload((await draft("洗水标实样纠错")).id);
+	const result = await analyze(a.id, asset(a), frame({
+		labelKind: inferred("main"),
+		material: inferred("mat-damask-woven"),
+		wovenFoldMethod: visible("end_fold"),
+		fixMethod: visible("four_side_sew"),
+		installPlacement: visible("back_neck"),
+		finishedWidthMm: ocr(12),
+		finishedHeightMm: { value: 50, source: "ocr", annotation: "约 50" },
+		foldBackMm: ocr(6),
+		seamAllowanceMm: ocr(8),
+		printedText: ocr(careSamplePrint),
+		composition: ocr("92%人棉 8%氨纶"),
+		iconIds: visible(["registered_mark", "line_horizontal", "line_vertical", "line_dotted"]),
+	}));
+	assert.equal(result.status, 200, JSON.stringify(result.data));
+	assert.equal(result.data.findings.labelKind.value, "care");
+	assert.equal(result.data.targetMaterialType, "single_end_care_label");
+	assert.equal(result.data.findings.printedText.value, careSamplePrint);
+	assert.equal(result.data.findings.composition.value, "92%人棉 8%氨纶");
+	assert.deepEqual(result.data.findings.iconIds.value, [
+		"care_wash_30", "care_no_bleach", "care_lay_flat", "care_iron_low", "care_dryclean_P",
+	]);
+	assert.equal(result.data.findings.fixMethod.value, "four_side_sew");
+	assert.equal(result.data.findings.material.source, "inferred");
+	for (const key of ["installPlacement", "finishedWidthMm", "finishedHeightMm", "foldBackMm", "seamAllowanceMm"]) {
+		assert.ok(!(key in result.data.findings), key);
+	}
+	const main = await analyze(a.id, asset(a), frame({
+		labelKind: visible("main"),
+		printedText: ocr("YOUR BRAND"),
+		iconIds: visible(["registered_mark", "care_wash_30", "line_horizontal"]),
+	}));
+	assert.equal(main.data.findings.labelKind.value, "care");
+	assert.deepEqual(main.data.findings.iconIds.value, ["care_wash_30"]);
+	const brand = await analyze(a.id, asset(a), frame({
+		labelKind: visible("main"),
+		printedText: ocr("YOUR BRAND"),
+		iconIds: visible(["registered_mark", "line_horizontal"]),
+	}));
+	assert.equal(brand.data.findings.labelKind.value, "main");
+	assert.equal(brand.data.targetMaterialType, "double_end_main_label");
+	assert.deepEqual(brand.data.findings.iconIds.value, ["registered_mark", "line_horizontal"]);
+	assert.ok(!("composition" in brand.data.findings));
 });
