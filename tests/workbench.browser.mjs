@@ -21,7 +21,10 @@ before(async () => {
 			name: "browser-workbench",
 			compatibilityDate: "2026-08-18",
 			manifest: { mainModule: "index.js", modules: { "index.js": { type: "esm", contents: artifact } } },
-			env: { DB: { type: "d1", id: "browser-workbench" } },
+			env: {
+				DB: { type: "d1", id: "browser-workbench" },
+				FILES: { type: "r2", name: "browser-workbench" },
+			},
 		} }],
 	});
 	const db = await worker.getD1Database("DB");
@@ -48,8 +51,8 @@ async function newPage(beforeDispatch) {
 		const url = new URL(request.url());
 		if (url.origin !== origin) return route.abort();
 		if (url.pathname.startsWith("/api/")) {
-			await beforeDispatch?.(request);
-			const response = await worker.dispatchFetch(request.url(), {
+			const override = await beforeDispatch?.(request);
+			const response = override instanceof Response ? override : await worker.dispatchFetch(request.url(), {
 				method: request.method(),
 				headers: request.headers(),
 				body: request.postDataBuffer() ?? undefined,
@@ -81,6 +84,78 @@ async function drag(page, locator, dx, dy, startOffset = 0) {
 function readUi(page, id) {
 	return page.evaluate((projectId) => JSON.parse(localStorage.getItem(`labelskit:canvas-ui:v1:${projectId}`)), id);
 }
+
+test("后台实样图保留手填值，解析须确认，保存后才沿原入口发布", async () => {
+	await worker.dispatchFetch(`${origin}/api/admin/templates`);
+	const created = await worker.dispatchFetch(`${origin}/api/admin/templates`, {
+		method: "POST", headers: { "Content-Type": "application/json" },
+		body: JSON.stringify({
+			name: "浏览器实样草稿", materialType: "double_end_main_label",
+			defaultMaterial: "手填原值", referencePriceCents: 50,
+		}),
+	});
+	assert.equal(created.status, 201);
+	const { template: { id } } = await created.json();
+	const path = `/api/admin/templates/${id}`;
+	let attempts = 0;
+	const page = await newPage(async (request) => {
+		if (!request.url().endsWith(`${path}/physical-case-analysis`)) return;
+		attempts += 1;
+		if (attempts === 1) return Response.json({ error: "sample_ai_failed" }, { status: 502 });
+		const { assetKey } = request.postDataJSON();
+		const { template } = await (await worker.dispatchFetch(origin + path)).json();
+		return Response.json({
+			assetKey, templateUpdatedAt: template.updatedAt, targetMaterialType: "double_end_main_label",
+			findings: {
+				material: { value: { id: "mat-satin-label", name: "缎面标签" }, source: "inferred" },
+				printedText: { value: "Sample OCR", source: "ocr" },
+				iconIds: { value: ["registered_mark"], source: "visible" },
+			},
+		});
+	});
+	try {
+		await page.goto(`${origin}/admin`);
+		await page.getByRole("button", { name: /^浏览器实样草稿/ }).waitFor();
+		const material = page.getByLabel("材料名称（展示）");
+		await material.fill("尚未保存的手填值");
+		const publish = page.getByRole("button", { name: "发布到样式库" });
+		await page.getByLabel("上传实物案例").setInputFiles({
+			name: "sample.png", mimeType: "image/png",
+			buffer: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACklEQVR4nGNgAAIAAAUAAen63NgAAAAASUVORK5CYII=", "base64"),
+		});
+		const img = page.getByRole("img", { name: "实物案例" });
+		await img.waitFor();
+		await img.evaluate((el) => el.decode());
+		assert.equal(await material.inputValue(), "尚未保存的手填值");
+		assert.equal(attempts, 0);
+		await page.getByRole("button", { name: "AI 自动解析" }).click();
+		await page.getByText("解析服务暂不可用，可重试或继续手工填写。", { exact: true }).waitFor();
+		await page.getByRole("button", { name: "重新解析" }).click();
+		await page.getByText("当前：尚未保存的手填值", { exact: true }).waitFor();
+		assert.equal(await material.inputValue(), "尚未保存的手填值");
+		await page.getByRole("button", { name: "忽略建议" }).click();
+		assert.equal(await material.inputValue(), "尚未保存的手填值");
+		await page.getByRole("button", { name: "重新解析" }).click();
+		await page.getByRole("button", { name: "确认并填入草稿" }).click();
+		assert.equal(await material.inputValue(), "缎面标签");
+		assert.equal(await page.getByLabel("可见印字").inputValue(), "Sample OCR");
+		assert.equal(await page.getByLabel(/可见图标/).inputValue(), "registered_mark");
+		assert.ok(await publish.isDisabled());
+		assert.equal((await (await worker.dispatchFetch(origin + path)).json()).template.defaultMaterial, "手填原值");
+		await page.getByLabel("可见印字").fill("人工核对后的印字");
+		await page.getByRole("button", { name: "保存", exact: true }).click();
+		await page.getByText("已保存空白标", { exact: true }).waitFor();
+		assert.ok(await publish.isEnabled());
+		await publish.click();
+		await page.getByText("已发布，前端样式库可见", { exact: true }).waitFor();
+		assert.equal(await page.getByRole("button", { name: "AI 自动解析" }).count(), 0);
+		const detail = await worker.dispatchFetch(`${origin}/api/catalog/styles/${id}/detail`);
+		assert.equal(detail.status, 200);
+		assert.doesNotMatch(await detail.text(), /人工核对后的印字|registered_mark/);
+	} finally {
+		await page.close();
+	}
+});
 
 test("首页选齐后三标同屏，整标、平移和标内元素各自写入正确坐标", async () => {
 	const page = await newPage();

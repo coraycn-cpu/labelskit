@@ -40,7 +40,7 @@ export interface BuildStyleDetailOptions {
 function parseFinishedSizeMm(
 	sizeLabel: string,
 ): { width: number; height: number } {
-	const match = sizeLabel.match(/(\d+)\s*[×x]\s*(\d+)/i);
+	const match = sizeLabel.match(/(\d+(?:\.\d+)?)\s*[×x]\s*(\d+(?:\.\d+)?)/i);
 	if (!match) return { width: 40, height: 60 };
 	return { width: Number(match[1]), height: Number(match[2]) };
 }

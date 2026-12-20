@@ -9,9 +9,10 @@ import {
 	BLANK_LABEL_ADMIN_SECTION,
 	BLANK_LABEL_CREATE_LABEL,
 	BLANK_LABEL_LIST_TITLE,
+	BLANK_LABEL_PHYSICAL_CASE_SLOT,
 	physicalCaseAssetKeyFromSpec,
 } from "../../shared/blank-label";
-import { paramImageFileUrl } from "../../shared/param-images";
+import type { SampleDraftGuard } from "../../shared/sample-analysis";
 import {
 	addTemplatePreset,
 	bootstrapAdminSeed,
@@ -36,6 +37,7 @@ import { fetchProductTypes } from "../lib/product-types-api";
 import type { ProductTypeSpec } from "../../shared/product-types";
 import { getCodeProductTypeSpec } from "../../shared/product-types";
 import { BlankLabelTaxonomyFields } from "../components/admin/BlankLabelTaxonomyFields";
+import { BlankLabelSamplePanel } from "../components/admin/BlankLabelSamplePanel";
 
 const ADMIN_SEED_SESSION = "labelskit:admin-seed-session";
 
@@ -68,6 +70,8 @@ export function AdminPage() {
 	const [materialOptions, setMaterialOptions] = useState<
 		{ id: string; name: string }[]
 	>([]);
+	const [templateBusyId, setTemplateBusyId] = useState<string | null>(null);
+	const [sampleGuards, setSampleGuards] = useState<Partial<Record<string, SampleDraftGuard>>>({});
 
 	const refreshList = useCallback(async () => {
 		const { templates: list } = await listAdminTemplates();
@@ -176,20 +180,41 @@ export function AdminPage() {
 		if (!selected?.materialType) return null;
 		return resolvedStitchSpec(selected.materialType);
 	}, [selected?.materialType, resolvedStitchSpec]);
+	const sampleGuard = selected && sampleGuards[selected.id];
+	const templateBusy = Boolean(selected && selected.id === templateBusyId);
+	const needsSave = Boolean(selected && bundle?.template.id === selected.id &&
+		JSON.stringify(selected) !== JSON.stringify(bundle.template));
 
 	async function handleUploadPhysicalCase(file: File) {
-		if (!selected) return;
+		if (!selected || templateBusy) return;
+		if (sampleGuard) {
+			setMessage("请先保存或放弃尚未保存的实样编辑，再更换图片。");
+			return;
+		}
+		setTemplateBusyId(selected.id);
 		setMessage(null);
 		try {
 			const { template } = await uploadAdminBlankLabelPhysicalCaseImage(
 				selected.id,
 				file,
 			);
-			await refreshList();
 			setBundle((prev) =>
-				prev ? { ...prev, template } : prev,
+				prev?.template.id === template.id ? { ...prev, template } : prev,
 			);
-			patchSelected(template);
+			// Merge only the upload-owned field, keeping other unsaved form edits.
+			setTemplates((prev) => prev.map((current) =>
+				current.id !== template.id ? current : {
+					...current,
+					updatedAt: template.updatedAt,
+					sewingSpec: {
+						...current.sewingSpec,
+						diagramAssetKeys: {
+							...current.sewingSpec.diagramAssetKeys,
+							[BLANK_LABEL_PHYSICAL_CASE_SLOT]: physicalCaseAssetKeyFromSpec(template.sewingSpec)!,
+						},
+					},
+				},
+			));
 			setMessage("已上传实物案例图");
 		} catch (err: unknown) {
 			setMessage(
@@ -197,11 +222,14 @@ export function AdminPage() {
 					err instanceof Error ? err.message : "upload_failed",
 				),
 			);
+		} finally {
+			setTemplateBusyId(null);
 		}
 	}
 
 	async function handleSaveBasic() {
-		if (!selected) return;
+		if (!selected || templateBusy) return;
+		setTemplateBusyId(selected.id);
 		setMessage(null);
 		setCheckErrors([]);
 		setCheckWarnings([]);
@@ -213,7 +241,7 @@ export function AdminPage() {
 					: selected.defaultSize;
 			const sewPlacement =
 				sewing?.sewPlacement?.trim() || selected.defaultSewPlacement;
-			await updateAdminTemplate(selected.id, {
+			const { template } = await updateAdminTemplate(selected.id, {
 				name: selected.name,
 				slug: selected.slug,
 				materialType: selected.materialType,
@@ -230,17 +258,39 @@ export function AdminPage() {
 				referencePriceCents: selected.referencePriceCents,
 				supportsSuite: selected.supportsSuite,
 				suiteMaterials: selected.suiteMaterials,
+				sampleDraftGuard: sampleGuard || undefined,
 			});
-			await refreshList();
-			await loadBundle(selected.id);
+			setTemplates((prev) => prev.map((row) => row.id === template.id ? template : row));
+			setSampleGuards((prev) => ({ ...prev, [template.id]: undefined }));
+			const updatedBundle = await fetchAdminTemplate(template.id);
+			setBundle((prev) => prev?.template.id === template.id ? updatedBundle : prev);
 			setMessage("已保存空白标");
 		} catch (err: unknown) {
 			setMessage(explainAdminError(err instanceof Error ? err.message : "save_failed"));
+		} finally {
+			setTemplateBusyId(null);
+		}
+	}
+
+	async function discardTemplateEdits() {
+		if (!selected || !window.confirm("放弃当前空白标所有尚未保存的编辑？")) return;
+		const id = selected.id;
+		setTemplateBusyId(id);
+		try {
+			const data = await fetchAdminTemplate(id);
+			setTemplates((prev) => prev.map((row) => row.id === id ? data.template : row));
+			setBundle((prev) => prev?.template.id === id ? data : prev);
+			setSampleGuards((prev) => ({ ...prev, [id]: undefined }));
+			setMessage("已恢复到上次保存的草稿");
+		} catch (err) {
+			setMessage(explainAdminError(err instanceof Error ? err.message : "admin_request_failed"));
+		} finally {
+			setTemplateBusyId(null);
 		}
 	}
 
 	async function handlePublishCheck() {
-		if (!selected) return;
+		if (!selected || needsSave || sampleGuard || templateBusy) return;
 		setMessage(null);
 		try {
 			const check = await publishCheckTemplate(selected.id);
@@ -259,7 +309,7 @@ export function AdminPage() {
 	}
 
 	async function handlePublish() {
-		if (!selected) return;
+		if (!selected || needsSave || sampleGuard || templateBusy) return;
 		setMessage(null);
 		try {
 			const check = await publishCheckTemplate(selected.id);
@@ -366,11 +416,9 @@ export function AdminPage() {
 	}
 
 	function patchSelected(partial: Partial<ProductTemplateRecord>) {
-		if (!selected || !bundle) return;
-		const next = { ...selected, ...partial };
-		setBundle({ ...bundle, template: next });
+		if (!selected) return;
 		setTemplates((prev) =>
-			prev.map((t) => (t.id === next.id ? next : t)),
+			prev.map((t) => (t.id === selected.id ? { ...t, ...partial } : t)),
 		);
 	}
 
@@ -547,12 +595,13 @@ export function AdminPage() {
 					</ul>
 				</aside>
 
-				{selected && bundle ? (
+				{selected && bundle?.template.id === selected.id ? (
 					<div className="space-y-4 border border-line bg-paper p-5">
 						<div className="flex flex-wrap gap-2">
 							<button
 								type="button"
-								className="rounded-[var(--radius-sm)] bg-brick px-3 py-1.5 text-paper"
+								className="rounded-[var(--radius-sm)] bg-brick px-3 py-1.5 text-paper disabled:opacity-50"
+								disabled={templateBusy}
 								onClick={() => void handleSaveBasic()}
 							>
 								保存
@@ -561,14 +610,16 @@ export function AdminPage() {
 								<>
 									<button
 										type="button"
-										className="rounded-[var(--radius-sm)] border border-line px-3 py-1.5 text-brown"
+										className="rounded-[var(--radius-sm)] border border-line px-3 py-1.5 text-brown disabled:opacity-50"
+										disabled={needsSave || Boolean(sampleGuard) || templateBusy}
 										onClick={() => void handlePublishCheck()}
 									>
 										发布检查
 									</button>
 									<button
 										type="button"
-										className="rounded-[var(--radius-sm)] border border-line px-3 py-1.5 text-ink"
+										className="rounded-[var(--radius-sm)] border border-line px-3 py-1.5 text-ink disabled:opacity-50"
+										disabled={needsSave || Boolean(sampleGuard) || templateBusy}
 										onClick={() => void handlePublish()}
 									>
 										发布到样式库
@@ -597,9 +648,32 @@ export function AdminPage() {
 							>
 								添加参数方案
 							</button>
+							{(needsSave || sampleGuard) && (
+								<button type="button" disabled={templateBusy}
+									className="rounded-[var(--radius-sm)] border border-line px-3 py-1.5 text-brown"
+									onClick={() => void discardTemplateEdits()}>
+									放弃未保存的编辑
+								</button>
+							)}
 						</div>
+						{selected.status === "draft" && (needsSave || sampleGuard) && (
+							<p className="text-sm text-brown">表单有未保存的编辑；请先保存，再检查发布。</p>
+						)}
 
-						<div className="grid gap-3 sm:grid-cols-2">
+						<BlankLabelSamplePanel
+							key={`${selected.id}:${physicalCaseAssetKeyFromSpec(selected.sewingSpec) ?? ""}:${selected.status}`}
+							template={selected}
+							busy={templateBusy}
+							onUpload={(file) => void handleUploadPhysicalCase(file)}
+							onApply={(patch, guard) => {
+								patchSelected(patch);
+								setSampleGuards((prev) => ({ ...prev, [selected.id]: guard }));
+								setCheckErrors([]);
+								setCheckWarnings([]);
+							}}
+						/>
+
+						<fieldset disabled={templateBusy} className="grid gap-3 sm:grid-cols-2">
 							<label className="block text-[length:var(--text-mark)] text-brown">
 								名称
 								<input
@@ -758,42 +832,7 @@ export function AdminPage() {
 									}
 								/>
 							</label>
-						</div>
-
-						<div className="space-y-2 border border-line bg-linen/30 p-4">
-							<h2 className="font-display text-lg text-ink">实物案例图</h2>
-							<p className="text-[length:var(--text-mark)] text-brown">
-								发布后样式详情与画板会展示此图；发布检查要求已上传。
-							</p>
-							{physicalCaseAssetKeyFromSpec(selected.sewingSpec) ? (
-								<img
-									src={paramImageFileUrl(
-										physicalCaseAssetKeyFromSpec(selected.sewingSpec)!,
-									)}
-									alt="实物案例"
-									className="max-h-48 rounded-[var(--radius-sm)] border border-line object-contain"
-								/>
-							) : (
-								<p className="text-[length:var(--text-mark)] text-ochre">
-									尚未上传
-								</p>
-							)}
-							<label className="inline-flex cursor-pointer rounded-[var(--radius-sm)] border border-line bg-paper px-3 py-1.5 text-brown">
-								{physicalCaseAssetKeyFromSpec(selected.sewingSpec)
-									? "更换图片"
-									: "上传实物案例"}
-								<input
-									type="file"
-									accept="image/*"
-									className="sr-only"
-									onChange={(e) => {
-										const file = e.target.files?.[0];
-										e.target.value = "";
-										if (file) void handleUploadPhysicalCase(file);
-									}}
-								/>
-							</label>
-						</div>
+						</fieldset>
 
 						<div>
 							<h2 className="font-display text-lg text-ink">

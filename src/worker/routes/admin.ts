@@ -1,5 +1,7 @@
 import { and, eq } from "drizzle-orm";
 import { Hono } from "hono";
+import { BLANK_LABEL_PHYSICAL_CASE_SLOT, physicalCaseAssetKeyFromSpec, publishSampleAsset } from "../../shared/blank-label";
+import type { SampleAnalysisResult, SampleDraftGuard } from "../../shared/sample-analysis";
 import type {
 	MaterialType,
 	StylePreview,
@@ -48,6 +50,8 @@ import {
 import {
 	DEFAULT_MAIN_LABEL_TAXONOMY,
 	INSTALL_PLACEMENT_LABELS,
+	isFixMethod,
+	isLabelKind,
 } from "../../shared/woven-taxonomy";
 import type {
 	ParameterPresetRecord,
@@ -69,6 +73,18 @@ import {
 	rowToProductTemplate,
 	uploadBlankLabelPhysicalCaseImage,
 } from "../catalog/store";
+import { getResolvedProductTypeSpec, listResolvedProductTypeSpecs } from "../catalog/product-types-store";
+import {
+	inferSample,
+	isSampleVisionMime,
+	ownedSampleAsset,
+	SAMPLE_VISION_MAX_BYTES,
+	validSampleImageHeader,
+	validSampleReference,
+	validateSampleFindings,
+	visionMaterialOptions,
+	type SampleVisionEnv,
+} from "../ai/sample-vision";
 import { createDb, schema } from "../db";
 import {
 	adminAuthRequired,
@@ -76,7 +92,7 @@ import {
 	requireAdminToken,
 } from "../middleware/admin-auth";
 
-export const adminRoutes = new Hono<{ Bindings: Env }>();
+export const adminRoutes = new Hono<{ Bindings: SampleVisionEnv }>();
 
 function defaultFoldForType(materialType: MaterialType): string {
 	const spec = defaultTemplateSewingSpec(materialType);
@@ -195,6 +211,7 @@ interface TemplateBody {
 	supportsSuite?: boolean;
 	suiteMaterials?: MaterialType[];
 	isPlaceholder?: boolean;
+	sampleDraftGuard?: SampleDraftGuard;
 }
 
 adminRoutes.post("/templates", async (c) => {
@@ -226,6 +243,8 @@ adminRoutes.post("/templates", async (c) => {
 			...DEFAULT_MAIN_LABEL_TAXONOMY,
 		},
 	);
+	delete sewingSpec.publicSampleAssetKeys;
+	delete sewingSpec.sampleReference;
 	const materialType = syncMaterialTypeFromTaxonomy(
 		resolveWovenTaxonomyFromSpec(baseMt, sewingSpec),
 	);
@@ -325,6 +344,15 @@ adminRoutes.patch("/templates/:id", async (c) => {
 		.where(eq(schema.productTemplates.id, templateId))
 		.get();
 	if (!existing) return c.json({ error: "template_not_found" }, 404);
+	const stored = rowToProductTemplate(existing);
+	const currentAsset = physicalCaseAssetKeyFromSpec(stored.sewingSpec);
+	const guard = body.sampleDraftGuard;
+	if (guard !== undefined && (
+		existing.status !== "draft" || !guard || !currentAsset ||
+		guard.assetKey !== currentAsset || guard.templateUpdatedAt !== stored.updatedAt
+	)) {
+		return c.json({ error: "sample_draft_changed" }, 409);
+	}
 
 	const patch: Partial<typeof schema.productTemplates.$inferInsert> = {
 		updatedAt: new Date(),
@@ -349,6 +377,27 @@ adminRoutes.patch("/templates/:id", async (c) => {
 			body.materialType ?? existing.materialType,
 		);
 		const mergedSpec = finalizeSewingSpecForWrite(mt, { ...body.sewingSpec });
+		// The existing upload endpoint is the only writer of physical-case R2 keys.
+		const diagramKeys = { ...mergedSpec.diagramAssetKeys };
+		delete diagramKeys[BLANK_LABEL_PHYSICAL_CASE_SLOT];
+		if (currentAsset) diagramKeys[BLANK_LABEL_PHYSICAL_CASE_SLOT] = currentAsset;
+		mergedSpec.diagramAssetKeys = diagramKeys;
+		mergedSpec.publicSampleAssetKeys = stored.sewingSpec.publicSampleAssetKeys;
+		const reference = body.sewingSpec.sampleReference;
+		const previousReference = stored.sewingSpec.sampleReference;
+		if (reference !== undefined && JSON.stringify(reference) !== JSON.stringify(previousReference)) {
+			if (!guard || !validSampleReference(reference) || reference.assetKey !== currentAsset) {
+				return c.json({ error: "sample_reference_invalid" }, 400);
+			}
+			mergedSpec.sampleReference = {
+				assetKey: reference.assetKey,
+				printedText: reference.printedText,
+				composition: reference.composition,
+				iconIds: reference.iconIds,
+			};
+		} else {
+			mergedSpec.sampleReference = previousReference;
+		}
 		if (
 			(!mergedSpec.sizePresets || mergedSpec.sizePresets.length === 0) &&
 			mergedSpec.finishedWidthMm &&
@@ -363,10 +412,23 @@ adminRoutes.patch("/templates/:id", async (c) => {
 			];
 		}
 		patch.sewingSpecJson = JSON.stringify(mergedSpec);
-		patch.materialType = syncMaterialTypeFromTaxonomy(
-			resolveWovenTaxonomyFromSpec(mt, mergedSpec),
-		);
 		const taxonomy = resolveWovenTaxonomyFromSpec(mt, mergedSpec);
+		const materialType = syncMaterialTypeFromTaxonomy(taxonomy);
+		patch.materialType = materialType;
+		if (guard) {
+			const { finishedWidthMm: widthMm, finishedHeightMm: heightMm } = mergedSpec;
+			const { dimensionBounds } = await getResolvedProductTypeSpec(db, materialType);
+			const inRange = (value: number, bounds: { min: number; max: number }) =>
+				Number.isFinite(value) && value >= bounds.min && value <= bounds.max;
+			if (!inRange(widthMm, dimensionBounds.finishedWidthMm) || !inRange(heightMm, dimensionBounds.finishedHeightMm)) {
+				return c.json({ error: "sample_dimensions_invalid" }, 400);
+			}
+			const presets = mergedSpec.sizePresets ?? [];
+			if (!presets.some((size) => size.widthMm === widthMm && size.heightMm === heightMm)) {
+				mergedSpec.sizePresets = [{ label: `${widthMm}×${heightMm}`, widthMm, heightMm }, ...presets];
+				patch.sewingSpecJson = JSON.stringify(mergedSpec);
+			}
+		}
 		if (body.defaultFold == null) {
 			patch.defaultFold = defaultFoldLabelForTaxonomy(taxonomy);
 		}
@@ -395,10 +457,17 @@ adminRoutes.patch("/templates/:id", async (c) => {
 	}
 	if (body.isPlaceholder != null) patch.isPlaceholder = body.isPlaceholder;
 
-	await db
+	const [saved] = await db
 		.update(schema.productTemplates)
 		.set(patch)
-		.where(eq(schema.productTemplates.id, templateId));
+		.where(guard ? and(
+			eq(schema.productTemplates.id, templateId),
+			eq(schema.productTemplates.status, "draft"),
+			eq(schema.productTemplates.updatedAt, existing.updatedAt),
+			eq(schema.productTemplates.sewingSpecJson, existing.sewingSpecJson),
+		) : eq(schema.productTemplates.id, templateId))
+		.returning({ id: schema.productTemplates.id });
+	if (!saved) return c.json({ error: guard ? "sample_draft_changed" : "template_not_found" }, guard ? 409 : 404);
 
 	const template = await getAdminTemplate(db, templateId);
 	if (template) {
@@ -412,6 +481,7 @@ adminRoutes.patch("/templates/:id", async (c) => {
 					displaySize: template.defaultSize,
 					displayMaterial: template.defaultMaterial,
 					itemParamsJson: JSON.stringify({
+						...defaultPreset.itemParams,
 						material: template.defaultMaterial,
 						foldMethod: template.defaultFold,
 						sewPlacement:
@@ -453,7 +523,86 @@ adminRoutes.post("/templates/:id/physical-case-image", async (c) => {
 		if (msg === "files_binding_missing") return c.json({ error: msg }, 503);
 		if (msg === "template_not_found") return c.json({ error: msg }, 404);
 		if (msg === "image_required") return c.json({ error: msg }, 400);
+		if (msg === "sample_draft_changed") return c.json({ error: msg }, 409);
 		throw err;
+	}
+});
+
+adminRoutes.get("/templates/:id/physical-case-image", async (c) => {
+	if (!c.env.FILES) return c.json({ error: "files_binding_missing" }, 503);
+	const template = await getAdminTemplate(createDb(c.env.DB), c.req.param("id"));
+	const key = template && physicalCaseAssetKeyFromSpec(template.sewingSpec);
+	if (!key || key !== c.req.query("key")) return c.json({ error: "sample_image_missing" }, 404);
+	const image = await c.env.FILES.get(key);
+	if (!image) return c.json({ error: "sample_image_missing" }, 404);
+	const headers = new Headers();
+	image.writeHttpMetadata(headers);
+	headers.set("Cache-Control", "no-store");
+	headers.set("Content-Security-Policy", "default-src 'none'; sandbox");
+	headers.set("X-Content-Type-Options", "nosniff");
+	return new Response(image.body, { headers });
+});
+
+adminRoutes.post("/templates/:id/physical-case-analysis", async (c) => {
+	c.header("Cache-Control", "no-store");
+	const ai = c.env.SAMPLE_VISION;
+	if (!ai) return c.json({ error: "sample_ai_not_configured" }, 503);
+	if (!c.env.FILES) return c.json({ error: "files_binding_missing" }, 503);
+	const db = createDb(c.env.DB);
+	const id = c.req.param("id");
+	const body: unknown = await c.req.json().catch(() => undefined);
+	if (!body || typeof body !== "object" || !("assetKey" in body) || typeof body.assetKey !== "string") {
+		return c.json({ error: "sample_image_required" }, 400);
+	}
+	const readDraft = () => db.select().from(schema.productTemplates)
+		.where(eq(schema.productTemplates.id, id)).get();
+	const row = await readDraft();
+	if (!row) return c.json({ error: "template_not_found" }, 404);
+	if (row.status !== "draft") return c.json({ error: "sample_draft_required" }, 409);
+	const template = rowToProductTemplate(row);
+	const assetKey = physicalCaseAssetKeyFromSpec(template.sewingSpec);
+	if (!assetKey) return c.json({ error: "sample_image_required" }, 400);
+	if (assetKey !== body.assetKey || !ownedSampleAsset(id, assetKey)) {
+		return c.json({ error: "sample_image_mismatch" }, 409);
+	}
+	// Use the editable form's axes for schema matching without persisting unfinished edits.
+	if ("taxonomy" in body) {
+		const axes = body.taxonomy;
+		if (!axes || typeof axes !== "object" || !("labelKind" in axes) || !("fixMethod" in axes) ||
+			typeof axes.labelKind !== "string" || !isLabelKind(axes.labelKind) ||
+			typeof axes.fixMethod !== "string" || !isFixMethod(axes.fixMethod)) {
+			return c.json({ error: "sample_taxonomy_invalid" }, 400);
+		}
+		template.sewingSpec = { ...template.sewingSpec, labelKind: axes.labelKind, fixMethod: axes.fixMethod };
+	}
+	try {
+		const image = await c.env.FILES.get(assetKey);
+		if (!image) return c.json({ error: "sample_image_missing" }, 404);
+		const mime = image.httpMetadata?.contentType;
+		if (!isSampleVisionMime(mime) || image.size > SAMPLE_VISION_MAX_BYTES) {
+			await image.body.cancel();
+			return c.json({ error: "sample_image_unsupported" }, 415);
+		}
+		const bytes = new Uint8Array(await image.arrayBuffer());
+		if (!validSampleImageHeader(mime, bytes)) return c.json({ error: "sample_image_unsupported" }, 415);
+		const [materials, specs] = await Promise.all([listMaterials(db), listResolvedProductTypeSpecs(db)]);
+		const options = visionMaterialOptions(materials);
+		const output = await inferSample(ai, mime, bytes, options);
+		const result = validateSampleFindings(output, template, options, specs);
+		const current = await readDraft();
+		if (!current || current.status !== "draft" ||
+			current.updatedAt.getTime() !== row.updatedAt.getTime() || current.sewingSpecJson !== row.sewingSpecJson) {
+			return c.json({ error: "sample_draft_changed" }, 409);
+		}
+		return c.json({ assetKey, templateUpdatedAt: template.updatedAt, ...result } satisfies SampleAnalysisResult);
+	} catch (error) {
+		if (error instanceof Error && error.message === "sample_ai_invalid_result") {
+			return c.json({ error: "sample_ai_invalid_result" }, 502);
+		}
+		if (error instanceof Error && error.message === "sample_ai_timeout") {
+			return c.json({ error: "sample_ai_timeout" }, 504);
+		}
+		return c.json({ error: "sample_ai_failed" }, 502);
 	}
 });
 
@@ -634,8 +783,11 @@ adminRoutes.post("/templates/:id/publish", async (c) => {
 	const body: { changelog?: string } = await c.req
 		.json<{ changelog?: string }>()
 		.catch(() => ({}));
-	const template = await getAdminTemplate(db, templateId);
-	if (!template) return c.json({ error: "template_not_found" }, 404);
+	const row = await db.select().from(schema.productTemplates)
+		.where(eq(schema.productTemplates.id, templateId)).get();
+	if (!row) return c.json({ error: "template_not_found" }, 404);
+	if (!row.activeVersionId) return c.json({ error: "no_active_version" }, 400);
+	const template = rowToProductTemplate(row);
 	const presets = await listPresetsForTemplate(db, templateId);
 	const relations = await listRelationsForTemplate(db, templateId);
 	const check = runPublishCheck({ template, presets, relations });
@@ -643,18 +795,22 @@ adminRoutes.post("/templates/:id/publish", async (c) => {
 		return c.json({ error: "publish_check_failed", ...check }, 400);
 	}
 
-	const row = await db
-		.select()
-		.from(schema.productTemplates)
-		.where(eq(schema.productTemplates.id, templateId))
-		.get();
-	if (!row?.activeVersionId) return c.json({ error: "no_active_version" }, 400);
-
 	const now = new Date();
-	await db
+	const nextSpec = publishSampleAsset(template.sewingSpec);
+	const [published] = await db
 		.update(schema.productTemplates)
-		.set({ status: "published", updatedAt: now })
-		.where(eq(schema.productTemplates.id, templateId));
+		.set({
+			status: "published", updatedAt: now,
+			...(nextSpec !== template.sewingSpec ? { sewingSpecJson: JSON.stringify(nextSpec) } : {}),
+		})
+		.where(and(
+			eq(schema.productTemplates.id, templateId),
+			eq(schema.productTemplates.status, row.status),
+			eq(schema.productTemplates.updatedAt, row.updatedAt),
+			eq(schema.productTemplates.sewingSpecJson, row.sewingSpecJson),
+		))
+		.returning({ id: schema.productTemplates.id });
+	if (!published) return c.json({ error: "sample_draft_changed" }, 409);
 	await db
 		.update(schema.templateVersions)
 		.set({
