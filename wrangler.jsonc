@@ -1,7 +1,7 @@
 /**
  * LabelsKit — single Worker (SPA assets + Hono API).
- * The top-level bindings are for local Miniflare only. Workers Builds must
- * select `production` for both the Vite build and the Wrangler deploy.
+ * The top-level bindings are for isolated local builds. On Workers Builds
+ * main, the build selects `production` and Wrangler uses Vite's output config.
  *
  * The production Worker name and existing D1/R2/KV resources are set in
  * `env.production`. Staging has separate placeholders until provisioned.

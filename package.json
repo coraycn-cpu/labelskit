@@ -32,19 +32,20 @@
 	},
 	"scripts": {
 		"dev": "vite",
-		"build": "tsc -b && vite build",
+		"build": "tsc -b && node scripts/build-worker.mjs",
 		"build:production": "CLOUDFLARE_ENV=production bun run build",
 		"test": "bun test tests/*.test.ts && node --test tests/*.test.mjs",
 		"test:browser": "bun run build && node --test tests/workbench.browser.mjs",
 		"preview": "vite preview",
 		"lint": "eslint .",
-		"check": "bun run build:production && wrangler deploy --env production --dry-run",
+		"check": "WORKERS_CI=1 WORKERS_CI_BRANCH=main bun run build && bun run check:production-artifact",
+		"check:production-artifact": "node scripts/build-worker.mjs --verify-production && wrangler deploy --dry-run",
 		"cf-typegen": "wrangler types",
 		"db:generate": "drizzle-kit generate",
 		"db:migrate:local": "wrangler d1 migrations apply labelskit-db-local --local --config wrangler.jsonc",
 		"db:migrate:staging": "wrangler d1 migrations apply labelskit-db-staging --env staging --remote",
 		"db:migrate:production": "wrangler d1 migrations apply labelskit-db --env production --remote",
 		"deploy:staging": "wrangler deploy --env staging",
-		"deploy:production": "wrangler deploy --env production"
+		"deploy:production": "node scripts/build-worker.mjs --verify-production && wrangler deploy --env production"
 	}
 }
