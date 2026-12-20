@@ -11,9 +11,9 @@ import {
 	presetIconsForLabelKind,
 } from "../src/shared/canvas-preset-icons.ts";
 import { defaultPresetIconRect } from "../src/shared/canvas-element-layout.ts";
-import { GARMENT_FABRIC_PRESETS } from "../src/shared/garment-fabric-presets.ts";
-import { contentHasManualCareBeforePreset } from "../src/shared/garment-fabric-apply.ts";
-import { DEFAULT_ITEM_CONTENT } from "../src/shared/item-content.ts";
+import { GARMENT_FABRIC_PRESETS, matchGarmentFabricComposition } from "../src/shared/garment-fabric-presets.ts";
+import { currentCareRecommendation, hasManualCare, planCareCompositionCommit } from "../src/shared/garment-fabric-apply.ts";
+import { DEFAULT_ITEM_CONTENT, mergeItemContent, seedCustomerCanvasDefaults, templateItemContent, washLabelCompositionProvided } from "../src/shared/item-content.ts";
 
 describe("护理符号目录", () => {
 	test("目录 ID 唯一且每项都有对应的护理预设图标", () => {
@@ -72,17 +72,65 @@ describe("护理符号目录", () => {
 		);
 	});
 
-	test("首次应用不把系统默认内容误判为客户手改", () => {
-		assert.equal(
-			contentHasManualCareBeforePreset({ ...DEFAULT_ITEM_CONTENT }),
-			false,
+	test("只识别五条完整配方，且符号、护理正文仍来自同一预设", () => {
+		for (const preset of GARMENT_FABRIC_PRESETS) {
+			assert.equal(matchGarmentFabricComposition(preset.composition), preset);
+			const { recommendation } = planCareCompositionCommit(DEFAULT_ITEM_CONTENT, preset.composition);
+			assert.ok(recommendation);
+			assert.equal(recommendation.confirm, false);
+			assert.equal(recommendation.patch.careTextZh, preset.careTextZh);
+			assert.deepEqual(recommendation.patch.careSymbols, preset.careSymbols);
+		}
+		assert.equal(matchGarmentFabricComposition("ＦＡＢＲＩＣ：20％ POLYESTER、COTTON 80％")?.id, "cotton_poly_80_20");
+		assert.equal(matchGarmentFabricComposition("纤维成分: 涤纶 30%; 70% 羊毛")?.id, "wool_blend");
+		for (const value of [
+			"纯棉", "100%棉麻", "100% recycled polyester", "100% 涤纶（特殊涂层）",
+			"棉90% / 涤纶10%", "棉80% / 羊毛20%", "棉80% / 聚酯纤维20% / 氨纶1%",
+			"面料：100% 棉；里料：100% 聚酯纤维", "100% cotton, 20% cotton", "80% COTTON · 20% POLY",
+		]) assert.equal(matchGarmentFabricComposition(value), undefined, value);
+	});
+
+	test("只提交成分时不改写护理或布局；覆盖手改与恢复删除的护理槽需确认", () => {
+		const template = seedCustomerCanvasDefaults(
+			templateItemContent("single_end_care_label", "CARE", []), "single_end_care_label", "", [],
 		);
-		assert.equal(
-			contentHasManualCareBeforePreset({
-				...DEFAULT_ITEM_CONTENT,
-				composition: "客户手改成分",
-			}),
-			true,
-		);
+		assert.equal(hasManualCare(template), false);
+		const { recommendation } = planCareCompositionCommit(template, "100%棉");
+		assert.ok(recommendation);
+		const applied = mergeItemContent(template, recommendation.patch);
+		assert.equal(currentCareRecommendation(applied)?.automatic, true);
+		const content = {
+			...applied, careTextZh: "工厂指定冷水洗", careSymbols: [],
+			dismissedCanvasElementKeys: ["careSymbols", "sizeLabel"],
+			canvasElements: { composition: { xMm: 2, yMm: 3, widthMm: 10, heightMm: 5, zIndex: 2 } },
+		};
+		const proposed = planCareCompositionCommit(content, " 100% Linen ");
+		assert.ok(proposed.recommendation);
+		assert.equal(proposed.recommendation.confirm, true);
+		const declined = mergeItemContent(content, proposed.compositionOnly);
+		assert.equal(declined.composition, "100% Linen");
+		assert.equal(declined.careTextZh, "工厂指定冷水洗");
+		assert.deepEqual(declined.careSymbols, []);
+		assert.deepEqual(declined.dismissedCanvasElementKeys, ["careSymbols", "sizeLabel"]);
+		assert.equal(currentCareRecommendation(declined), undefined);
+		const accepted = mergeItemContent(content, proposed.recommendation.patch);
+		assert.deepEqual(accepted.canvasElements, content.canvasElements);
+		assert.deepEqual(accepted.dismissedCanvasElementKeys, ["sizeLabel"]);
+		assert.equal(planCareCompositionCommit(content, "特殊工艺棉").recommendation, undefined);
+	});
+
+	test("历史有效成分无需重填，模板/识别示例、纯空格和删除不满足必填", () => {
+		const original = templateItemContent("single_end_care_label", "CARE", []);
+		const seeded = seedCustomerCanvasDefaults(original, "single_end_care_label", "", []);
+		assert.equal(seeded.composition, "");
+		assert.equal(washLabelCompositionProvided(original), false);
+		assert.equal(washLabelCompositionProvided(DEFAULT_ITEM_CONTENT), false);
+		for (const composition of [" \t　 ", original.companyPresetContent!.composition!, "80% COTTON · 20% POLY（识别 mock）"]) {
+			assert.equal(washLabelCompositionProvided({ ...original, composition }), false);
+		}
+		const historical = { ...original, composition: "50% 棉；50% 天丝" };
+		assert.equal(washLabelCompositionProvided(historical), true);
+		assert.equal(washLabelCompositionProvided({ ...historical, dismissedCanvasElementKeys: ["composition"] }), false);
+		assert.equal(washLabelCompositionProvided({ ...DEFAULT_ITEM_CONTENT, careCompositionEntered: true }), true);
 	});
 });

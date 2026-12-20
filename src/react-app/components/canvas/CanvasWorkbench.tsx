@@ -8,7 +8,16 @@ import {
 	type ReactNode,
 } from "react";
 import { Link } from "react-router-dom";
-import type { MaterialType, StyleCard } from "../../../shared/catalog";
+import { isCareLabelType, type MaterialType, type StyleCard } from "../../../shared/catalog";
+import {
+	AUTO_CARE_OVERWRITE_CONFIRM_MESSAGE,
+	buildCareFabricSelection,
+	FABRIC_PRESET_OVERWRITE_CONFIRM_MESSAGE,
+	hasManualCare,
+	planCareCompositionCommit,
+} from "../../../shared/garment-fabric-apply";
+import type { GarmentFabricPreset } from "../../../shared/garment-fabric-presets";
+import { newCareIssues, type CareIssue } from "../../../shared/care-validation";
 import type { ProductTypeSpec } from "../../../shared/product-types";
 import {
 	ALL_PRODUCT_TYPES,
@@ -39,6 +48,7 @@ import { definitionSummaryLabel, listItemDefinitionGaps } from "../../../shared/
 import {
 	mergeItemContent,
 	seedCustomerCanvasDefaults,
+	washLabelCompositionProvided,
 } from "../../../shared/item-content";
 import { foldFixPairHint, LABEL_KIND_LABELS } from "../../../shared/woven-taxonomy";
 import { addProjectItem, explainProjectError, fetchProjectBundle } from "../../lib/projects-api";
@@ -89,6 +99,7 @@ export function CanvasWorkbench({
 	const [pickedStyle, setPickedStyle] = useState<StyleCard | null>(null);
 	const [panMode, setPanMode] = useState(false);
 	const [rightTab, setRightTab] = useState<RightPanelTab>("elements");
+	const [careNotice, setCareNotice] = useState<{ itemId: string; issues: CareIssue[] } | null>(null);
 	const [selectedCanvasElement, setSelectedCanvasElement] =
 		useState<CanvasElementKey | null>(null);
 	const [productTypeSpecs, setProductTypeSpecs] = useState<
@@ -161,10 +172,48 @@ export function CanvasWorkbench({
 		return quoteSummaryForHeader(payload.quote);
 	}, [bundle, productTypeSpecs]);
 
-	function updateItemContent(itemId: string, patch: Partial<ItemContent>) {
+	function updateItemContent(itemId: string, patch: Partial<ItemContent>, checkCare = false) {
 		const item = bundleRef.current.items.find((i) => i.id === itemId);
-		if (!item) return;
-		edit({ itemId, field: "content", value: mergeItemContent(item.content, patch) });
+		if (!item) return false;
+		if (isCareLabelType(item.materialType)) {
+			if (typeof patch.composition === "string" && Object.keys(patch).length === 1) {
+				const { compositionOnly, recommendation } = planCareCompositionCommit(item.content, patch.composition);
+				const issues = recommendation
+					? newCareIssues(item.content, mergeItemContent(item.content, recommendation.patch))
+					: [];
+				setCareNotice(issues.length ? { itemId, issues } : null);
+				patch = recommendation && !issues.length && (!recommendation.confirm || window.confirm(AUTO_CARE_OVERWRITE_CONFIRM_MESSAGE))
+					? recommendation.patch
+					: compositionOnly;
+			} else if ("careTextZh" in patch || "careSymbols" in patch) {
+				const careEditedFields = new Set(item.content.careEditedFields ?? []);
+				if ("careTextZh" in patch) careEditedFields.add("careTextZh");
+				if ("careSymbols" in patch) careEditedFields.add("careSymbols");
+				patch = { ...patch, careRecommendationMode: "manual", careEditedFields: [...careEditedFields] };
+				if (!checkCare) setCareNotice(null);
+			}
+		}
+		const value = mergeItemContent(item.content, patch);
+		if (checkCare) {
+			const issues = newCareIssues(item.content, value);
+			setCareNotice(issues.length ? { itemId, issues } : null);
+			if (issues.length) return false;
+		} else if (patch.presetIconSlotIds) setCareNotice(null);
+		edit({ itemId, field: "content", value });
+		return true;
+	}
+
+	function selectCarePreset(itemId: string, preset: GarmentFabricPreset) {
+		const item = bundleRef.current.items.find((i) => i.id === itemId);
+		if (!item || !isCareLabelType(item.materialType)) return;
+		const { content } = item;
+		const value = mergeItemContent(content, buildCareFabricSelection(content, preset));
+		const issues = newCareIssues(content, value);
+		setCareNotice(issues.length ? { itemId, issues } : null);
+		if (issues.length) return;
+		const replacesComposition = washLabelCompositionProvided(content) && content.composition.trim() !== preset.composition;
+		if ((replacesComposition || hasManualCare(content)) && !window.confirm(FABRIC_PRESET_OVERWRITE_CONFIRM_MESSAGE)) return;
+		edit({ itemId, field: "content", value });
 	}
 
 	function updateItemParams(itemId: string, patch: Partial<DesignItemParams>) {
@@ -289,6 +338,7 @@ export function CanvasWorkbench({
 			),
 	);
 	const saveState = queue.status();
+	const projectIsSaved = () => queue.status() === "saved" && !addPending.current;
 
 	return (
 		<div className="flex min-h-[calc(100vh-2rem)] flex-col">
@@ -556,21 +606,24 @@ export function CanvasWorkbench({
 										onContentChange={(patch) =>
 											updateItemContent(selectedItem.id, patch)
 										}
+										onCareChange={(patch) => updateItemContent(selectedItem.id, patch, true)}
 										onUploadImage={(paramKey, file) => upload(selectedItem.id, paramKey, file)}
+										careControls={isCareLabelType(selectedItem.materialType) ? (
+											<ItemContentDrawer
+												key={selectedItem.id}
+												content={selectedItem.content}
+												rejectedCareIssues={careNotice?.itemId === selectedItem.id ? careNotice.issues : undefined}
+												onCommit={(composition) => updateItemContent(selectedItem.id, { composition })}
+												onSelectPreset={(preset) => selectCarePreset(selectedItem.id, preset)}
+											/>
+										) : null}
 									/>
-									<ItemContentDrawer
-										materialType={selectedItem.materialType}
-										content={selectedItem.content}
-										productSpec={
-											productTypeSpecs[selectedItem.materialType]
-										}
-										saving={
-											queue.status(editKey(selectedItem.id, "content")) === "saving"
-										}
-										onChange={(patch) =>
-											updateItemContent(selectedItem.id, patch)
-										}
-									/>
+									{!isCareLabelType(selectedItem.materialType) && (
+										<div className="space-y-2 text-[length:var(--text-mark)]">
+											<p className="font-medium text-ink">文案补充</p>
+											<p className="text-brown/80">品牌与短文案请在画布标签内直接改。</p>
+										</div>
+									)}
 								</div>
 							) : (
 								<CustomerSpecsDrawer
@@ -595,6 +648,7 @@ export function CanvasWorkbench({
 				bundle={bundle}
 				productSpecs={productTypeSpecs}
 				waitingForDesignSave={saveState !== "saved" || adding}
+				canSubmitNow={projectIsSaved}
 				onSubmitted={(partial) =>
 					update((prev) => ({ ...prev, project: partial.project }))
 				}

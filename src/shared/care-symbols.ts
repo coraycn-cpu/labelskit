@@ -92,7 +92,7 @@ export const CARE_SYMBOL_CATALOG: readonly CareSymbolDefinition[] = [
 	},
 	{
 		id: "no_tumble",
-		label: "不可烘干",
+		label: "不可滚筒烘干",
 		chipLabel: "不可烘干",
 		glyph: "✕烘",
 	},
@@ -195,7 +195,7 @@ export type CareSymbolGroup =
 	| "professional"
 	| "other";
 
-/** 同一护理步骤只应选一个符号；其它类（如不可拧干）可额外并列。 */
+/** 粗分类只用于目录组织；互斥规则见 care-validation。 */
 export function careSymbolGroup(id: string): CareSymbolGroup {
 	if (id.startsWith("wash_") || id === "hand_wash" || id === "no_wash") {
 		return "wash";
@@ -222,7 +222,11 @@ const CARE_SYMBOL_ORDER = new Map(
 
 /** 按标准护理步骤排序，避免自定义点选顺序改变印刷符号惯例。 */
 export function normalizeCareSymbolOrder(symbolIds: readonly string[]): string[] {
-	return [...new Set(symbolIds)].sort(
+	return sortCareSymbolOrder([...new Set(symbolIds)]);
+}
+
+export function sortCareSymbolOrder(symbolIds: readonly string[]): string[] {
+	return [...symbolIds].sort(
 		(a, b) =>
 			(CARE_SYMBOL_ORDER.get(a) ?? Number.MAX_SAFE_INTEGER) -
 			(CARE_SYMBOL_ORDER.get(b) ?? Number.MAX_SAFE_INTEGER),

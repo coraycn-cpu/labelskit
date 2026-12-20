@@ -4,6 +4,7 @@ import {
 	elementRectOutsideEditableRegion,
 	extraIconParamKey,
 	extraIconSlotIdFromElementKey,
+	freeTextSlotFontSizeMm,
 	isExtraIconElementKey,
 	isPresetIconElementKey,
 	isTextSlotElementKey,
@@ -337,7 +338,7 @@ export async function buildFactoryArtwork(
 				if (typeof value !== "string" || !value.trim()) continue;
 				if (field && !content[field]?.trim()) warn("company_preset_content", key);
 				const style = field ? resolveTextStyle(content.textStyles, content.companyPresetContent?.textStyles, field)
-					: { ...DEFAULT_TEXT_STYLE, fontSizeMm: 16 / CANVAS_PX_PER_MM };
+					: { ...DEFAULT_TEXT_STYLE, fontSizeMm: freeTextSlotFontSizeMm(rect, value) };
 				const hasOwnColor = field && (content.textStyles?.[field]?.color || content.companyPresetContent?.textStyles?.[field]?.color);
 				const invalidColor = hasOwnColor && !HEX_COLOR.test(style.color);
 				if (invalidColor || !validLength(style.fontSizeMm)) warn("invalid_layer", key);

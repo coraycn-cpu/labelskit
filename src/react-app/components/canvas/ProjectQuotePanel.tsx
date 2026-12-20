@@ -1,5 +1,7 @@
 import { useMemo, useState } from "react";
 import type { ProjectBundleResponse } from "../../../shared/design";
+import { itemNeedsWashLabelComposition } from "../../../shared/item-definition";
+import { itemCareIssues } from "../../../shared/care-validation";
 import { projectStatusLabel } from "../../../shared/project-status";
 import {
 	buildProjectQuotePayload,
@@ -8,6 +10,7 @@ import {
 } from "../../../shared/quote";
 import {
 	downloadDesignExport,
+	explainProjectError,
 	submitProject,
 } from "../../lib/projects-api";
 
@@ -26,6 +29,7 @@ interface ProjectQuotePanelProps {
 	bundle: ProjectBundleResponse;
 	productSpecs?: Partial<Record<MaterialType, ProductTypeSpec>>;
 	waitingForDesignSave?: boolean;
+	canSubmitNow?: () => boolean;
 	onSubmitted: (bundle: ProjectBundleResponse) => void;
 }
 
@@ -34,6 +38,7 @@ export function ProjectQuotePanel({
 	bundle,
 	productSpecs,
 	waitingForDesignSave = false,
+	canSubmitNow,
 	onSubmitted,
 }: ProjectQuotePanelProps) {
 	const [open, setOpen] = useState(false);
@@ -50,9 +55,12 @@ export function ProjectQuotePanel({
 		[bundle, productSpecs],
 	);
 	const { quote } = payload;
+	const missingComposition = bundle.items.filter(itemNeedsWashLabelComposition);
+	const invalidCareItems = bundle.items.map((item) => ({ item, issues: itemCareIssues(item) }))
+		.filter(({ issues }) => issues.length > 0);
 
 	async function handleSubmit() {
-		if (waitingForDesignSave) return;
+		if (waitingForDesignSave || canSubmitNow?.() === false || missingComposition.length || invalidCareItems.length) return;
 		setSubmitting(true);
 		setError(null);
 		try {
@@ -65,7 +73,7 @@ export function ProjectQuotePanel({
 				items: bundle.items,
 			});
 		} catch (err: unknown) {
-			setError(err instanceof Error ? err.message : "submit_failed");
+			setError(err instanceof Error ? explainProjectError(err.message) : "提交失败，请重试。");
 		} finally {
 			setSubmitting(false);
 		}
@@ -101,7 +109,8 @@ export function ProjectQuotePanel({
 				<div className="ml-auto flex flex-wrap gap-2">
 					<button
 						type="button"
-						disabled={submitting || waitingForDesignSave || quote.status === "partial_pending"}
+						disabled={submitting || waitingForDesignSave || missingComposition.length > 0 ||
+							invalidCareItems.length > 0 || quote.status === "partial_pending"}
 						onClick={() => void handleSubmit()}
 						className="rounded-[var(--radius-sm)] bg-ink px-3 py-1 text-[length:var(--text-mark)] text-paper disabled:opacity-40"
 					>
@@ -120,7 +129,11 @@ export function ProjectQuotePanel({
 			{waitingForDesignSave && (
 				<p className="mt-1 text-[length:var(--text-mark)] text-brown">保存所有物料后可提交人工确认并导出项目数据。</p>
 			)}
-			{quote.lockBlockedReason && quote.status === "partial_pending" ? (
+			{missingComposition.length > 0 ? (
+				<p className="mt-1 text-[length:var(--text-mark)] text-brick">
+					提交新人工工单前，请填写这些洗标的实际成分：{missingComposition.map((item) => item.name).join("、")}。
+				</p>
+			) : quote.lockBlockedReason && quote.status === "partial_pending" ? (
 				<p className="mt-1 text-[length:var(--text-mark)] text-brick">
 					{quote.lockBlockedReason}
 				</p>
@@ -130,6 +143,15 @@ export function ProjectQuotePanel({
 					{submitNote}
 				</p>
 			) : null}
+			{invalidCareItems.length > 0 && (
+				<ul className="list-disc pl-4 text-[length:var(--text-mark)] text-brick">
+					{invalidCareItems.map(({ item, issues }) => (
+						<li key={item.id}>
+							{item.name}：{issues.map(({ message }) => message).join(" ")}
+						</li>
+					))}
+				</ul>
+			)}
 			{error ? (
 				<p className="mt-1 text-[length:var(--text-mark)] text-brick">
 					{error}

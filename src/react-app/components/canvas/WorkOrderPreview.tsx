@@ -2,6 +2,8 @@ import { useMemo, useState } from "react";
 import type { ProjectBundleResponse } from "../../../shared/design";
 import { buildProjectQuotePayload } from "../../../shared/quote";
 import { buildWorkOrderBundle } from "../../../shared/work-order";
+import { itemCareIssues } from "../../../shared/care-validation";
+import { itemNeedsWashLabelComposition } from "../../../shared/item-definition";
 import { deriveEditableRegionMm, hasPrintableEditableRegion } from "../../../shared/canvas-editable-region";
 import {
 	FACTORY_ARTWORK_WARNINGS,
@@ -91,6 +93,8 @@ export function WorkOrderPreview({ bundle, canDownloadArtwork }: WorkOrderPrevie
 				{workOrders.materials.map((wo) => {
 					const result = downloadState?.itemId === wo.itemId ? downloadState : null;
 					const item = bundle.items.find((row) => row.id === wo.itemId);
+					const missingComposition = item && itemNeedsWashLabelComposition(item);
+					const careIssues = item ? itemCareIssues(item) : [];
 					const printable = item && hasPrintableEditableRegion(
 						deriveEditableRegionMm(item.materialType, item.params),
 						item.params.finishedWidthMm,
@@ -105,7 +109,7 @@ export function WorkOrderPreview({ bundle, canDownloadArtwork }: WorkOrderPrevie
 								<p className="font-display text-ink">{wo.title}</p>
 								<button
 									type="button"
-									disabled={!printable || downloadState?.downloading || canDownloadArtwork?.(wo.itemId) === false}
+									disabled={!printable || missingComposition || careIssues.length > 0 || downloadState?.downloading || canDownloadArtwork?.(wo.itemId) === false}
 									onClick={() => void handleArtworkDownload(wo.itemId)}
 									aria-label={`下载工厂稿 SVG：${wo.title}`}
 									className="rounded-[var(--radius-sm)] border border-line px-2 py-1 text-brown disabled:opacity-40"
@@ -119,6 +123,14 @@ export function WorkOrderPreview({ bundle, canDownloadArtwork }: WorkOrderPrevie
 							</p>
 							<p>展开记录：{wo.spec.expandedSizeMm} mm · 折法：{wo.spec.foldMethod}</p>
 							<p>车缝位：{wo.sewPlacement}</p>
+							{missingComposition && (
+								<p className="text-brick">下载工厂稿 SVG 前，请在元素面板填写本洗标的实际成分。</p>
+							)}
+							{careIssues.length > 0 && (
+								<ul className="list-disc pl-4 text-brick">
+									{careIssues.map(({ message }) => <li key={message}>{message}</li>)}
+								</ul>
+							)}
 							{!printable ? (
 								<p className="text-brick">模板的正面可印区尚未确认，此件暂不可下载。</p>
 							) : canDownloadArtwork?.(wo.itemId) === false && (

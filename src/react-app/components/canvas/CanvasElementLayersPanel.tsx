@@ -1,3 +1,5 @@
+import type { ReactNode } from "react";
+import { isCareLabelType } from "../../../shared/catalog";
 import type { DesignItemRecord } from "../../../shared/design";
 import {
 	bumpZIndex,
@@ -40,9 +42,10 @@ import type { ItemContent } from "../../../shared/item-content";
 import {
 	CARE_SYMBOL_IDS,
 	CARE_SYMBOL_LABELS,
-	careSymbolGroup,
-	normalizeCareSymbolOrder,
+	findCareSymbolDefinition,
+	sortCareSymbolOrder,
 } from "../../../shared/care-symbols";
+import { careSymbolsConflict } from "../../../shared/care-validation";
 import { presetIconIdForCareSymbol } from "../../../shared/care-symbol-glyphs";
 import {
 	effectiveCareSymbols,
@@ -62,7 +65,9 @@ interface Props {
 	selectedKey: CanvasElementKey | null;
 	onSelectKey: (key: CanvasElementKey | null) => void;
 	onContentChange: (patch: Partial<ItemContent>) => void;
+	onCareChange: (patch: Partial<ItemContent>) => boolean;
 	onUploadImage?: (paramKey: string, file: File) => Promise<void>;
+	careControls?: ReactNode;
 }
 
 const TEXT_FIELDS: Partial<
@@ -99,7 +104,9 @@ export function CanvasElementLayersPanel({
 	selectedKey,
 	onSelectKey,
 	onContentChange,
+	onCareChange,
 	onUploadImage,
+	careControls,
 }: Props) {
 	const c = item.content;
 	const mt = item.materialType;
@@ -160,7 +167,9 @@ export function CanvasElementLayersPanel({
 	function restoreDismissedCore(key: CoreCanvasElementKey) {
 		const patch = buildRestoreDismissedCanvasElementPatch(c, key, policy);
 		if (Object.keys(patch).length === 0) return false;
-		onContentChange(patch);
+		if (key === "careTextZh" || key === "careSymbols") {
+			if (!onCareChange(patch)) return true;
+		} else onContentChange(patch);
 		onSelectKey(key);
 		return true;
 	}
@@ -187,6 +196,10 @@ export function CanvasElementLayersPanel({
 				if (restoreDismissedCore(key)) return;
 			}
 		}
+		insertTextSlot();
+	}
+
+	function insertTextSlot(initialText?: string) {
 		const patch = buildAddTextSlotPatch(
 			c,
 			mt,
@@ -195,6 +208,7 @@ export function CanvasElementLayersPanel({
 			policy,
 			hasLogoImage,
 			missing.has("logo_image"),
+			initialText,
 		);
 		if (Object.keys(patch).length === 0) return;
 		onContentChange(patch);
@@ -268,7 +282,9 @@ export function CanvasElementLayersPanel({
 			presetIconId,
 		);
 		if (Object.keys(patch).length === 0) return;
-		onContentChange(patch);
+		if (isCareLabelType(mt) && findPresetIconDefinition(presetIconId)?.category === "care") {
+			if (!onCareChange(patch)) return;
+		} else onContentChange(patch);
 		const ids = patch.presetIconSlotIds;
 		const newId = ids?.length ? ids[ids.length - 1] : undefined;
 		if (newId) {
@@ -276,21 +292,22 @@ export function CanvasElementLayersPanel({
 		}
 	}
 
+	const activeCareSymbols = c.dismissedCanvasElementKeys?.includes("careSymbols") ? [] : effectiveCareSymbols(c);
+
 	function toggleCareSymbol(symbolId: string) {
-		const current = effectiveCareSymbols(c);
+		const current = activeCareSymbols;
 		const next = current.includes(symbolId)
 			? current.filter((id) => id !== symbolId)
 			: [
-					...current.filter(
-						(id) =>
-							careSymbolGroup(id) !==
-							careSymbolGroup(symbolId),
-					),
+					...current.filter((id) => !careSymbolsConflict(id, symbolId)),
 					symbolId,
 				];
-		onContentChange({
-			careSymbols: normalizeCareSymbolOrder(next),
-		});
+		const patch = {
+			careSymbols: sortCareSymbolOrder(next),
+			...(next.length ? buildRestoreDismissedCanvasElementPatch(c, "careSymbols", policy) : {}),
+		};
+		if (current.includes(symbolId)) onContentChange(patch);
+		else onCareChange(patch);
 	}
 
 	const frontIndex = 0;
@@ -574,12 +591,23 @@ export function CanvasElementLayersPanel({
 						添加图片
 					</button>
 				</div>
+				{isCareLabelType(mt) && (
+					<button
+						type="button"
+						disabled={textSlotCount >= MAX_TEXT_SLOTS}
+						onClick={() => insertTextSlot("Made In China")}
+						className="rounded-[var(--radius-sm)] border border-dashed border-line px-2 py-1 text-[length:var(--text-mark)] text-brown hover:border-brick disabled:opacity-40"
+					>
+						插入产地文字：Made In China
+					</button>
+				)}
 				<p className="text-[9px] text-brown/75">
 					客户图各独立图层，最多{" "}
 					{MAX_EXTRA_ICON_SLOTS + (policy.logoImage ? 1 : 0)} 张。
 				</p>
 			</div>
 
+			{careControls}
 			<div className="space-y-1 border-t border-line/50 pt-2">
 				{policy.careSymbols ? (
 					<div className="mb-2 space-y-1">
@@ -592,7 +620,7 @@ export function CanvasElementLayersPanel({
 						<div className="grid grid-cols-6 gap-1">
 							{CARE_SYMBOL_IDS.map((symbolId) => {
 								const active =
-									effectiveCareSymbols(c).includes(symbolId);
+									activeCareSymbols.includes(symbolId);
 								const presetId =
 									presetIconIdForCareSymbol(symbolId);
 								return (
@@ -600,7 +628,7 @@ export function CanvasElementLayersPanel({
 										key={symbolId}
 										type="button"
 										aria-pressed={active}
-										title={CARE_SYMBOL_LABELS[symbolId] ?? symbolId}
+										title={findCareSymbolDefinition(symbolId)?.label ?? symbolId}
 										className={`flex aspect-square items-center justify-center rounded border p-0.5 ${
 											active
 												? "border-brick bg-brick/10 text-ink"

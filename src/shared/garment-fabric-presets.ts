@@ -90,3 +90,38 @@ export function findGarmentFabricPreset(
 	if (!id) return undefined;
 	return GARMENT_FABRIC_PRESETS.find((p) => p.id === id);
 }
+
+const FIBERS: ReadonlyMap<string, string> = new Map([
+	["棉", "cotton"], ["cotton", "cotton"],
+	["涤纶", "polyester"], ["聚酯纤维", "polyester"], ["polyester", "polyester"],
+	["亚麻", "linen"], ["linen", "linen"],
+	["羊毛", "wool"], ["wool", "wool"],
+]);
+
+function compositionKey(value: string): string | undefined {
+	const parts = value.normalize("NFKC").trim().toLowerCase()
+		.replace(/^(面料|成分|纤维成分|fabric|composition)\s*:\s*/, "")
+		.split(/\s*(?:[·・•、,;/+]|\r?\n)\s*/);
+	if (parts.length > 2) return undefined;
+	const fibers = new Map<string, number>();
+	for (const part of parts) {
+		const percentFirst = /^([1-9]\d{0,2})\s*%\s*([a-z\u4e00-\u9fff]+)$/.exec(part);
+		const fiberFirst = /^([a-z\u4e00-\u9fff]+)\s*([1-9]\d{0,2})\s*%$/.exec(part);
+		const name = FIBERS.get(percentFirst?.[2] ?? fiberFirst?.[1] ?? "");
+		if (!name || fibers.has(name)) return undefined;
+		fibers.set(name, Number(percentFirst?.[1] ?? fiberFirst?.[2]));
+	}
+	return [...fibers].sort(([a], [b]) => a.localeCompare(b))
+		.map(([name, percent]) => `${name}:${percent}`).join(",");
+}
+
+const PRESETS_BY_COMPOSITION = new Map(
+	GARMENT_FABRIC_PRESETS.map((preset) => [compositionKey(preset.composition), preset]),
+);
+
+/** Match the entire composition against the five preset formulas. */
+export function matchGarmentFabricComposition(value: string): GarmentFabricPreset | undefined {
+	if (typeof value !== "string") return undefined;
+	const key = compositionKey(value);
+	return key ? PRESETS_BY_COMPOSITION.get(key) : undefined;
+}
