@@ -190,6 +190,12 @@ test("确认、保存、人工更正后才发布；前台使用规格和参考�
 	assert.equal((await api(draftPart)).data.template.materialType, "double_end_main_label");
 	assert.equal((await api(`/api/catalog/styles/${a.id}/detail`)).status, 404);
 	const { data: patch } = await api("/test/apply", { template: a, result }, "POST", { "x-test-vision": "patch" });
+	const { data: withManualNote } = await api("/test/apply", {
+		template: { ...a, defaultSewPlacement: "避开包边，工厂已确认", sewingSpec: { ...a.sewingSpec, sewPlacement: "避开包边，工厂已确认" } },
+		result,
+	}, "POST", { "x-test-vision": "patch" });
+	assert.equal(withManualNote.defaultSewPlacement, undefined);
+	assert.equal(withManualNote.sewingSpec.sewPlacement, "避开包边，工厂已确认");
 	const guard = { assetKey: result.assetKey, templateUpdatedAt: result.templateUpdatedAt };
 	assert.equal(patch.sewingSpec.foldBackMm, 8.5);
 	assert.equal(patch.sewingSpec.installPlacement, "side_seam");
@@ -212,6 +218,7 @@ test("确认、保存、人工更正后才发布；前台使用规格和参考�
 	assert.equal(detail.itemDefaults.finishedHeightMm, 60.5);
 	assert.equal(detail.itemDefaults.wovenTaxonomy.labelKind, "care");
 	assert.equal(detail.itemDefaults.wovenTaxonomy.installPlacement, "side_seam");
+	assert.equal(detail.itemDefaults.sewPlacement, "侧缝标");
 	assert.ok(detail.itemDefaults.blankLabelSizePresets.some((size) => size.widthMm === 22.5));
 	assert.doesNotMatch(JSON.stringify(detail), /人工复核印字|SAMPLE TEXT ONLY|registered_mark|100% Cotton/);
 	const { data: project } = await api("/api/projects/from-detail", { sourceStyleId: a.id });

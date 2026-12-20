@@ -1,7 +1,7 @@
 import { findPresetIconDefinition, presetIconsForLabelKind } from "./canvas-preset-icons";
 import type { MaterialType } from "./catalog";
 import { matchGarmentFabricComposition } from "./garment-fabric-presets";
-import { defaultFoldLabelForTaxonomy, resolveWovenTaxonomyFromSpec, syncMaterialTypeFromTaxonomy } from "./sewing-spec";
+import { defaultFoldLabelForTaxonomy, resolveWovenTaxonomyFromSpec, sewingShapeFor, syncMaterialTypeFromTaxonomy } from "./sewing-spec";
 import type { ProductTemplateRecord } from "./template-admin";
 import {
 	FIX_METHOD_LABELS, INSTALL_PLACEMENT_LABELS, LABEL_KIND_LABELS, WOVEN_FOLD_LABELS,
@@ -96,6 +96,18 @@ export function applySampleAnalysis(
 	const taxonomy = resolveWovenTaxonomyFromSpec(template.materialType, sewing);
 	patch.materialType = syncMaterialTypeFromTaxonomy(taxonomy);
 	if (f.wovenFoldMethod) patch.defaultFold = defaultFoldLabelForTaxonomy(taxonomy);
+	if (f.installPlacement) {
+		const previousPlacement = resolveWovenTaxonomyFromSpec(template.materialType, template.sewingSpec).installPlacement;
+		const defaults = new Set([
+			"", INSTALL_PLACEMENT_LABELS[previousPlacement],
+			...sewingShapeFor(template.materialType).sewPlacementOptions.map(({ value }) => value),
+		]);
+		// Update inherited location wording, but leave a factory's own seam note untouched.
+		if (previousPlacement !== taxonomy.installPlacement &&
+			defaults.has(template.defaultSewPlacement.trim()) && defaults.has(sewing.sewPlacement.trim())) {
+			patch.defaultSewPlacement = sewing.sewPlacement = INSTALL_PLACEMENT_LABELS[taxonomy.installPlacement];
+		}
+	}
 	if (f.material) {
 		patch.materialId = f.material.value.id;
 		patch.defaultMaterial = f.material.value.name;

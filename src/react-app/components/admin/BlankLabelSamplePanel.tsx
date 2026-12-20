@@ -154,6 +154,12 @@ export function BlankLabelSamplePanel({ template, busy, onUpload, onApply }: Pro
 							</div>
 						))}
 					</dl>
+					{resultPatch.defaultSewPlacement !== undefined && (
+						<p className="text-brown">原有默认车缝位置文案「{template.defaultSewPlacement || "未填"}」将同步为「{resultPatch.defaultSewPlacement}」。</p>
+					)}
+					{result.findings.installPlacement && resultPatch.defaultSewPlacement === undefined && (
+						<p className="text-brown">保留已有车缝备注，请核对它和建议安装位置是否一致。</p>
+					)}
 					<p className="text-brown">
 						未识别或不适用（不填）：{findingKeys.filter((key) => !result.findings[key]).map((key) => SAMPLE_FINDING_LABELS[key]).join("、") || "无"}。
 					</p>
