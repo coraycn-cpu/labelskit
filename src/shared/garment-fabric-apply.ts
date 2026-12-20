@@ -1,7 +1,10 @@
 import {
 	findGarmentFabricPreset,
+	matchGarmentFabricComposition,
 	type GarmentFabricPreset,
 } from "./garment-fabric-presets";
+import { buildRestoreDismissedCareCoreSlotsPatch } from "./canvas-element-layout";
+import { canvasContentPolicy } from "./customer-canvas-policy";
 import {
 	DEFAULT_ITEM_CONTENT,
 	type ItemContent,
@@ -20,88 +23,82 @@ function careSymbolsEqual(a: string[], b: string[]): boolean {
 }
 
 function normalizeCareText(value: string | undefined): string {
-	return (value ?? "").trim();
-}
-
-function careTripleEqual(
-	content: ItemContent,
-	candidate: Pick<ItemContent, "composition" | "careSymbols" | "careTextZh">,
-): boolean {
-	return (
-		content.composition.trim() === candidate.composition.trim() &&
-		normalizeCareText(content.careTextZh) ===
-			normalizeCareText(candidate.careTextZh) &&
-		careSymbolsEqual(
-			normalizeCareSymbols(content.careSymbols),
-			normalizeCareSymbols(candidate.careSymbols),
-		)
-	);
-}
-
-/** 首次套用预设前，区分客户手改内容与系统/模板自动播种内容。 */
-export function contentHasManualCareBeforePreset(
-	content: ItemContent,
-): boolean {
-	if (content.garmentFabricPresetId) return false;
-	const hasAny =
-		content.composition.trim() !== "" ||
-		normalizeCareText(content.careTextZh) !== "" ||
-		content.careSymbols.length > 0;
-	if (!hasAny) return false;
-
-	const company = content.companyPresetContent;
-	if (
-		company?.composition != null &&
-		careTripleEqual(content, {
-			composition: company.composition,
-			careTextZh: company.careTextZh ?? "",
-			careSymbols: company.careSymbols ?? [],
-		})
-	) {
-		return false;
-	}
-	if (careTripleEqual(content, DEFAULT_ITEM_CONTENT)) return false;
-	return true;
-}
-
-/** 当前内容相对已选面料预设是否在「三件套」上被客户改过 */
-export function customerDeviatedFromGarmentFabricPreset(
-	content: ItemContent,
-): boolean {
-	const preset = findGarmentFabricPreset(content.garmentFabricPresetId);
-	if (!preset) return false;
-
-	if (content.composition.trim() !== preset.composition.trim()) return true;
-	if (
-		normalizeCareText(content.careTextZh) !==
-		normalizeCareText(preset.careTextZh)
-	) {
-		return true;
-	}
-	if (
-		!careSymbolsEqual(
-			normalizeCareSymbols(content.careSymbols),
-			normalizeCareSymbols(preset.careSymbols),
-		)
-	) {
-		return true;
-	}
-	return false;
-}
-
-export function buildGarmentFabricPresetPatch(
-	preset: GarmentFabricPreset,
-): Pick<
-	ItemContent,
-	"composition" | "careSymbols" | "careTextZh" | "garmentFabricPresetId"
-> {
-	return {
-		composition: preset.composition,
-		careSymbols: [...preset.careSymbols],
-		careTextZh: preset.careTextZh ?? "",
-		garmentFabricPresetId: preset.id,
-	};
+	return typeof value === "string" ? value.trim() : "";
 }
 
 export const FABRIC_PRESET_OVERWRITE_CONFIRM_MESSAGE =
 	"成分、中文护理说明或洗涤符号已手动修改。应用新面料预设将覆盖这三项，是否继续？";
+
+export const AUTO_CARE_OVERWRITE_CONFIRM_MESSAGE =
+	"检测到护理说明或洗涤符号已手动修改。是否替换为匹配的护理推荐？取消会保存成分，并保留现有护理内容。";
+
+const carePolicy = canvasContentPolicy("single_end_care_label");
+
+function careValuesEqual(
+	content: ItemContent,
+	baseline: Pick<ItemContent, "careTextZh" | "careSymbols">,
+): boolean {
+	return normalizeCareText(content.careTextZh) === normalizeCareText(baseline.careTextZh) &&
+		careSymbolsEqual(normalizeCareSymbols(content.careSymbols), normalizeCareSymbols(baseline.careSymbols));
+}
+
+export function hasManualCare(content: ItemContent): boolean {
+	if (content.careRecommendationMode === "manual" ||
+		content.dismissedCanvasElementKeys?.some((key) => key === "careTextZh" || key === "careSymbols")) {
+		return true;
+	}
+	const preset = findGarmentFabricPreset(content.garmentFabricPresetId);
+	if (preset) return !careValuesEqual(content, preset);
+	const template = content.companyPresetContent;
+	return (
+		!(template && careValuesEqual(content, { careTextZh: template.careTextZh, careSymbols: template.careSymbols ?? [] })) &&
+		!careValuesEqual(content, DEFAULT_ITEM_CONTENT) &&
+		!careValuesEqual(content, { careSymbols: [] })
+	);
+}
+
+export function buildCareFabricSelection(
+	content: ItemContent,
+	preset: GarmentFabricPreset,
+): Partial<ItemContent> {
+	return {
+		...buildRestoreDismissedCareCoreSlotsPatch(content, carePolicy, ["composition", "careTextZh", "careSymbols"]),
+		composition: preset.composition,
+		careSymbols: [...preset.careSymbols],
+		careTextZh: preset.careTextZh,
+		garmentFabricPresetId: preset.id,
+		careCompositionEntered: true,
+		careRecommendationMode: "selected",
+		careEditedFields: [],
+	};
+}
+
+export function planCareCompositionCommit(content: ItemContent, input: string) {
+	const composition = input.trim();
+	const compositionOnly: Partial<ItemContent> = {
+		...buildRestoreDismissedCareCoreSlotsPatch(content, carePolicy, ["composition"]),
+		composition,
+		careCompositionEntered: true,
+	};
+	const preset = matchGarmentFabricComposition(composition);
+	if (!preset) return { compositionOnly };
+
+	return {
+		compositionOnly,
+		recommendation: {
+			patch: {
+				...buildCareFabricSelection(content, preset),
+				composition,
+				careRecommendationMode: "automatic",
+			} satisfies Partial<ItemContent>,
+			confirm: hasManualCare(content),
+		},
+	};
+}
+
+export function currentCareRecommendation(content: ItemContent) {
+	const preset = findGarmentFabricPreset(content.garmentFabricPresetId);
+	if (!preset || hasManualCare(content) ||
+		matchGarmentFabricComposition(content.composition)?.id !== preset.id) return;
+	return { preset, automatic: content.careRecommendationMode === "automatic" };
+}

@@ -4,6 +4,7 @@ import type { MaterialType } from "./catalog";
 import type { ItemUploadSource } from "./upload-source";
 import type { ParamImageAsset } from "./param-images";
 import type { CanvasElementsMap } from "./canvas-element-layout";
+import { findGarmentFabricPreset } from "./garment-fabric-presets";
 import {
 	defaultTextStyleForField,
 	mergeTextStylesMap,
@@ -55,6 +56,9 @@ export interface ItemContent {
 	paramImages?: ParamImageAsset[];
 	/** 成衣面料预设 id（洗标轻量编辑；可改内容后仍保留溯源） */
 	garmentFabricPresetId?: string;
+	careCompositionEntered?: true;
+	careRecommendationMode?: "automatic" | "selected" | "manual";
+	careEditedFields?: Array<"careTextZh" | "careSymbols">;
 	/** 模板/公司侧展示预设（客户未填写时仅用于画布预览，不计入定义完成） */
 	companyPresetContent?: Partial<
 		Pick<
@@ -82,6 +86,23 @@ export const DEFAULT_ITEM_CONTENT: ItemContent = {
 	careSymbols: ["wash_30", "no_bleach", "tumble_low"],
 	layoutHint: "stacked",
 };
+
+const CARE_TEMPLATE_COMPOSITION = "面料：棉 80% · 聚酯纤维 20%（模板示例）";
+
+/** Unmarked legacy defaults are examples, not customer-supplied fiber content. */
+export function washLabelCompositionProvided(content: ItemContent): boolean {
+	const value = typeof content.composition === "string" ? content.composition.trim() : "";
+	if (!value || content.dismissedCanvasElementKeys?.includes("composition")) return false;
+	const normalized = value.normalize("NFKC");
+	if (
+		normalized === CARE_TEMPLATE_COMPOSITION.normalize("NFKC") ||
+		normalized === "80% COTTON · 20% POLY(识别 mock)"
+	) return false;
+	if (content.careCompositionEntered === true) return true;
+	const companyValue = content.companyPresetContent?.composition;
+	if (typeof companyValue === "string" && normalized === companyValue.trim().normalize("NFKC")) return false;
+	return normalized !== DEFAULT_ITEM_CONTENT.composition;
+}
 
 export { CARE_SYMBOL_LABELS } from "./care-symbols";
 
@@ -256,13 +277,15 @@ export function buildCompanyPresetContent(
 	switch (materialType) {
 		case "single_end_size_label":
 			return { ...base, sizeLabel: mark.length <= 4 ? mark : "M" };
-		case "single_end_care_label":
+		case "single_end_care_label": {
+			const example = findGarmentFabricPreset("cotton_poly_80_20");
 			return {
 				...base,
-				composition: "面料：棉 80% · 聚酯纤维 20%（模板示例）",
-				careTextZh: "最高洗涤温度 40℃；不可漂白；低温烘干。",
-				careSymbols: ["wash_30", "no_bleach", "tumble_low"],
+				composition: CARE_TEMPLATE_COMPOSITION,
+				careTextZh: example?.careTextZh ?? "",
+				careSymbols: [...(example?.careSymbols ?? [])],
 			};
+		}
 		default:
 			return base;
 	}
@@ -292,13 +315,18 @@ export function seedCustomerCanvasDefaults(
 	if (!content.sizeLabel.trim() && defaults.sizeLabel) {
 		patch.sizeLabel = preset?.sizeLabel ?? defaults.sizeLabel;
 	}
-	if (!content.composition.trim() && defaults.composition) {
+	const isCare = materialType === "single_end_care_label";
+	const dismissed = content.dismissedCanvasElementKeys ?? [];
+	const seedCare = !isCare || !content.careRecommendationMode;
+	if (!isCare && !content.composition.trim() && defaults.composition) {
 		patch.composition = preset?.composition ?? defaults.composition;
 	}
-	if (!(content.careTextZh?.trim() ?? "") && preset?.careTextZh?.trim()) {
+	if (seedCare && !dismissed.includes("careTextZh") &&
+		!(content.careTextZh?.trim() ?? "") && preset?.careTextZh?.trim()) {
 		patch.careTextZh = preset.careTextZh;
 	}
 	if (
+		seedCare && !dismissed.includes("careSymbols") &&
 		(!content.careSymbols || content.careSymbols.length === 0) &&
 		defaults.careSymbols.length
 	) {

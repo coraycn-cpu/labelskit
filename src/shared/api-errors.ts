@@ -7,6 +7,9 @@ const ERROR_MESSAGES: Record<string, string> = {
 	material_type_already_in_project: "这个标种已经在项目中",
 	style_material_type_mismatch: "模板与要添加的标种不匹配",
 	item_save_conflict: "服务器稿件已有更新，当前草稿仍保留，请重试",
+	wash_label_composition_required: "请在元素面板填写洗标的实际成分后再下载工厂稿或提交人工工单；模板示例不算。",
+	wash_label_care_invalid: "洗标的护理说明或护理符号有冲突或重复，请在元素面板修正后重试。",
+	project_changed_during_submit: "有物料在提交期间更新，请重新核对已保存的成分与规格后再提交。",
 	invalid_artwork_dimensions: "这件物料的正面可印区无法从模板规格确认，暂不能下载工厂稿",
 	admin_unauthorized: "管理口令无效，请重新输入",
 	admin_token_not_configured:

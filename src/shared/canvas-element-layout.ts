@@ -7,6 +7,7 @@ import { findPresetIconDefinition } from "./canvas-preset-icons";
 import type { CanvasContentPolicy } from "./customer-canvas-policy";
 import type { ItemContent } from "./item-content";
 import { removeParamImage } from "./param-images";
+import { CANVAS_PX_PER_MM } from "./canvas-ui";
 
 /** 客户上传图片槽（除首个必传 logo 参数外） */
 export const MAX_EXTRA_ICON_SLOTS = 8;
@@ -190,6 +191,15 @@ export interface CanvasElementRect {
 	widthMm: number;
 	heightMm: number;
 	zIndex: number;
+	fitText?: true;
+}
+
+export function freeTextSlotFontSizeMm(rect: CanvasElementRect, value: string): number {
+	const base = 16 / CANVAS_PX_PER_MM;
+	if (rect.fitText !== true) return base;
+	const units = [...value.trim()].reduce((sum, char) =>
+		sum + (/\s/u.test(char) ? 0.35 : /^[a-z\d]$/iu.test(char) ? 0.7 : 1), 0);
+	return Math.min(base, rect.heightMm * 0.8, (rect.widthMm * 0.9) / Math.max(1, units));
 }
 
 export type CanvasElementsMap = Partial<
@@ -419,7 +429,7 @@ function collectTextSlotIds(content: ItemContent): string[] {
 	return [...new Set([...fromSlots, ...fromKeys])];
 }
 
-function collectPresetIconSlotIds(content: ItemContent): string[] {
+export function collectPresetIconSlotIds(content: ItemContent): string[] {
 	const bySlot = content.presetIconBySlot ?? {};
 	const fromSlots = (content.presetIconSlotIds ?? []).filter(
 		(id) => bySlot[id] != null,
@@ -583,6 +593,7 @@ export function buildAddTextSlotPatch(
 	policy: CanvasContentPolicy,
 	hasLogoImage: boolean,
 	logoRequired: boolean,
+	initialText = "",
 ): Partial<ItemContent> {
 	const slots = collectTextSlotIds(content);
 	if (slots.length >= MAX_TEXT_SLOTS) return {};
@@ -599,10 +610,14 @@ export function buildAddTextSlotPatch(
 	);
 	const maxZ = Math.max(0, ...Object.values(elements).map((r) => r.zIndex));
 	const rect = defaultTextSlotRect(regionW, regionH, slots.length, maxZ + 1);
+	if (initialText) {
+		rect.fitText = true;
+		rect.yMm = Math.max(0, Math.min(rect.yMm, regionH - rect.heightMm));
+	}
 
 	return {
 		textSlotIds: [...slots, id],
-		textSlotText: { ...(content.textSlotText ?? {}), [id]: "" },
+		textSlotText: { ...(content.textSlotText ?? {}), [id]: initialText },
 		canvasElements: {
 			...content.canvasElements,
 			[textSlotElementKey(id)]: rect,

@@ -3,8 +3,9 @@
  * 画布预览可用公司预设占位；提交/锁定须客户侧必填齐。
  */
 
-import type { DesignItemParams } from "./design";
-import type { ItemContent } from "./item-content";
+import { isCareLabelType } from "./catalog";
+import type { DesignItemParams, DesignItemRecord } from "./design";
+import { washLabelCompositionProvided, type ItemContent } from "./item-content";
 import { findParamImage } from "./param-images";
 import type { ProductTypeSpec } from "./product-types";
 import { getCodeProductTypeSpec } from "./product-types";
@@ -44,6 +45,8 @@ export function effectiveContentText(
 ): string {
 	const own = content[field];
 	if (typeof own === "string" && own.trim()) return own.trim();
+	if (field === "composition" && content.careCompositionEntered === true) return "";
+	if (field === "careTextZh" && content.careEditedFields?.includes(field)) return "";
 	const preset = content.companyPresetContent?.[field];
 	return typeof preset === "string" ? preset.trim() : "";
 }
@@ -51,6 +54,7 @@ export function effectiveContentText(
 export function effectiveCareSymbols(content: ItemContent): string[] {
 	const own = content.careSymbols;
 	if (Array.isArray(own) && own.length > 0) return own;
+	if (content.careEditedFields?.includes("careSymbols")) return [];
 	const preset = content.companyPresetContent?.careSymbols;
 	return Array.isArray(preset) ? preset : [];
 }
@@ -67,6 +71,12 @@ export function customerProvidedText(
 
 export function customerProvidedCareSymbols(content: ItemContent): boolean {
 	return Array.isArray(content.careSymbols) && content.careSymbols.length > 0;
+}
+
+export function itemNeedsWashLabelComposition(
+	item: Pick<DesignItemRecord, "materialType" | "content">,
+): boolean {
+	return isCareLabelType(item.materialType) && !washLabelCompositionProvided(item.content);
 }
 
 export function requiredLogoImageParamKeys(
@@ -164,10 +174,7 @@ function customerContentGaps(
 			}
 			break;
 		case "single_end_care_label":
-			if (
-				!canvasCoreSlotDismissed(content, "composition") &&
-				!customerProvidedText(content, "composition")
-			) {
+			if (!washLabelCompositionProvided(content)) {
 				gaps.push({
 					side: "customer",
 					code: "composition",

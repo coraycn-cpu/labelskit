@@ -13,6 +13,7 @@ import {
 	elementRectOutsideEditableRegion,
 	extraIconParamKey,
 	extraIconSlotIdFromElementKey,
+	freeTextSlotFontSizeMm,
 	isExtraIconElementKey,
 	isPresetIconElementKey,
 	isTextSlotElementKey,
@@ -26,7 +27,7 @@ import {
 import { CANVAS_ELEMENT_KIND_UI } from "../../../shared/canvas-element-kind";
 import { findParamImage, paramImageFileUrl } from "../../../shared/param-images";
 import { canvasContentPolicy } from "../../../shared/customer-canvas-policy";
-import type { ItemContent } from "../../../shared/item-content";
+import { washLabelCompositionProvided, type ItemContent } from "../../../shared/item-content";
 import { CARE_SYMBOL_LABELS } from "../../../shared/care-symbols";
 import {
 	glyphForCareSymbol,
@@ -186,7 +187,10 @@ export function EditableRegionContent({
 
 	function selectElement(key: CanvasElementKey | null) {
 		onSelectElement(key);
-		if (key !== editingKey) setEditingKey(null);
+		if (key !== editingKey) {
+			if (editingKey === "composition") editingRef.current?.blur();
+			setEditingKey(null);
+		}
 	}
 
 	function beginTextEdit(key: CanvasElementKey) {
@@ -482,6 +486,10 @@ export function EditableRegionContent({
 				if (isTextSlotElementKey(key)) {
 					const slotId = textSlotIdFromElementKey(key);
 					const value = c.textSlotText?.[slotId] ?? "";
+					const fitStyle = rect.fitText === true ? {
+						fontSize: mmToPx(freeTextSlotFontSizeMm(rect, value)),
+						lineHeight: 1,
+					} : undefined;
 					return elementBox(
 						key,
 						rect,
@@ -491,6 +499,7 @@ export function EditableRegionContent({
 									ref={captureEditingRef}
 									className="h-full w-full border-0 bg-transparent p-0 text-center outline-none"
 									value={value}
+									style={fitStyle}
 									placeholder="文字"
 									onPointerDown={(e) => e.stopPropagation()}
 									onBlur={() => setEditingKey(null)}
@@ -507,12 +516,12 @@ export function EditableRegionContent({
 									}
 								/>
 							) : (
-								<span className="pointer-events-none flex h-full w-full items-center justify-center truncate px-0.5 text-center">
+								<span style={fitStyle} className="pointer-events-none flex h-full w-full items-center justify-center truncate px-0.5 text-center">
 									{value || "文字"}
 								</span>
 							)
 						) : (
-							<span className="block h-full w-full truncate text-center">
+							<span style={fitStyle} className="block h-full w-full truncate text-center">
 								{value || "文字"}
 							</span>
 						),
@@ -621,6 +630,7 @@ export function EditableRegionContent({
 
 				if (key === "composition" && policy.composition) {
 					const field = "composition";
+					const composition = washLabelCompositionProvided(c) ? c.composition : "";
 					return elementBox(
 						key,
 						rect,
@@ -630,17 +640,24 @@ export function EditableRegionContent({
 									ref={captureEditingRef}
 									className="h-full w-full resize-none border-0 bg-transparent p-0 text-center text-[9px] leading-snug outline-none"
 									style={fieldCss(field)}
-									value={c.composition}
+									defaultValue={composition}
+									aria-label="画布洗标成分"
 									rows={3}
 									onPointerDown={(e) => e.stopPropagation()}
 									onFocus={() => onSelectTextField(field)}
-									onBlur={() => setEditingKey(null)}
-									onKeyDown={(e) => {
-										if (e.key === "Escape") setEditingKey(null);
+									onBlur={(e) => {
+										if (e.currentTarget.value !== composition) {
+											onContentChange({ composition: e.currentTarget.value });
+										}
+										setEditingKey(null);
 									}}
-									onChange={(e) =>
-										onContentChange({ composition: e.target.value })
-									}
+									onKeyDown={(e) => {
+										if (e.nativeEvent.isComposing) return;
+										if (e.key === "Escape") e.currentTarget.value = composition;
+										else if (e.key !== "Enter" || e.shiftKey) return;
+										e.preventDefault();
+										e.currentTarget.blur();
+									}}
 								/>
 							) : (
 								<span

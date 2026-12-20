@@ -67,11 +67,11 @@ async function newPage(beforeDispatch) {
 	return page;
 }
 
-async function drag(page, locator, dx, dy) {
+async function drag(page, locator, dx, dy, startOffset = 0) {
 	const box = await locator.boundingBox();
 	assert.ok(box);
-	const x = box.x + box.width / 2;
-	const y = box.y + box.height / 2;
+	const x = box.x + box.width / 2 + startOffset;
+	const y = box.y + box.height / 2 + startOffset;
 	await page.mouse.move(x, y);
 	await page.mouse.down();
 	await page.mouse.move(x + dx, y + dy, { steps: 5 });
@@ -269,7 +269,214 @@ test("两端折的模板规格待核实：画布提示，工单只阻止该件�
 		await page.getByText("模板的正面可印区尚未确认，此件暂不可下载。").waitFor();
 		assert.ok(await page.getByRole("button", { name: /^下载工厂稿 SVG：.*主唛/ }).isDisabled());
 		assert.ok(await page.getByRole("button", { name: /^下载工厂稿 SVG：.*码标/ }).isEnabled());
-		assert.ok(await page.getByRole("button", { name: /^下载工厂稿 SVG：.*洗/ }).isEnabled());
+		assert.ok(await page.getByRole("button", { name: /^下载工厂稿 SVG：.*洗/ }).isDisabled());
+		await page.getByText("下载工厂稿 SVG 前，请在元素面板填写本洗标的实际成分。").waitFor();
+		assert.deepEqual(pageErrors, []);
+	} finally {
+		await page.close();
+	}
+});
+
+test("洗标成分在提交时联动、按件等待保存，产地可编辑及进入工厂 SVG", { timeout: 45_000 }, async () => {
+	const created = await worker.dispatchFetch(`${origin}/api/projects/from-selection`, {
+		method: "POST",
+		headers: { "Content-Type": "application/json" },
+		body: JSON.stringify({ items: ["tpl-single-end-main-street", "tpl-size-sport", "tpl-care-natural"]
+			.map((styleId) => ({ styleId })) }),
+	});
+	assert.equal(created.status, 201);
+	const { project } = await created.json();
+	const projectUrl = `${origin}/api/projects/${project.id}`;
+	const read = async () => (await (await worker.dispatchFetch(projectUrl)).json()).items;
+	const initial = await read();
+	const wash = initial[2];
+	let reached;
+	let release;
+	const waitForCarePatch = new Promise((resolve) => { reached = resolve; });
+	const holdCarePatch = new Promise((resolve) => { release = resolve; });
+	const page = await newPage(async (request) => {
+		if (request.method() === "PATCH" && request.url().endsWith(`/items/${wash.id}/content`) &&
+			request.postDataJSON().content.composition === "１００％棉") {
+			reached();
+			await holdCarePatch;
+		}
+	});
+	const careSaved = (predicate) => page.waitForResponse((response) =>
+		response.request().method() === "PATCH" && response.url().endsWith(`/items/${wash.id}/content`) &&
+		predicate(response.request().postDataJSON().content));
+	const originButton = page.getByRole("button", { name: "插入产地文字：Made In China" });
+	try {
+		await page.goto(`${origin}/canvas?projectId=${project.id}`);
+		await page.getByRole("button", { name: /^主唛.*街/ }).waitFor();
+		assert.equal(await originButton.count(), 0);
+		assert.equal(await page.getByRole("textbox", { name: "洗标成分" }).count(), 0);
+		await page.getByRole("button", { name: /^洗水标.*自然纤维/ }).click();
+		await page.getByRole("button", { name: "预览生产工单" }).click();
+		const washSvg = page.getByRole("button", { name: /^下载工厂稿 SVG：.*洗/ });
+		const sizeSvg = page.getByRole("button", { name: /^下载工厂稿 SVG：.*码标/ });
+		assert.ok(await washSvg.isDisabled());
+		const input = page.getByRole("textbox", { name: "洗标成分", exact: true });
+		assert.equal(await input.inputValue(), "");
+		await input.fill("１００％棉");
+		assert.equal((await read())[2].content.composition, "");
+		assert.equal(await page.getByText("自动匹配：纯棉。", { exact: false }).count(), 0);
+		const applied = careSaved((c) => c.careRecommendationMode === "automatic");
+		await input.press("Enter");
+		await waitForCarePatch;
+		assert.ok(await washSvg.isDisabled());
+		assert.ok(await sizeSvg.isEnabled());
+		assert.ok(await page.getByRole("button", { name: "提交人工确认" }).isDisabled());
+		release();
+		assert.equal((await applied).status(), 200);
+		await page.getByText("自动匹配：纯棉。", { exact: false }).waitFor();
+		const cotton = (await read())[2].content;
+		assert.equal(cotton.composition, "１００％棉");
+		assert.ok(cotton.careSymbols.includes("wash_40"));
+		assert.match(cotton.careTextZh, /40℃/);
+		const surface = page.getByRole("application", { name: "毫米画板" });
+		assert.equal(await surface.locator('[data-canvas-element^="text:"]').count(), 0);
+		const careText = surface.locator('[data-canvas-active] [data-canvas-element="careTextZh"]');
+		await careText.dblclick();
+		const careInput = careText.locator("textarea");
+		const modified = careSaved((c) => c.careTextZh === "工厂指定冷水手洗");
+		await careInput.fill("工厂指定冷水手洗");
+		await careInput.press("Escape");
+		assert.equal((await modified).status(), 200);
+		await input.fill("棉80% · 涤纶20% · 氨纶1%");
+		const unknown = careSaved((c) => c.composition.includes("氨纶"));
+		await input.press("Tab");
+		assert.equal((await unknown).status(), 200);
+		assert.equal((await read())[2].content.careTextZh, "工厂指定冷水手洗");
+
+		const composition = surface.locator('[data-canvas-active] [data-canvas-element="composition"]');
+		await composition.dblclick();
+		const canvasInput = composition.getByRole("textbox", { name: "画布洗标成分" });
+		await canvasInput.fill("100% 亚麻");
+		page.once("dialog", async (dialog) => {
+			assert.match(dialog.message(), /已手动修改/);
+			await dialog.dismiss();
+		});
+		const declined = careSaved((c) => c.composition === "100% 亚麻");
+		await canvasInput.press("Enter");
+		assert.equal((await declined).status(), 200);
+		assert.equal((await read())[2].content.careTextZh, "工厂指定冷水手洗");
+		await input.fill("100% linen");
+		page.once("dialog", (dialog) => dialog.accept());
+		const accepted = careSaved((c) => c.composition === "100% linen");
+		await input.press("Tab");
+		assert.equal((await accepted).status(), 200);
+		await page.getByText("自动匹配：纯亚麻。", { exact: false }).waitFor();
+
+		const inserted = careSaved((c) => Object.values(c.textSlotText ?? {}).includes("Made In China"));
+		await originButton.click();
+		const originRequest = (await inserted).request().postDataJSON().content;
+		const [slotId] = originRequest.textSlotIds;
+		const key = `text:${slotId}`;
+		const layer = surface.locator(`[data-canvas-element="${key}"]`);
+		await layer.getByText("Made In China").waitFor();
+		assert.deepEqual(originRequest.presetIconSlotIds ?? [], []);
+		const originalSvgEvent = page.waitForEvent("download");
+		await washSvg.click();
+		const originalSvg = await readFile(await (await originalSvgEvent).path(), "utf8");
+		assert.match(originalSvg, />Made In China<\/tspan>/);
+		await layer.scrollIntoViewIfNeeded();
+		const moved = careSaved((c) => c.canvasElements?.[key]?.yMm !== originRequest.canvasElements[key].yMm);
+		await drag(page, layer, 0, 8);
+		const movedRect = (await moved).request().postDataJSON().content.canvasElements[key];
+		const resized = careSaved((c) => c.canvasElements?.[key]?.widthMm !== movedRect.widthMm);
+		await drag(page, layer.locator("[data-resize-handle]").last(), -6, 6, -1.5);
+		assert.equal((await resized).status(), 200);
+		await layer.dblclick();
+		const edited = careSaved((c) => c.textSlotText?.[slotId] === "Made in PRC");
+		await layer.locator("input").fill("Made in PRC");
+		await layer.locator("input").press("Escape");
+		assert.equal((await edited).status(), 200);
+		const svgEvent = page.waitForEvent("download");
+		await washSvg.click();
+		const svg = await readFile(await (await svgEvent).path(), "utf8");
+		assert.match(svg, />Made in PRC<\/tspan>/);
+		assert.match(svg, new RegExp(`data-element="${key}"`));
+		const deleted = careSaved((c) => !c.textSlotIds?.includes(slotId));
+		await page.getByRole("button", { name: /文字.*Made in PRC/ })
+			.getByRole("button", { name: "删除", exact: true }).click();
+		assert.equal((await deleted).status(), 200);
+		const after = await read();
+		assert.deepEqual(after[2].params, wash.params);
+		assert.deepEqual(after.slice(0, 2).map((item) => item.params), initial.slice(0, 2).map((item) => item.params));
+		assert.equal(after[2].content.textSlotText?.[slotId], undefined);
+		assert.deepEqual(pageErrors, []);
+	} finally {
+		release();
+		await page.close();
+	}
+});
+
+test("快捷符号、独立图标、预设与正文共用同张洗标纠错", async () => {
+	const created = await worker.dispatchFetch(`${origin}/api/projects/from-detail`, {
+		method: "POST",
+		headers: { "Content-Type": "application/json" },
+		body: JSON.stringify({ sourceStyleId: "tpl-care-natural" }),
+	});
+	assert.equal(created.status, 201);
+	const { project, firstItem } = await created.json();
+	const itemPath = `${origin}/api/projects/${project.id}/items/${firstItem.id}`;
+	const initial = await worker.dispatchFetch(`${itemPath}/content`, {
+		method: "PATCH",
+		headers: { "Content-Type": "application/json" },
+		body: JSON.stringify({ content: {
+			composition: "100% 亚麻", careTextZh: "悬挂晾干", careSymbols: ["wash_30", "line_dry"],
+		} }),
+	});
+	assert.equal(initial.status, 200);
+	const page = await newPage();
+	const save = (predicate) => page.waitForResponse((response) =>
+		response.request().method() === "PATCH" && response.url() === `${itemPath}/content` &&
+		predicate(response.request().postDataJSON().content));
+	const getTumbleButtons = () => page.locator('button[title="不可滚筒烘干"]');
+	try {
+		await page.goto(`${origin}/canvas?projectId=${project.id}`);
+		const addGroup = save((c) => c.careSymbols.includes("no_tumble"));
+		await getTumbleButtons().first().click();
+		assert.ok((await addGroup).request().postDataJSON().content.careSymbols.includes("line_dry"));
+		await getTumbleButtons().last().click();
+		await page.getByRole("alert").getByText(/不可滚筒烘干.*重复/).waitFor();
+		const removed = save((c) => !c.careSymbols.includes("no_tumble"));
+		await getTumbleButtons().first().click();
+		assert.equal((await removed).status(), 200);
+		const inserted = save((c) => Object.values(c.presetIconBySlot ?? {}).includes("care_no_tumble"));
+		await getTumbleButtons().last().click();
+		assert.equal((await inserted).status(), 200);
+
+		const input = page.getByRole("textbox", { name: "洗标成分", exact: true });
+		await input.fill("100% 棉");
+		const savedComposition = save((c) => c.composition === "100% 棉");
+		await input.press("Enter");
+		const attempted = (await savedComposition).request().postDataJSON().content;
+		assert.ok(!attempted.careSymbols.includes("tumble_low"));
+		assert.equal(attempted.careTextZh, "悬挂晾干");
+		await page.getByRole("alert").getByText(/不可滚筒烘干.*符号组「低温烘干」冲突/).waitFor();
+		await page.getByRole("alert").getByText(/不可滚筒烘干.*说明「低温滚筒烘干」冲突/).waitFor();
+		await page.getByRole("button", { name: "纯棉", exact: true }).click();
+		await page.getByRole("alert").getByText(/不可滚筒烘干.*符号组「低温烘干」冲突/).waitFor();
+
+		const careText = page.locator('[data-canvas-active] [data-canvas-element="careTextZh"]');
+		await careText.dblclick();
+		const text = careText.locator("textarea");
+		const literal = "低温滚筒烘干";
+		const savedText = save((c) => c.careTextZh === literal);
+		await text.fill(literal);
+		await text.press("Escape");
+		assert.equal((await savedText).status(), 200);
+		await page.getByRole("button", { name: "预览生产工单" }).click();
+		assert.ok(await page.getByRole("button", { name: /^下载工厂稿 SVG：.*洗/ }).isDisabled());
+		await page.getByText("本洗标需先修正以下护理内容，再下载 SVG 或提交新工单：").waitFor();
+		assert.equal((await worker.dispatchFetch(`${itemPath}/artwork.svg`)).status, 422);
+		await careText.dblclick();
+		const corrected = save((c) => c.careTextZh === "不可滚筒烘干；悬挂晾干");
+		await text.fill("不可滚筒烘干；悬挂晾干");
+		await text.press("Escape");
+		assert.equal((await corrected).status(), 200);
+		assert.equal((await worker.dispatchFetch(`${itemPath}/artwork.svg`)).status, 200);
 		assert.deepEqual(pageErrors, []);
 	} finally {
 		await page.close();

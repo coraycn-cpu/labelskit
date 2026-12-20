@@ -23,7 +23,36 @@ let db;
 before(async () => {
 	const { outputFiles } = await build({
 		absWorkingDir: fileURLToPath(root),
-		entryPoints: ["src/worker/index.ts"],
+		stdin: {
+			resolveDir: fileURLToPath(root),
+			contents: `
+				import app from "./src/worker/index.ts";
+				export default {
+					fetch(request, env, ctx) {
+						const raceItem = request.headers.get("x-test-clear-composition-before-submit");
+						if (!raceItem) return app.fetch(request, env, ctx);
+						const db = env.DB;
+						return app.fetch(request, { ...env, DB: {
+							prepare(query) {
+								const statement = db.prepare(query);
+								if (!query.startsWith('update "projects"')) return statement;
+								return {
+									bind(...params) {
+										return {
+											async run() {
+												await db.prepare("UPDATE design_items SET content_json = json_set(content_json, '$.composition', '') WHERE id = ?")
+													.bind(raceItem).run();
+												return statement.bind(...params).run();
+											},
+										};
+									},
+								};
+							},
+						} }, ctx);
+					},
+				};
+			`,
+		},
 		bundle: true,
 		platform: "neutral",
 		format: "esm",
@@ -53,10 +82,10 @@ before(async () => {
 
 after(async () => worker?.dispose());
 
-async function request(path, body, method = "POST") {
+async function request(path, body, method = "POST", headers) {
 	const res = await worker.dispatchFetch(`http://local.test/api/${path}`, body === undefined ? undefined : {
 		method,
-		headers: { "Content-Type": "application/json" },
+		headers: { "Content-Type": "application/json", ...headers },
 		body: JSON.stringify(body),
 	});
 	return { status: res.status, data: res.headers.get("Content-Type")?.includes("json")
@@ -280,6 +309,10 @@ test("当前两端折的可印区无法确认时只禁该件 SVG，源规格与�
 		[24, 50],
 	);
 	assert.equal((await request(`${path}/items/${bundle.items[0].id}/artwork.svg`)).status, 422);
+	const wash = bundle.items[2];
+	assert.equal((await request(`${path}/items/${wash.id}/content`, {
+		content: { composition: "100% 棉", careTextZh: "最高洗涤温度 40℃", careSymbols: ["wash_40"] },
+	}, "PATCH")).status, 200);
 	for (const item of bundle.items.slice(1)) {
 		const response = await request(`${path}/items/${item.id}/artwork.svg`);
 		assert.equal(response.status, 200);
@@ -288,6 +321,106 @@ test("当前两端折的可印区无法确认时只禁该件 SVG，源规格与�
 	}
 	assert.equal((await request(`${path}/export`)).data.version, 1);
 	assert.equal((await request(`${path}/work-orders`)).data.materials.length, 3);
+});
+
+test("洗标交付门禁不阻止保存、旧工单/JSON 读取和其他标种 SVG", async () => {
+	const { data: created } = await select(singleMain, size, care);
+	const path = `projects/${created.project.id}`;
+	const { data: { items: [main, sizeItem, wash] } } = await request(path);
+	const washPath = `${path}/items/${wash.id}`;
+	for (const content of [
+		{ composition: " \t　 " },
+		{ composition: wash.content.companyPresetContent.composition, careCompositionEntered: true },
+		{ composition: "100% 棉", dismissedCanvasElementKeys: ["composition"] },
+	]) {
+		assert.equal((await request(`${washPath}/content`, { content }, "PATCH")).status, 200);
+		assert.deepEqual(await request(`${washPath}/artwork.svg`), {
+			status: 422, data: { error: "wash_label_composition_required", itemIds: [wash.id] },
+		});
+		assert.deepEqual(await request(`${path}/submit`, { confirmQuote: true }), {
+			status: 422, data: { error: "wash_label_composition_required", itemIds: [wash.id] },
+		});
+	}
+	assert.equal((await request(`${path}/submit`, { confirmQuote: false })).status, 200);
+	await db.prepare("UPDATE projects SET status = 'pending_confirm' WHERE id = ?").bind(created.project.id).run();
+	assert.equal((await request(`${path}/work-orders`)).data.materials.length, 3);
+	assert.equal((await request(`${path}/export`)).data.version, 1);
+	for (const item of [main, sizeItem]) {
+		assert.equal((await request(`${path}/items/${item.id}/artwork.svg`)).status, 200);
+	}
+});
+
+test("历史手填的非预设成分可导出，工单仍经过已有生产风控", async () => {
+	const { data: { project, firstItem } } = await request("projects/from-detail", { sourceStyleId: care });
+	const base = `projects/${project.id}`;
+	const itemPath = `${base}/items/${firstItem.id}`;
+	const composition = "50% 棉；50% 天丝";
+	assert.equal((await request(`${itemPath}/content`, {
+		content: { composition, careTextZh: "冷水手洗", careSymbols: ["hand_wash"] },
+	}, "PATCH")).status, 200);
+	const artwork = await request(`${itemPath}/artwork.svg`);
+	assert.equal(artwork.status, 200);
+	assert.match(artwork.data, /data-element="composition"/);
+	assert.match(artwork.data, /data-element="careSymbols"/);
+	assert.equal((await request(`${base}/submit`, { confirmQuote: true })).data.error, "quote_not_lockable");
+	assert.equal((await request(itemPath, {
+		params: {
+			quantity: Math.max(firstItem.params.moq, firstItem.params.quantity),
+			paramConfirmations: { material: true, process: true, dimensions: true, sewPlacement: true },
+		},
+	}, "PATCH")).status, 200);
+	const raced = await request(`${base}/submit`, { confirmQuote: true }, "POST", {
+		"x-test-clear-composition-before-submit": firstItem.id,
+	});
+	assert.deepEqual(raced, { status: 409, data: { error: "project_changed_during_submit" } });
+	assert.equal((await request(base)).data.project.status, "draft");
+	assert.equal((await request(`${itemPath}/artwork.svg`)).status, 422);
+	assert.equal((await request(`${itemPath}/content`, { content: { composition } }, "PATCH")).status, 200);
+	const submitted = await request(`${base}/submit`, { confirmQuote: true });
+	assert.equal(submitted.status, 200, JSON.stringify(submitted.data));
+	assert.equal(submitted.data.project.status, "pending_confirm");
+});
+
+test("同项目两张洗标各自独立：不同温度、相同警示合法，只有冲突件拦 SVG 和新工单", async () => {
+	const { data: { project, firstItem: first } } = await request("projects/from-detail", { sourceStyleId: care });
+	const { data: { firstItem: second } } = await request("projects/from-detail", { sourceStyleId: "tpl-care-bilingual-minimal" });
+	// 多张洗标的历史数据：不改变工作台当前按标种添加的规则。
+	await db.prepare("UPDATE design_items SET project_id = ?, sort_order = 1 WHERE id = ?").bind(project.id, second.id).run();
+	const base = `projects/${project.id}`;
+	const firstPath = `${base}/items/${first.id}`;
+	const secondPath = `${base}/items/${second.id}`;
+	for (const [item, path, temp] of [[first, firstPath, 30], [second, secondPath, 40]]) {
+		assert.equal((await request(path, { params: {
+			quantity: Math.max(item.params.moq, item.params.quantity),
+			paramConfirmations: { material: true, process: true, dimensions: true, sewPlacement: true },
+		} }, "PATCH")).status, 200);
+		assert.equal((await request(`${path}/content`, { content: {
+			composition: "100% 棉",
+			careTextZh: `最高洗涤温度 ${temp}℃；不可滚筒烘干；悬挂晾干`,
+			careSymbols: [`wash_${temp}`, "no_tumble", "line_dry", "no_wring"],
+		} }, "PATCH")).status, 200);
+		assert.equal((await request(`${path}/artwork.svg`)).status, 200);
+	}
+	assert.equal((await request(`${base}/submit`, { confirmQuote: true })).status, 200);
+	const conflicting = {
+		careTextZh: "最高洗涤温度 30℃；不可漂白；禁止漂白",
+		presetIconSlotIds: ["temperature", "duplicate"],
+		presetIconBySlot: { temperature: "care_wash_40", duplicate: "care_no_tumble" },
+	};
+	assert.equal((await request(`${firstPath}/content`, { content: conflicting }, "PATCH")).status, 200);
+	const invalid = await request(`${firstPath}/artwork.svg`);
+	assert.equal(invalid.status, 422);
+	assert.equal(invalid.data.error, "wash_label_care_invalid");
+	assert.deepEqual(invalid.data.items.map(({ itemId }) => itemId), [first.id]);
+	const messages = invalid.data.items[0].issues.map(({ message }) => message).join(" ");
+	assert.match(messages, /30°.*40°|40°.*30°/);
+	assert.match(messages, /滚筒烘干.*重复/);
+	assert.match(messages, /不可漂白.*禁止漂白.*重复/);
+	assert.equal((await request(`${secondPath}/artwork.svg`)).status, 200);
+	assert.deepEqual((await request(`${base}/submit`, { confirmQuote: true })).data, invalid.data);
+	assert.equal((await request(`${base}/work-orders`)).status, 200);
+	assert.equal((await request(`${base}/export`)).status, 200);
+	assert.equal((await request(base)).data.items[0].content.careTextZh, conflicting.careTextZh);
 });
 
 test("通过 Worker 上传的标内 PNG 随该件 SVG 内嵌，不使用外部图片地址", async () => {

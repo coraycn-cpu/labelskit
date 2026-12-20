@@ -32,6 +32,8 @@ import { buildProjectQuotePayload } from "../../shared/quote";
 import { buildDesignExportPackage, buildWorkOrderBundle } from "../../shared/work-order";
 import { FACTORY_ARTWORK_WARNINGS_HEADER, factoryArtworkFilename } from "../../shared/factory-artwork-contract";
 import { buildFactoryArtwork } from "../../shared/factory-artwork";
+import { itemCareIssues } from "../../shared/care-validation";
+import { itemNeedsWashLabelComposition } from "../../shared/item-definition";
 import { factoryArtworkImageReader } from "./factory-artwork-images";
 import {
 	contentFromProjectBrand,
@@ -41,6 +43,7 @@ import {
 	type ItemContent,
 } from "../../shared/item-content";
 import {
+	isCareLabelType,
 	isProductTypeId,
 	type MaterialType,
 	type StyleCard,
@@ -185,10 +188,10 @@ function parseItemParams(raw: string): DesignItemParams {
 	return stored;
 }
 
-async function loadProjectBundle(
+async function loadProjectSnapshot(
 	db: ReturnType<typeof createDb>,
 	projectId: string,
-): Promise<ProjectBundleResponse | null> {
+) {
 	const projectRow = await db
 		.select()
 		.from(schema.projects)
@@ -218,7 +221,7 @@ async function loadProjectBundle(
 		};
 	}
 
-	return {
+	const bundle: ProjectBundleResponse = {
 		project: {
 			id: projectRow.id,
 			name: projectRow.name,
@@ -245,6 +248,14 @@ async function loadProjectBundle(
 				sortOrder: row.sortOrder,
 			}))),
 	};
+	return { bundle, rows: items };
+}
+
+async function loadProjectBundle(
+	db: ReturnType<typeof createDb>,
+	projectId: string,
+): Promise<ProjectBundleResponse | null> {
+	return (await loadProjectSnapshot(db, projectId))?.bundle ?? null;
 }
 
 async function insertProjectRow(
@@ -367,6 +378,7 @@ projectRoutes.post("/from-custom", async (c) => {
 		context.brandName,
 		context.targetLanguages,
 	);
+	if (isCareLabelType(body.materialType)) content.composition = "";
 
 	const response = await insertProjectRow(createDb(c.env.DB), {
 		name: `${label} · 设计项目`,
@@ -1123,6 +1135,13 @@ projectRoutes.get("/:projectId/items/:itemId/artwork.svg", async (c) => {
 	if (!bundle) return c.json({ error: "project_not_found" }, 404);
 	const item = bundle.items.find((candidate) => candidate.id === itemId);
 	if (!item) return c.json({ error: "item_not_found" }, 404);
+	if (itemNeedsWashLabelComposition(item)) {
+		return c.json({ error: "wash_label_composition_required", itemIds: [itemId] }, 422);
+	}
+	const issues = itemCareIssues(item);
+	if (issues.length) {
+		return c.json({ error: "wash_label_care_invalid", items: [{ itemId, issues }] }, 422);
+	}
 
 	const spec = await getResolvedProductTypeSpec(db, item.materialType);
 	const artwork = await buildFactoryArtwork(item, spec, factoryArtworkImageReader(c.env.FILES, item));
@@ -1174,9 +1193,17 @@ projectRoutes.post("/:projectId/submit", async (c) => {
 	const projectId = c.req.param("projectId");
 	const body = (await c.req.json().catch(() => ({}))) as SubmitProjectBody;
 	const db = createDb(c.env.DB);
-	const bundle = await loadProjectBundle(db, projectId);
-	if (!bundle) {
+	const snapshot = await loadProjectSnapshot(db, projectId);
+	if (!snapshot) {
 		return c.json({ error: "project_not_found" }, 404);
+	}
+	const { bundle } = snapshot;
+	if (body.confirmQuote) {
+		const itemIds = bundle.items.filter(itemNeedsWashLabelComposition).map((item) => item.id);
+		if (itemIds.length) return c.json({ error: "wash_label_composition_required", itemIds }, 422);
+		const items = bundle.items.map((item) => ({ itemId: item.id, issues: itemCareIssues(item) }))
+			.filter(({ issues }) => issues.length > 0);
+		if (items.length) return c.json({ error: "wash_label_care_invalid", items }, 422);
 	}
 
 	const productSpecs = await productSpecsForItems(
@@ -1212,15 +1239,32 @@ projectRoutes.post("/:projectId/submit", async (c) => {
 
 	const now = Date.now();
 	const nextStatus = body.confirmQuote ? "pending_confirm" : "designing";
-	await db
+	const containsCare = bundle.items.some((item) => isCareLabelType(item.materialType));
+	// A wash-label order must still match the rows used to validate its content and production checks.
+	const itemScope = eq(schema.designItems.projectId, projectId);
+	const conditions = !body.confirmQuote ? [] : containsCare
+		? [
+			sql`(select count(*) from ${schema.designItems} where ${itemScope}) = ${snapshot.rows.length}`,
+			...snapshot.rows.map((row) => sql`exists (select 1 from ${schema.designItems} where
+				${itemScope} and ${schema.designItems.id} = ${row.id} and
+				${schema.designItems.contentJson} is ${row.contentJson} and ${schema.designItems.paramsJson} is ${row.paramsJson})`),
+		]
+		: [sql`not exists (select 1 from ${schema.designItems} where ${itemScope}
+			and ${schema.designItems.materialType} = ${"single_end_care_label"})`];
+	const result = await db
 		.update(schema.projects)
 		.set({
 			status: nextStatus,
 			updatedAt: new Date(now),
 		})
-		.where(eq(schema.projects.id, projectId));
+		.where(and(eq(schema.projects.id, projectId), ...conditions));
+	if (body.confirmQuote && !result.meta.changes) {
+		return c.json({ error: "project_changed_during_submit" }, 409);
+	}
 
-	const updated = await loadProjectBundle(db, projectId);
+	const updated = body.confirmQuote && containsCare
+		? { ...bundle, project: { ...bundle.project, status: nextStatus } }
+		: await loadProjectBundle(db, projectId);
 	if (!updated) {
 		return c.json({ error: "project_not_found" }, 500);
 	}
