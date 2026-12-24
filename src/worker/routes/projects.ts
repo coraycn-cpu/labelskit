@@ -357,6 +357,11 @@ projectRoutes.get("/", async (c) => {
 				entryOrigin: ctx.entryOrigin,
 				brandName: ctx.brandName?.trim() || undefined,
 				styleCode: ctx.styleCode?.trim() || undefined,
+				orderMode:
+					ctx.orderMode === "bulk_direct" || ctx.orderMode === "sample_first"
+						? ctx.orderMode
+						: undefined,
+				customerNote: ctx.customerNote?.trim() || undefined,
 				itemCount: items.length,
 				createdAt: new Date(row.createdAt).toISOString(),
 				updatedAt: new Date(row.updatedAt).toISOString(),

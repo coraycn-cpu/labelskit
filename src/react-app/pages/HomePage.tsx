@@ -340,6 +340,26 @@ export function HomePage() {
 						</span>
 					</Link>
 				</div>
+				<div className="mt-3 flex flex-wrap items-center gap-2 text-[length:var(--text-mark)] text-brown">
+					<span>只要单款？直达：</span>
+					{[
+						["main", "只要主唛 / 织唛"],
+						["size", "只要码标"],
+						["care", "只要洗水标"],
+					].map(([scene, label]) => {
+						const qs = new URLSearchParams({ scene });
+						if (brandName.trim()) qs.set("brand", brandName.trim());
+						return (
+							<Link
+								key={scene}
+								to={`/configure?${qs.toString()}`}
+								className="rounded-[var(--radius-sm)] border border-line bg-paper px-2.5 py-1 text-ink no-underline transition-colors hover:border-brick hover:text-brick"
+							>
+								{label}
+							</Link>
+						);
+					})}
+				</div>
 			</section>
 
 			{/* Featured Suites with Live Brand Preview */}

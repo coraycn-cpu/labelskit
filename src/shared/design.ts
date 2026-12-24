@@ -189,6 +189,8 @@ export interface ProjectListEntry {
 	entryOrigin?: ProjectEntryOrigin;
 	brandName?: string;
 	styleCode?: string;
+	orderMode?: "sample_first" | "bulk_direct";
+	customerNote?: string;
 	itemCount: number;
 	createdAt: string;
 	updatedAt: string;
