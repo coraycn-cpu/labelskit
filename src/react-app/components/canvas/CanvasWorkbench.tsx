@@ -189,6 +189,57 @@ export function CanvasWorkbench({
 		return quoteSummaryForHeader(payload.quote);
 	}, [bundle, productTypeSpecs]);
 
+	const historyRef = useRef<
+		Record<string, { past: ItemContent[]; future: ItemContent[] }>
+	>({});
+	const [historyTick, setHistoryTick] = useState(0);
+
+	function itemHistory(itemId: string) {
+		return (historyRef.current[itemId] ??= { past: [], future: [] });
+	}
+
+	function pushContentHistory(itemId: string, prevContent: ItemContent) {
+		const h = itemHistory(itemId);
+		const last = h.past[h.past.length - 1];
+		if (last && JSON.stringify(last) === JSON.stringify(prevContent)) return;
+		h.past.push(prevContent);
+		if (h.past.length > 30) h.past.shift();
+		h.future = [];
+		setHistoryTick((t) => t + 1);
+	}
+
+	const canUndo = useMemo(() => {
+		if (!selectedItem) return false;
+		return (historyRef.current[selectedItem.id]?.past.length ?? 0) > 0;
+		// eslint-disable-next-line react-hooks/exhaustive-deps
+	}, [selectedItem?.id, historyTick]);
+
+	const canRedo = useMemo(() => {
+		if (!selectedItem) return false;
+		return (historyRef.current[selectedItem.id]?.future.length ?? 0) > 0;
+		// eslint-disable-next-line react-hooks/exhaustive-deps
+	}, [selectedItem?.id, historyTick]);
+
+	function undoItemContent() {
+		if (!selectedItem) return;
+		const h = historyRef.current[selectedItem.id];
+		if (!h || h.past.length === 0) return;
+		const prev = h.past.pop()!;
+		h.future.push(selectedItem.content);
+		setHistoryTick((t) => t + 1);
+		edit({ itemId: selectedItem.id, field: "content", value: prev });
+	}
+
+	function redoItemContent() {
+		if (!selectedItem) return;
+		const h = historyRef.current[selectedItem.id];
+		if (!h || h.future.length === 0) return;
+		const next = h.future.pop()!;
+		h.past.push(selectedItem.content);
+		setHistoryTick((t) => t + 1);
+		edit({ itemId: selectedItem.id, field: "content", value: next });
+	}
+
 	function updateItemContent(itemId: string, patch: Partial<ItemContent>, checkCare = false) {
 		const item = bundleRef.current.items.find((i) => i.id === itemId);
 		if (!item) return false;
@@ -216,6 +267,7 @@ export function CanvasWorkbench({
 			setCareNotice(issues.length ? { itemId, issues } : null);
 			if (issues.length) return false;
 		} else if (patch.presetIconSlotIds) setCareNotice(null);
+		pushContentHistory(itemId, item.content);
 		edit({ itemId, field: "content", value });
 		return true;
 	}
@@ -607,6 +659,10 @@ export function CanvasWorkbench({
 						itemPositions={ui.itemPositions ?? {}}
 						resolveProductTypeSpec={(mt) => productTypeSpecs[mt]}
 						materials={catalogMaterials}
+						canUndo={canUndo}
+						canRedo={canRedo}
+						onUndo={undoItemContent}
+						onRedo={redoItemContent}
 						onViewportChange={(next) => setUi((current) => ({
 							...current, viewport: { ...current.viewport, ...next },
 						}))}

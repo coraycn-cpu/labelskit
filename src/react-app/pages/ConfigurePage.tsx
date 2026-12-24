@@ -56,6 +56,7 @@ import {
 import { fetchCatalogMaterials } from "../lib/catalog-api";
 import { fetchProductTypes } from "../lib/product-types-api";
 import {
+	addProjectItem,
 	createProjectFromCustom,
 	explainProjectError,
 	patchDesignItemContent,
@@ -67,6 +68,8 @@ type Orientation = "landscape" | "portrait";
 type PreviewMode = "physical" | "schematic";
 type FontStyleId = "serif" | "sans" | "bold" | "mono" | "soft";
 type TrackingId = "tight" | "normal" | "wide";
+
+const SIZE_OPTIONS = ["XS", "S", "M", "L", "XL", "XXL", "F"] as const;
 
 const SCENES = [
 	{
@@ -91,6 +94,18 @@ const SCENES = [
 		w: 60,
 		h: 25,
 		foldBackMm: 5,
+		seamAllowanceMm: 3,
+	},
+	{
+		id: "size",
+		label: "码标 / 领口·侧缝",
+		materialType: "single_end_size_label" as MaterialType,
+		fold: "straight_cut" as WovenFoldMethod,
+		fix: "top_sew" as FixMethod,
+		placement: "back_neck" as InstallPlacement,
+		w: 15,
+		h: 25,
+		foldBackMm: 0,
 		seamAllowanceMm: 3,
 	},
 	{
@@ -319,6 +334,8 @@ export function ConfigurePage() {
 	const [showAdvanced, setShowAdvanced] = useState(false);
 
 	const [qty, setQty] = useState<number>(500);
+	const [sizeValue, setSizeValue] = useState<string>("M");
+	const [includeSuiteCompanions, setIncludeSuiteCompanions] = useState(false);
 	const [previewMode, setPreviewMode] = useState<PreviewMode>("physical");
 	const [submitting, setSubmitting] = useState(false);
 	const [error, setError] = useState<string | null>(null);
@@ -400,16 +417,21 @@ export function ConfigurePage() {
 		});
 
 	const isCare = materialType === "single_end_care_label";
+	const isSize = materialType === "single_end_size_label";
 	const sizePresets = orientation === "landscape" ? LANDSCAPE_SIZES : PORTRAIT_SIZES;
 
 	const taxonomy = useMemo(
 		() => ({
-			labelKind: isCare ? ("care" as const) : ("main" as const),
+			labelKind: isCare
+				? ("care" as const)
+				: isSize
+					? ("size" as const)
+					: ("main" as const),
 			wovenFoldMethod: foldMethod,
 			fixMethod,
 			installPlacement,
 		}),
-		[isCare, foldMethod, fixMethod, installPlacement],
+		[isCare, isSize, foldMethod, fixMethod, installPlacement],
 	);
 
 	const sharedItemParams = useMemo(
@@ -422,6 +444,7 @@ export function ConfigurePage() {
 			sewPlacement: `${INSTALL_PLACEMENT_LABELS[installPlacement]} · ${FIX_METHOD_LABELS[fixMethod]}`,
 			foldBackMm,
 			seamAllowanceMm,
+			...(isSize ? { sizePipMm: 0 } : {}),
 			moq: 100,
 			quantity: qty,
 			referencePriceCents: activeMaterial.baseCents,
@@ -439,6 +462,7 @@ export function ConfigurePage() {
 			fixMethod,
 			foldBackMm,
 			seamAllowanceMm,
+			isSize,
 			qty,
 			taxonomy,
 		],
@@ -517,7 +541,7 @@ export function ConfigurePage() {
 		if (scene.id === "care" && materialId === "mat-damask-woven") {
 			setMaterialId("mat-satin-label");
 		} else if (
-			(scene.id === "tee" || scene.id === "shirt") &&
+			(scene.id === "tee" || scene.id === "shirt" || scene.id === "size") &&
 			materialId === "mat-satin-label"
 		) {
 			setMaterialId("mat-damask-woven");
@@ -682,6 +706,18 @@ export function ConfigurePage() {
 							: {}),
 						canvasElements: careElements,
 					});
+				} else if (isSize) {
+					const sizeFontSpec = fontStyleToCanvasSpec(fontStyleId);
+					await patchDesignItemContent(result.project.id, firstItemId, {
+						logoText: cleanBrand,
+						brandName: cleanBrand,
+						logoNote: cleanSubtitle,
+						sizeLabel: sizeValue,
+						canvasVisual: { baseColor: activeTheme.bg, borderFrame: showFrame },
+						textStyles: {
+							sizeLabel: { ...sizeFontSpec, color: activeTheme.fg },
+						},
+					});
 				} else {
 					const isImageOnly = logoMode === "image" && Boolean(logoDataUrl);
 					const logoStyle: TextStyle = {
@@ -760,6 +796,68 @@ export function ConfigurePage() {
 							includeImage: true,
 						});
 					}
+
+					if (includeSuiteCompanions) {
+						const allConfirmed = {
+							material: true,
+							dimensions: true,
+							process: true,
+							sewPlacement: true,
+						};
+						const suiteFontSpec = fontStyleToCanvasSpec(fontStyleId);
+						const sizeRes = await addProjectItem(result.project.id, {
+							materialType: "single_end_size_label",
+						});
+						await patchDesignItemParams(result.project.id, sizeRes.addedItemId, {
+							quantity: qty,
+							paramConfirmations: allConfirmed,
+						});
+						await patchDesignItemContent(result.project.id, sizeRes.addedItemId, {
+							brandName: cleanBrand,
+							sizeLabel: sizeValue,
+							canvasVisual: { baseColor: activeTheme.bg, borderFrame: showFrame },
+							textStyles: {
+								sizeLabel: { ...suiteFontSpec, color: activeTheme.fg },
+							},
+						});
+
+						const careRes = await addProjectItem(result.project.id, {
+							materialType: "single_end_care_label",
+						});
+						await patchDesignItemParams(result.project.id, careRes.addedItemId, {
+							quantity: qty,
+							paramConfirmations: allConfirmed,
+						});
+						await patchDesignItemContent(result.project.id, careRes.addedItemId, {
+							brandName: cleanBrand,
+							logoText: cleanBrand,
+							logoNote: cleanSubtitle,
+							sizeLabel: "",
+							dismissedCanvasElementKeys: ["sizeLabel"],
+							canvasVisual: { baseColor: activeTheme.bg, borderFrame: showFrame },
+							composition: activeComp.label,
+							careTextZh: activeComp.careTextZh,
+							careSymbols: [...activeComp.careSymbols],
+							careCompositionEntered: true,
+							careRecommendationMode: "selected",
+							textStyles: {
+								composition: { ...suiteFontSpec, fontSizeMm: 1.9, color: activeTheme.fg },
+								careTextZh: { ...suiteFontSpec, fontSizeMm: 1.6, color: activeTheme.fg },
+							},
+							textSlotIds: cleanSubtitle ? ["brand", "subtitle"] : ["brand"],
+							textSlotText: cleanSubtitle
+								? { brand: cleanBrand, subtitle: cleanSubtitle }
+								: { brand: cleanBrand },
+							textSlotStyles: cleanSubtitle
+								? {
+										brand: { ...suiteFontSpec, bold: true, color: activeTheme.fg },
+										subtitle: { fontFamily: suiteFontSpec.fontFamily, bold: false, color: activeTheme.fg },
+									}
+								: {
+										brand: { ...suiteFontSpec, bold: true, color: activeTheme.fg },
+									},
+						});
+					}
 				}
 			}
 
@@ -776,8 +874,8 @@ export function ConfigurePage() {
 	}
 
 	const physScale = Math.min(250 / Math.max(widthMm, 1), 240 / Math.max(heightMm, 1));
-	const physW = Math.max(isCare ? 132 : 120, Math.round(widthMm * physScale));
-	const physH = Math.max(isCare ? 220 : 68, Math.round(heightMm * physScale));
+	const physW = Math.max(isCare ? 132 : isSize ? 96 : 120, Math.round(widthMm * physScale));
+	const physH = Math.max(isCare ? 220 : isSize ? 128 : 68, Math.round(heightMm * physScale));
 
 	const schematicScale = Math.min(220 / Math.max(widthMm, 1), 190 / Math.max(heightMm, 1));
 	const sw = widthMm * schematicScale;
@@ -1058,6 +1156,32 @@ export function ConfigurePage() {
 								</p>
 							</div>
 						)}
+
+						{isSize || (!isCare && includeSuiteCompanions) ? (
+							<div className="space-y-2 border-t border-dashed border-line pt-3">
+								<p className="text-[length:var(--text-mark)] text-brown">
+									{isSize
+										? "选择尺码内容（进入画板后可继续调整字体与位置）"
+										: "配套码标默认尺码"}
+								</p>
+								<div className="flex flex-wrap gap-1.5" data-configure-size-picker>
+									{SIZE_OPTIONS.map((opt) => (
+										<button
+											key={opt}
+											type="button"
+											onClick={() => setSizeValue(opt)}
+											className={`cursor-pointer rounded-[var(--radius-sm)] border px-3 py-1 text-[length:var(--text-mark)] font-medium transition-colors ${
+												sizeValue === opt
+													? "border-ink bg-ink text-paper"
+													: "border-line bg-white text-brown hover:border-ink"
+											}`}
+										>
+											{opt}
+										</button>
+									))}
+								</div>
+							</div>
+						) : null}
 
 						{isCare ? (
 							<div className="space-y-2 border-t border-dashed border-line pt-3">
@@ -1362,6 +1486,25 @@ export function ConfigurePage() {
 								</button>
 							))}
 						</div>
+						{!isCare && !isSize ? (
+							<label className="flex cursor-pointer items-start gap-2.5 rounded-[var(--radius-sm)] border border-dashed border-line bg-linen/45 px-3 py-2.5 text-[length:var(--text-mark)] text-brown hover:border-brick/60">
+								<input
+									type="checkbox"
+									data-configure-include-suite
+									checked={includeSuiteCompanions}
+									onChange={(e) => setIncludeSuiteCompanions(e.target.checked)}
+									className="mt-0.5 accent-brick"
+								/>
+								<span>
+									<span className="font-medium text-ink">
+										顺带生成同风格码标与洗水标（一套进画板）
+									</span>
+									<span className="mt-0.5 block text-brown/80">
+										默认仅生成当前 1 款主标；勾选后将自动创建同配色、同字体的码标（{sizeValue}）与洗水标一起进入画板微调。
+									</span>
+								</span>
+							</label>
+						) : null}
 					</section>
 				</div>
 
@@ -1425,10 +1568,17 @@ export function ConfigurePage() {
 										) : null}
 										<div
 											className={`relative z-10 w-full ${
-												isCare ? "px-1.5 py-1.5" : "px-2.5 py-1.5"
+												isCare ? "px-1.5 py-1.5" : isSize ? "px-1.5 py-3" : "px-2.5 py-1.5"
 											} ${showFrame ? "border border-current/55" : ""}`}
 										>
-											{logoMode === "image" && logoDataUrl ? (
+											{isSize ? (
+												<p
+													data-configure-size-preview
+													className={`text-2xl font-semibold uppercase tracking-[0.08em] ${activeFont.className}`}
+												>
+													{sizeValue}
+												</p>
+											) : logoMode === "image" && logoDataUrl ? (
 												<img
 													src={logoDataUrl}
 													alt={brandName}
@@ -1449,7 +1599,7 @@ export function ConfigurePage() {
 													{brandName.trim() || "YOUR BRAND"}
 												</p>
 											)}
-											{subtitle.trim() ? (
+											{!isSize && subtitle.trim() ? (
 												<p
 													className={
 														isCare
@@ -1747,6 +1897,20 @@ export function ConfigurePage() {
 														/>
 													))}
 												</>
+											) : isSize ? (
+												<text
+													data-schematic-size-label
+													x={cx}
+													y={edY + edH / 2 + Math.min(24, innerW * 0.42) * 0.35}
+													textAnchor="middle"
+													fontSize={Math.max(11, Math.min(24, innerW * 0.42, edH * 0.4))}
+													fontFamily={svgFontFamily}
+													fontWeight={700}
+													letterSpacing="0.06em"
+													fill={activeTheme.fg}
+												>
+													{sizeValue}
+												</text>
 											) : (
 												<>
 													{logoMode === "image" && logoDataUrl ? (

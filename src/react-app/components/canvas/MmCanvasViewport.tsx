@@ -100,6 +100,10 @@ interface ViewportProps {
 	onSelectCanvasElement?: (key: CanvasElementKey | null) => void;
 	resolveProductTypeSpec?: (materialType: DesignItemRecord["materialType"]) => ProductTypeSpec;
 	materials?: readonly MaterialRecord[];
+	canUndo?: boolean;
+	canRedo?: boolean;
+	onUndo?: () => void;
+	onRedo?: () => void;
 }
 
 type ResizeEdge = "n" | "s" | "e" | "w" | "ne" | "nw" | "se" | "sw";
@@ -173,6 +177,10 @@ export function MmCanvasViewport({
 	onSelectCanvasElement,
 	resolveProductTypeSpec,
 	materials,
+	canUndo = false,
+	canRedo = false,
+	onUndo,
+	onRedo,
 }: ViewportProps) {
 	const specFor = (materialType: DesignItemRecord["materialType"]) =>
 		resolveProductTypeSpec?.(materialType) ??
@@ -516,6 +524,67 @@ export function MmCanvasViewport({
 		return () => window.removeEventListener("keydown", onKeyDown);
 	});
 
+	useEffect(() => {
+		if (!onUndo && !onRedo) return;
+		const onHistoryKeyDown = (e: KeyboardEvent) => {
+			if (e.defaultPrevented || !(e.metaKey || e.ctrlKey) || e.altKey) return;
+			if (
+				e.target instanceof Element &&
+				e.target.closest(`${TEXT_CONTROL_SELECTOR}, header, nav, footer`)
+			) {
+				return;
+			}
+			const k = e.key.toLowerCase();
+			if (k === "z" && !e.shiftKey && canUndo && onUndo) {
+				e.preventDefault();
+				onUndo();
+			} else if (((k === "z" && e.shiftKey) || k === "y") && canRedo && onRedo) {
+				e.preventDefault();
+				onRedo();
+			}
+		};
+		window.addEventListener("keydown", onHistoryKeyDown);
+		return () => window.removeEventListener("keydown", onHistoryKeyDown);
+	}, [canUndo, canRedo, onUndo, onRedo]);
+
+	function centerSelectedElement(axis: "x" | "y") {
+		if (
+			!selectedItem ||
+			!selectedCanvasElement ||
+			!selectedCanEditText ||
+			!selectedEditableRegion ||
+			!selectedResolvedElements
+		) {
+			return;
+		}
+		const rect = selectedResolvedElements[selectedCanvasElement];
+		if (!rect) return;
+		const nextRect = clampElementRect(
+			{
+				...rect,
+				...(axis === "x"
+					? { xMm: Math.round(((selectedEditableRegion.width - rect.widthMm) / 2) * 10) / 10 }
+					: { yMm: Math.round(((selectedEditableRegion.height - rect.heightMm) / 2) * 10) / 10 }),
+			},
+			selectedEditableRegion.width,
+			selectedEditableRegion.height,
+			{ presetGlyph: isPresetIconElementKey(selectedCanvasElement) },
+		);
+		onItemContentChange(selectedItem.id, {
+			canvasElements: {
+				[selectedCanvasElement]: nextRect,
+			},
+		});
+	}
+
+	const canCenterSelected = Boolean(
+		selectedItem &&
+			selectedCanvasElement &&
+			selectedCanEditText &&
+			selectedEditableRegion &&
+			selectedResolvedElements?.[selectedCanvasElement],
+	);
+
 	const gridStyle = showGrid
 		? {
 				backgroundImage: `
@@ -538,11 +607,53 @@ export function MmCanvasViewport({
 		<div className="flex min-h-[420px] flex-1 flex-col overflow-hidden bg-paper">
 			<div
 				data-canvas-chrome="text-style"
-				className="flex h-[40px] shrink-0 items-center overflow-x-auto border-b border-line bg-paper px-3"
+				className="flex h-[40px] shrink-0 items-center gap-2 overflow-x-auto border-b border-line bg-paper px-3"
 				onClick={(e) => e.stopPropagation()}
 				onPointerDown={(e) => e.stopPropagation()}
 				onPointerDownCapture={(e) => e.stopPropagation()}
 			>
+				{onUndo || onRedo ? (
+					<div className="flex shrink-0 items-center gap-1 border-r border-line pr-2 text-[11px]">
+						<button
+							type="button"
+							title="撤销 (Ctrl+Z)"
+							disabled={!canUndo}
+							onClick={() => onUndo?.()}
+							className="cursor-pointer rounded-[var(--radius-sm)] border border-line bg-linen px-1.5 py-0.5 text-ink hover:border-brown disabled:cursor-not-allowed disabled:opacity-40"
+						>
+							撤销
+						</button>
+						<button
+							type="button"
+							title="重做 (Ctrl+Shift+Z)"
+							disabled={!canRedo}
+							onClick={() => onRedo?.()}
+							className="cursor-pointer rounded-[var(--radius-sm)] border border-line bg-linen px-1.5 py-0.5 text-ink hover:border-brown disabled:cursor-not-allowed disabled:opacity-40"
+						>
+							重做
+						</button>
+					</div>
+				) : null}
+				{canCenterSelected ? (
+					<div className="flex shrink-0 items-center gap-1 border-r border-line pr-2 text-[11px]">
+						<button
+							type="button"
+							title="在可印区内水平居中"
+							onClick={() => centerSelectedElement("x")}
+							className="cursor-pointer rounded-[var(--radius-sm)] border border-line bg-linen px-1.5 py-0.5 text-ink hover:border-brown"
+						>
+							水平居中
+						</button>
+						<button
+							type="button"
+							title="在可印区内垂直居中"
+							onClick={() => centerSelectedElement("y")}
+							className="cursor-pointer rounded-[var(--radius-sm)] border border-line bg-linen px-1.5 py-0.5 text-ink hover:border-brown"
+						>
+							垂直居中
+						</button>
+					</div>
+				) : null}
 				{selectedItem &&
 				((dockedTextField && dockedTextStyle) ||
 					(selectedFreeTextSlotId && dockedFreeTextStyle)) ? (
@@ -582,7 +693,7 @@ export function MmCanvasViewport({
 					</div>
 				) : (
 					<span className="truncate text-[11px] text-brown/75">
-						点击画布文字可调样式；双击编辑；方向键微调，Delete 删除
+						点击画布元素可居中或调样式；双击编辑；方向键微调，Delete 删除
 					</span>
 				)}
 			</div>

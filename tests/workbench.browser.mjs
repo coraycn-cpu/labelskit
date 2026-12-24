@@ -979,3 +979,91 @@ test("套装与洗标场景：竖标比例、三件套比例、确认单对齐�
 	}
 });
 
+test("browser: standalone size label, opt-in suite companions, canvas undo/redo/center, and proof order mode + note persist", { timeout: 45_000 }, async () => {
+	const page = await newPage();
+	const pageErrors = [];
+	page.on("pageerror", (err) => pageErrors.push(err.message));
+	try {
+		// 1. Standalone size label ("只要码标")
+		await page.goto(`${origin}/configure`);
+		await page.getByRole("button", { name: "码标 / 领口·侧缝" }).click();
+		await page.locator("[data-configure-size-picker]").getByRole("button", { name: "XL", exact: true }).click();
+		assert.equal((await page.locator("[data-configure-size-preview]").textContent())?.trim(), "XL");
+		await page.getByRole("button", { name: "工艺尺寸图 (mm)" }).click();
+		assert.equal((await page.locator("[data-schematic-size-label]").textContent())?.trim(), "XL");
+		await page.getByRole("button", { name: "保存并进入设计稿确认 →" }).click();
+		await page.waitForURL(/\/canvas\?projectId=/);
+		const sizeProjectId = new URL(page.url()).searchParams.get("projectId");
+		const sizeItem = page.locator("[data-canvas-active]");
+		await sizeItem.waitFor();
+		const sizeBundle = await (await worker.dispatchFetch(`${origin}/api/projects/${sizeProjectId}`)).json();
+		assert.equal(sizeBundle.items.length, 1);
+		assert.equal(sizeBundle.items[0].materialType, "single_end_size_label");
+		assert.equal(sizeBundle.items[0].content.sizeLabel, "XL");
+		const sizeBox = await sizeItem.boundingBox();
+		assert.ok(sizeBox && sizeBox.height > sizeBox.width, `expected portrait size label, got ${sizeBox?.width}x${sizeBox?.height}`);
+
+		// 2. Main label + opt-in suite companions ("一套进画板")
+		await page.goto(`${origin}/configure`);
+		await page.getByRole("button", { name: "T恤 / 卫衣" }).click();
+		await page.getByLabel("品牌名").fill("NORTH LOOM");
+		await page.locator("[data-configure-include-suite]").check();
+		await page.locator("[data-configure-size-picker]").getByRole("button", { name: "L", exact: true }).click();
+		await page.getByRole("button", { name: "保存并进入设计稿确认 →" }).click();
+		await page.waitForURL(/\/canvas\?projectId=/);
+		const suiteId = new URL(page.url()).searchParams.get("projectId");
+		await page.locator("[data-canvas-item]").nth(2).waitFor();
+		const suiteBundle = await (await worker.dispatchFetch(`${origin}/api/projects/${suiteId}`)).json();
+		assert.equal(suiteBundle.items.length, 3);
+		assert.equal(suiteBundle.items[0].content.brandName, "NORTH LOOM");
+		assert.equal(suiteBundle.items[1].materialType, "single_end_size_label");
+		assert.equal(suiteBundle.items[1].content.sizeLabel, "L");
+		assert.equal(suiteBundle.items[2].materialType, "single_end_care_label");
+		assert.equal(suiteBundle.items[2].content.brandName, "NORTH LOOM");
+
+		// 3. Canvas center + undo + redo toolbar actions
+		const logoEl = page.locator('[data-canvas-active] [data-canvas-element="logoText"]');
+		await logoEl.click();
+		const centerSaved = page.waitForResponse((res) =>
+			res.request().method() === "PATCH" && res.url().includes("/content") &&
+			Boolean(res.request().postDataJSON().content.canvasElements?.logoText));
+		await page.getByRole("button", { name: "水平居中", exact: true }).click();
+		assert.equal((await centerSaved).status(), 200);
+		const undoBtn = page.getByRole("button", { name: "撤销", exact: true });
+		const redoBtn = page.getByRole("button", { name: "重做", exact: true });
+		assert.equal(await undoBtn.isDisabled(), false);
+		const undoSaved = page.waitForResponse((res) =>
+			res.request().method() === "PATCH" && res.url().includes("/content"));
+		await undoBtn.click();
+		assert.equal((await undoSaved).status(), 200);
+		assert.equal(await redoBtn.isDisabled(), false);
+		const redoSaved = page.waitForResponse((res) =>
+			res.request().method() === "PATCH" && res.url().includes("/content"));
+		await redoBtn.click();
+		assert.equal((await redoSaved).status(), 200);
+
+		// 4. Proof page order mode + customer note persistence
+		await page.goto(`${origin}/proof/${suiteId}`);
+		await page.locator("article").nth(2).waitFor();
+		await page.getByText("确认稿件直接大货", { exact: true }).click();
+		await page.locator("textarea").fill("织唛底色偏暖米白");
+		await page.locator("input[type=checkbox]").last().check();
+		const submitDone = page.waitForResponse((res) =>
+			res.request().method() === "POST" && res.url().endsWith(`/projects/${suiteId}/submit`));
+		await page.getByRole("button", { name: "确认无误，提交设计稿" }).click();
+		assert.equal((await submitDone).status(), 200);
+		await page.locator("[data-proof-customer-note]").waitFor();
+		assert.match(await page.locator("[data-proof-customer-note]").textContent(), /织唛底色偏暖米白/);
+		assert.match(await page.locator("main").textContent(), /确认稿件直接大货/);
+
+		await page.reload();
+		await page.locator("[data-proof-customer-note]").waitFor();
+		assert.match(await page.locator("[data-proof-customer-note]").textContent(), /织唛底色偏暖米白/);
+		assert.match(await page.locator("main").textContent(), /确认稿件直接大货/);
+		assert.deepEqual(pageErrors, []);
+	} finally {
+		await page.close();
+	}
+});
+
+

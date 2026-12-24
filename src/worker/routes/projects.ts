@@ -1246,6 +1246,27 @@ projectRoutes.post("/:projectId/submit", async (c) => {
 
 	const now = Date.now();
 	const nextStatus = body.confirmQuote ? "pending_confirm" : "designing";
+	const nextOrderMode =
+		body.orderMode === "sample_first" || body.orderMode === "bulk_direct"
+			? body.orderMode
+			: undefined;
+	const nextCustomerNote =
+		typeof body.customerNote === "string"
+			? body.customerNote.trim().slice(0, 300)
+			: undefined;
+	const hasContextUpdate =
+		nextOrderMode !== undefined || nextCustomerNote !== undefined;
+	const nextContext: DesignProjectContext = hasContextUpdate
+		? {
+				...bundle.project.context,
+				...(nextOrderMode !== undefined ? { orderMode: nextOrderMode } : {}),
+				...(nextCustomerNote !== undefined
+					? nextCustomerNote
+						? { customerNote: nextCustomerNote }
+						: { customerNote: undefined }
+					: {}),
+			}
+		: bundle.project.context;
 	const containsCare = bundle.items.some((item) => isCareLabelType(item.materialType));
 	// A wash-label order must still match the rows used to validate its content and production checks.
 	const itemScope = eq(schema.designItems.projectId, projectId);
@@ -1262,6 +1283,7 @@ projectRoutes.post("/:projectId/submit", async (c) => {
 		.update(schema.projects)
 		.set({
 			status: nextStatus,
+			...(hasContextUpdate ? { contextJson: JSON.stringify(nextContext) } : {}),
 			updatedAt: new Date(now),
 		})
 		.where(and(eq(schema.projects.id, projectId), ...conditions));
@@ -1270,7 +1292,14 @@ projectRoutes.post("/:projectId/submit", async (c) => {
 	}
 
 	const updated = body.confirmQuote && containsCare
-		? { ...bundle, project: { ...bundle.project, status: nextStatus } }
+		? {
+				...bundle,
+				project: {
+					...bundle.project,
+					status: nextStatus,
+					...(hasContextUpdate ? { context: nextContext } : {}),
+				},
+			}
 		: await loadProjectBundle(db, projectId);
 	if (!updated) {
 		return c.json({ error: "project_not_found" }, 500);
