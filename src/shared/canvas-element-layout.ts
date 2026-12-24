@@ -597,6 +597,127 @@ export function buildAddExtraIconPatch(
 /** buildAddExtraIconPatch 的语义别名：客户「图片」槽。 */
 export const buildAddCustomerImagePatch = buildAddExtraIconPatch;
 
+function findNonOverlappingTextSlotRect(
+	occupied: readonly { key: string; rect: CanvasElementRect }[],
+	regionW: number,
+	regionH: number,
+	index: number,
+	zIndex: number,
+): CanvasElementRect {
+	const existingRects = occupied.map((o) => o.rect);
+	const pad = Math.min(0.8, regionW * 0.04, regionH * 0.08);
+	const w = Math.max(MIN_W, regionW - pad * 2);
+	const h = Math.min(
+		Math.max(MIN_H, regionH - pad * 2),
+		Math.max(3.2, Math.min(5.5, regionH * 0.22)),
+	);
+	const minY = regionH > h + pad * 2 ? pad : 0;
+	const maxY = Math.max(minY, regionH - h - minY);
+	const preferredBottom = maxY;
+	const defaultY = defaultTextSlotRect(regionW, regionH, index, zIndex).yMm;
+
+	const rawCandidates = [preferredBottom, minY, defaultY];
+	for (const r of existingRects) {
+		rawCandidates.push(r.yMm + r.heightMm + 0.3, r.yMm - h - 0.3);
+	}
+	for (let y = minY; y <= maxY; y += 1) {
+		rawCandidates.push(y);
+	}
+	const seen = new Set<number>();
+	const candidates: number[] = [];
+	for (const raw of rawCandidates) {
+		const y = Math.round(Math.max(minY, Math.min(maxY, raw)) * 10) / 10;
+		if (!seen.has(y)) {
+			seen.add(y);
+			candidates.push(y);
+		}
+	}
+
+	const overlapMetrics = (y: number, slotH: number) =>
+		occupied.reduce(
+			(acc, { key, rect: r }) => {
+				const ox = Math.max(0, Math.min(pad + w, r.xMm + r.widthMm) - Math.max(pad, r.xMm));
+				const oy = Math.max(0, Math.min(y + slotH, r.yMm + r.heightMm) - Math.max(y, r.yMm));
+				const area = ox * oy;
+				if (area > 0.01) {
+					const weight = key === "logoText" || key === "logoImage" ? 1.5 : 1;
+					acc.raw += area;
+					acc.weighted += area * weight;
+					acc.count += 1;
+				}
+				return acc;
+			},
+			{ raw: 0, weighted: 0, count: 0 },
+		);
+
+	let bestY = preferredBottom;
+	let bestH = h;
+	let bestOverlap = Number.POSITIVE_INFINITY;
+	let bestWeighted = Number.POSITIVE_INFINITY;
+	let bestCount = Number.POSITIVE_INFINITY;
+	let bestTie = Number.POSITIVE_INFINITY;
+	for (const y of candidates) {
+		const { raw: ov, weighted, count } = overlapMetrics(y, h);
+		// Prefer zero overlap toward lower open space; when forced to overlap (e.g., 4-band care label), protect primary logo layers and keep defaultY away from the bottom clip edge.
+		const tie =
+			ov > 0.01
+				? Math.abs(y - defaultY)
+				: Math.abs(y - preferredBottom) * 0.5 + Math.abs(y - defaultY) * 0.2;
+		const better =
+			weighted < bestWeighted - 0.001 ||
+			(Math.abs(weighted - bestWeighted) <= 0.001 &&
+				(count < bestCount || (count === bestCount && tie < bestTie)));
+		if (better) {
+			bestOverlap = ov;
+			bestWeighted = weighted;
+			bestCount = count;
+			bestTie = tie;
+			bestY = y;
+		}
+	}
+
+	if (bestOverlap > 0.01 && existingRects.length > 0) {
+		// Check contiguous vertical free gaps for a tighter non-overlapping fit.
+		const intervals = existingRects
+			.map((r) => [Math.max(0, r.yMm), Math.min(regionH, r.yMm + r.heightMm)] as const)
+			.filter(([a, b]) => b > a)
+			.sort((a, b) => a[0] - b[0]);
+		const merged: Array<[number, number]> = [];
+		for (const [start, end] of intervals) {
+			const last = merged[merged.length - 1];
+			if (last && start <= last[1]) last[1] = Math.max(last[1], end);
+			else merged.push([start, end]);
+		}
+		const minGap = Math.max(MIN_H, 2.2);
+		let cursor = 0;
+		let largestGap: { start: number; size: number } | null = null;
+		for (const [start, end] of merged) {
+			const size = start - cursor;
+			if (size >= minGap && (!largestGap || size > largestGap.size)) {
+				largestGap = { start: cursor, size };
+			}
+			cursor = Math.max(cursor, end);
+		}
+		const tailSize = regionH - cursor;
+		if (tailSize >= minGap && (!largestGap || tailSize > largestGap.size)) {
+			largestGap = { start: cursor, size: tailSize };
+		}
+		if (largestGap) {
+			bestY = largestGap.start + 0.1;
+			bestH = Math.min(h, Math.max(MIN_H, largestGap.size - 0.2));
+		}
+	}
+
+	return {
+		xMm: Math.round(pad * 10) / 10,
+		yMm: Math.round(bestY * 10) / 10,
+		widthMm: Math.round(w * 10) / 10,
+		heightMm: Math.round(bestH * 10) / 10,
+		zIndex,
+		fitText: true,
+	};
+}
+
 /** 在可编辑区内新增一条自由文字槽。 */
 export function buildAddTextSlotPatch(
 	content: ItemContent,
@@ -621,10 +742,18 @@ export function buildAddTextSlotPatch(
 		hasLogoImage,
 		logoRequired,
 	);
+	const dismissed = new Set(content.dismissedCanvasElementKeys ?? []);
+	const occupied = Object.entries(elements)
+		.filter(([key]) => !dismissed.has(key))
+		.map(([key, rect]) => ({ key, rect }));
 	const maxZ = Math.max(0, ...Object.values(elements).map((r) => r.zIndex));
-	const rect = defaultTextSlotRect(regionW, regionH, slots.length, maxZ + 1);
-	rect.fitText = true;
-	rect.yMm = Math.max(0, Math.min(rect.yMm, Math.max(0, regionH - rect.heightMm)));
+	const rect = findNonOverlappingTextSlotRect(
+		occupied,
+		regionW,
+		regionH,
+		slots.length,
+		maxZ + 1,
+	);
 
 	return {
 		textSlotIds: [...slots, id],

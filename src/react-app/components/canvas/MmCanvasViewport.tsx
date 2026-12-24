@@ -358,148 +358,18 @@ export function MmCanvasViewport({
 		: undefined;
 
 	return (
-		<div className="relative isolate min-h-[420px] flex-1 overflow-hidden bg-paper">
-			{/* Rulers live inside the content column (above canvas, clear of side rails). */}
+		<div className="flex min-h-[420px] flex-1 flex-col overflow-hidden bg-paper">
 			<div
-				className="pointer-events-none absolute left-0 top-0 z-20 border-b border-r border-line bg-linen"
-				style={{ width: CANVAS_RULER_PX, height: CANVAS_RULER_PX }}
-				aria-hidden
-			/>
-			<div
-				className="pointer-events-none absolute right-0 top-0 z-20 border-b border-line bg-linen/95"
-				style={{ left: CANVAS_RULER_PX, height: CANVAS_RULER_PX }}
-				aria-hidden
+				data-canvas-chrome="text-style"
+				className="flex h-[40px] shrink-0 items-center overflow-x-auto border-b border-line bg-paper px-3"
+				onClick={(e) => e.stopPropagation()}
+				onPointerDown={(e) => e.stopPropagation()}
+				onPointerDownCapture={(e) => e.stopPropagation()}
 			>
-				<HorizontalRuler zoom={zoom} panX={panX} />
-			</div>
-			<div
-				className="pointer-events-none absolute bottom-0 left-0 z-20 border-r border-line bg-linen/95"
-				style={{ top: CANVAS_RULER_PX, width: CANVAS_RULER_PX }}
-				aria-hidden
-			>
-				<VerticalRuler zoom={zoom} panY={panY} />
-			</div>
-			<div
-				ref={surfaceRef}
-				tabIndex={-1}
-				role="application"
-				aria-label="毫米画板"
-				className={`absolute touch-none overflow-hidden bg-paper ${handCursor} ${handCursor ? "[&_[data-canvas-item]]:[cursor:inherit] [&_[data-canvas-element]]:[cursor:inherit] [&_[data-item-move-handle]]:[cursor:inherit]" : ""}`}
-				style={{
-					top: CANVAS_RULER_PX,
-					left: CANVAS_RULER_PX,
-					right: 0,
-					bottom: 0,
-					...gridStyle,
-				}}
-				onPointerDownCapture={onPointerDownCapture}
-				onPointerMove={onPointerMove}
-				onPointerUp={endPointer}
-				onPointerCancel={endPointer}
-				onLostPointerCapture={endPointer}
-				onPointerLeave={(e) => {
-					if (blankPress.current?.pointerId === e.pointerId) blankPress.current = null;
-				}}
-			>
-				<div
-					className="absolute origin-top-left"
-					style={{
-						transform: `translate(${panX}px, ${panY}px) scale(${zoom})`,
-					}}
-				>
-					{items.map((item, index) => {
-						const fallback = suiteLayoutOffsetMm(index);
-						const stored = itemPositions[item.id];
-						const pos = stored ?? {
-							xMm: fallback.x,
-							yMm: fallback.y,
-						};
-						const selected = item.id === selectedItemId;
-						const showGuides = viewMode === "item" || selected;
-						const cadEditable =
-							!liteMode &&
-							editableGuides &&
-							selected &&
-							showGuides;
-						const frameEditable = selected && showGuides && cadEditable;
-						const dimmed =
-							viewMode === "item" &&
-							!selected &&
-							items.length > 1;
-						return (
-							<div
-								key={item.id}
-								className="absolute"
-								style={{
-									left: mmToPx(pos.xMm),
-									top: mmToPx(pos.yMm),
-									// 选中置顶，避免材质浮层/叠影抢走其它物料点选
-									zIndex: selected ? 40 : dimmed ? 10 : 20,
-								}}
-							>
-								{cadEditable ? (
-									<CanvasItemToolbar
-										item={item}
-										productSpec={specFor(item.materialType)}
-										onParamsChange={(patch) =>
-											onItemParamsChange(item.id, patch)
-										}
-										onContentChange={(patch) =>
-											onItemContentChange(item.id, patch)
-										}
-									/>
-								) : null}
-								<CanvasLabelItem
-									item={item}
-									zoom={zoom}
-									originMm={pos}
-									productSpec={specFor(item.materialType)}
-									selected={selected}
-									showGuides={showGuides}
-									guidesEditable={cadEditable}
-									frameEditable={frameEditable}
-									liteMode={liteMode}
-									previewMode={previewMode}
-									showDimensions={showDimensions}
-									dimmed={dimmed}
-									onSelect={() => {
-										setLocalSelection(null);
-										onSelectItem(item.id);
-									}}
-									startSurfaceDrag={startSurfaceDrag}
-									canActivateWithSpace={() => !spaceUsedForPan.current && !panMode}
-									onMove={(next) =>
-										onItemPositionChange(item.id, next)
-									}
-									onParamsChange={(patch) =>
-										onItemParamsChange(item.id, patch)
-									}
-									onContentChange={(patch) =>
-										onItemContentChange(item.id, patch)
-									}
-									selectedCanvasElement={
-										selected
-											? selectedCanvasElement
-											: null
-									}
-									onSelectCanvasElement={
-										selected
-											? selectCanvasElement
-											: undefined
-									}
-								/>
-							</div>
-						);
-					})}
-				</div>
 				{selectedItem && dockedTextField && dockedTextStyle ? (
 					<div
-						data-canvas-chrome="text-style"
 						data-text-style-toolbar
-						className="pointer-events-auto absolute left-2 top-2 z-40 max-w-[calc(100%-1rem)] rounded-[var(--radius-sm)] border border-line bg-paper/95 p-2 shadow-sm"
-						onClick={(e) => e.stopPropagation()}
-						onPointerDown={(e) => e.stopPropagation()}
-						onPointerDownCapture={(e) => e.stopPropagation()}
+						className="flex min-w-max items-center"
 					>
 						<TextStyleControls
 							field={dockedTextField}
@@ -515,7 +385,147 @@ export function MmCanvasViewport({
 							showFieldLabel
 						/>
 					</div>
-				) : null}
+				) : (
+					<span className="truncate text-[11px] text-brown/75">
+						点击画布文字可调整字体、字号、加粗与颜色；双击文字可直接编辑
+					</span>
+				)}
+			</div>
+			<div className="relative isolate min-h-0 flex-1 overflow-hidden bg-paper">
+				{/* Rulers live inside the content column (above canvas, clear of side rails). */}
+				<div
+					className="pointer-events-none absolute left-0 top-0 z-20 border-b border-r border-line bg-linen"
+					style={{ width: CANVAS_RULER_PX, height: CANVAS_RULER_PX }}
+					aria-hidden
+				/>
+				<div
+					className="pointer-events-none absolute right-0 top-0 z-20 border-b border-line bg-linen/95"
+					style={{ left: CANVAS_RULER_PX, height: CANVAS_RULER_PX }}
+					aria-hidden
+				>
+					<HorizontalRuler zoom={zoom} panX={panX} />
+				</div>
+				<div
+					className="pointer-events-none absolute bottom-0 left-0 z-20 border-r border-line bg-linen/95"
+					style={{ top: CANVAS_RULER_PX, width: CANVAS_RULER_PX }}
+					aria-hidden
+				>
+					<VerticalRuler zoom={zoom} panY={panY} />
+				</div>
+				<div
+					ref={surfaceRef}
+					tabIndex={-1}
+					role="application"
+					aria-label="毫米画板"
+					className={`absolute touch-none overflow-hidden bg-paper ${handCursor} ${handCursor ? "[&_[data-canvas-item]]:[cursor:inherit] [&_[data-canvas-element]]:[cursor:inherit] [&_[data-item-move-handle]]:[cursor:inherit]" : ""}`}
+					style={{
+						top: CANVAS_RULER_PX,
+						left: CANVAS_RULER_PX,
+						right: 0,
+						bottom: 0,
+						...gridStyle,
+					}}
+					onPointerDownCapture={onPointerDownCapture}
+					onPointerMove={onPointerMove}
+					onPointerUp={endPointer}
+					onPointerCancel={endPointer}
+					onLostPointerCapture={endPointer}
+					onPointerLeave={(e) => {
+						if (blankPress.current?.pointerId === e.pointerId) blankPress.current = null;
+					}}
+				>
+					<div
+						className="absolute origin-top-left"
+						style={{
+							transform: `translate(${panX}px, ${panY}px) scale(${zoom})`,
+						}}
+					>
+						{items.map((item, index) => {
+							const fallback = suiteLayoutOffsetMm(index);
+							const stored = itemPositions[item.id];
+							const pos = stored ?? {
+								xMm: fallback.x,
+								yMm: fallback.y,
+							};
+							const selected = item.id === selectedItemId;
+							const showGuides = viewMode === "item" || selected;
+							const cadEditable =
+								!liteMode &&
+								editableGuides &&
+								selected &&
+								showGuides;
+							const frameEditable = selected && showGuides && cadEditable;
+							const dimmed =
+								viewMode === "item" &&
+								!selected &&
+								items.length > 1;
+							return (
+								<div
+									key={item.id}
+									className="absolute"
+									style={{
+										left: mmToPx(pos.xMm),
+										top: mmToPx(pos.yMm),
+										// 选中置顶，避免材质浮层/叠影抢走其它物料点选
+										zIndex: selected ? 40 : dimmed ? 10 : 20,
+									}}
+								>
+									{cadEditable ? (
+										<CanvasItemToolbar
+											item={item}
+											productSpec={specFor(item.materialType)}
+											onParamsChange={(patch) =>
+												onItemParamsChange(item.id, patch)
+											}
+											onContentChange={(patch) =>
+												onItemContentChange(item.id, patch)
+											}
+										/>
+									) : null}
+									<CanvasLabelItem
+										item={item}
+										zoom={zoom}
+										originMm={pos}
+										productSpec={specFor(item.materialType)}
+										selected={selected}
+										showGuides={showGuides}
+										guidesEditable={cadEditable}
+										frameEditable={frameEditable}
+										liteMode={liteMode}
+										previewMode={previewMode}
+										showDimensions={showDimensions}
+										dimmed={dimmed}
+										onSelect={() => {
+											setLocalSelection(null);
+											onSelectItem(item.id);
+										}}
+										startSurfaceDrag={startSurfaceDrag}
+										canActivateWithSpace={() => !spaceUsedForPan.current && !panMode}
+										onMove={(next) =>
+											onItemPositionChange(item.id, next)
+										}
+										onParamsChange={(patch) =>
+											onItemParamsChange(item.id, patch)
+										}
+										onContentChange={(patch) =>
+											onItemContentChange(item.id, patch)
+										}
+										selectedCanvasElement={
+											selected
+												? selectedCanvasElement
+												: null
+										}
+										onSelectCanvasElement={
+											selected
+												? selectCanvasElement
+												: undefined
+										}
+									/>
+								</div>
+							);
+						})}
+					</div>
+				</div>
 			</div>
 		</div>
 	);

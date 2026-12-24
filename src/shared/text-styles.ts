@@ -218,3 +218,26 @@ export function textStyleToCss(
 		color: style.color,
 	};
 }
+
+export function fitSingleLineFontSizeMm(
+	fontSizeMm: number,
+	value: string,
+	widthMm: number,
+	heightMm: number,
+): number {
+	const trimmed = value.trim();
+	if (!trimmed) return Math.max(0.8, fontSizeMm);
+	const units = [...trimmed].reduce(
+		(sum, ch) =>
+			sum +
+			(/\s/u.test(ch)
+				? 0.35
+				: ch.codePointAt(0)! >= 0x2e80
+					? 1
+					: 0.62),
+		0,
+	);
+	const maxByW = Math.max(0.8, Math.max(1, widthMm - 0.8) / Math.max(1, units));
+	const maxByH = Math.max(0.8, heightMm * 0.85);
+	return Math.max(0.8, Math.min(fontSizeMm, maxByW, maxByH));
+}

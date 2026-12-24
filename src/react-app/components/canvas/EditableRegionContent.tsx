@@ -42,6 +42,7 @@ import {
 import { CANVAS_PX_PER_MM } from "../../../shared/canvas-ui";
 import type { ProductTypeSpec } from "../../../shared/product-types";
 import {
+	fitSingleLineFontSizeMm,
 	resolveTextStyle,
 	textStyleToCss,
 	type TextStyleField,
@@ -279,12 +280,26 @@ export function EditableRegionContent({
 		if (dragRef.current?.pointerId === e.pointerId) dragRef.current = null;
 	}
 
-	function fieldCss(field: TextStyleField): CSSProperties {
-		const resolved = resolveTextStyle(
+	function fieldCss(
+		field: TextStyleField,
+		fitOpts?: { value: string; rect: CanvasElementRect },
+	): CSSProperties {
+		let resolved = resolveTextStyle(
 			c.textStyles,
 			c.companyPresetContent?.textStyles,
 			field,
 		);
+		if (fitOpts) {
+			resolved = {
+				...resolved,
+				fontSizeMm: fitSingleLineFontSizeMm(
+					resolved.fontSizeMm,
+					fitOpts.value,
+					fitOpts.rect.widthMm,
+					fitOpts.rect.heightMm,
+				),
+			};
+		}
 		const css = textStyleToCss(resolved, CANVAS_PX_PER_MM);
 		const hasOwnColor =
 			Boolean(c.textStyles?.[field]?.color) ||
@@ -732,6 +747,10 @@ export function EditableRegionContent({
 
 				if (key === "sizeLabel" && policy.sizeLabel) {
 					const field = "sizeLabel";
+					const sizeStyle = fieldCss(field, {
+						value: displaySize,
+						rect,
+					});
 					return elementBox(
 						key,
 						rect,
@@ -740,7 +759,10 @@ export function EditableRegionContent({
 								<input
 									ref={captureEditingRef}
 									className="h-full w-full border-0 bg-transparent p-0 text-center outline-none"
-									style={fieldCss(field)}
+									style={fieldCss(field, {
+										value: c.sizeLabel,
+										rect,
+									})}
 									value={c.sizeLabel}
 									onPointerDown={(e) => e.stopPropagation()}
 									onFocus={() => onSelectTextField(field)}
@@ -755,7 +777,7 @@ export function EditableRegionContent({
 							) : (
 								<span
 									className="pointer-events-none flex h-full w-full items-center justify-center truncate px-0.5 text-center"
-									style={fieldCss(field)}
+									style={sizeStyle}
 								>
 									{displaySize}
 								</span>
@@ -763,7 +785,7 @@ export function EditableRegionContent({
 						) : (
 							<span
 								className="flex h-full w-full items-center justify-center truncate px-0.5 text-center"
-								style={fieldCss(field)}
+								style={sizeStyle}
 							>
 								{displaySize}
 							</span>

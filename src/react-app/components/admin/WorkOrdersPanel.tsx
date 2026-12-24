@@ -128,9 +128,17 @@ export function WorkOrdersPanel() {
 								projects.map((p) => (
 									<tr key={p.id} className="border-t border-line">
 										<td className="px-3 py-2 text-ink">
-											{p.name}
+											<span className="flex flex-wrap items-center gap-1.5">
+												{p.brandName ? (
+													<span className="rounded-[var(--radius-sm)] border border-line bg-linen/50 px-1.5 py-0.5 text-[11px] font-medium text-ink">
+														{p.brandName}
+													</span>
+												) : null}
+												<span>{p.name}</span>
+											</span>
 											<span className="mt-0.5 block font-mono text-brown">
 												{p.id.slice(0, 12)}…
+												{p.styleCode ? ` · ${p.styleCode}` : ""}
 											</span>
 										</td>
 										<td className="px-3 py-2">

@@ -6,6 +6,7 @@ import {
 	copyProject,
 	explainProjectError,
 	listProjects,
+	patchDesignItemParams,
 } from "../lib/projects-api";
 
 const ORIGIN_LABEL: Record<string, string> = {
@@ -25,7 +26,7 @@ export function ProjectsHistoryPage() {
 	const [styleCode, setStyleCode] = useState("");
 	const [composition, setComposition] = useState("");
 	const [sizeLabel, setSizeLabel] = useState("");
-	const [quantity, setQuantity] = useState(1000);
+	const [quantity, setQuantity] = useState("");
 
 	useEffect(() => {
 		let cancelled = false;
@@ -56,6 +57,12 @@ export function ProjectsHistoryPage() {
 		try {
 			const trimmedComp = composition.trim();
 			const trimmedSize = sizeLabel.trim();
+			const trimmedStyle = styleCode.trim();
+			const parsedQty = Math.floor(Number(quantity.trim()));
+			const hasQty =
+				quantity.trim() !== "" &&
+				Number.isFinite(parsedQty) &&
+				parsedQty > 0;
 			const contentPatch =
 				trimmedComp || trimmedSize
 					? {
@@ -69,10 +76,24 @@ export function ProjectsHistoryPage() {
 						}
 					: undefined;
 			const bundle = await copyProject(project.id, {
-				projectContext: styleCode ? { styleCode } : undefined,
-				paramsPatch: { quantity },
+				projectContext: trimmedStyle
+					? { styleCode: trimmedStyle }
+					: undefined,
+				...(hasQty ? { paramsPatch: { quantity: parsedQty } } : {}),
 				...(contentPatch ? { contentPatch } : {}),
 			});
+			await Promise.all(
+				bundle.items.map((item) =>
+					patchDesignItemParams(bundle.project.id, item.id, {
+						paramConfirmations: {
+							material: true,
+							dimensions: true,
+							process: true,
+							sewPlacement: true,
+						},
+					}),
+				),
+			);
 			void navigate(
 				`/canvas?projectId=${encodeURIComponent(bundle.project.id)}`,
 			);
@@ -113,9 +134,11 @@ export function ProjectsHistoryPage() {
 						<span className="text-brown">数量（全部物料）</span>
 						<input
 							type="number"
+							min={1}
 							className="mt-0.5 w-full border border-line bg-paper px-2 py-1"
 							value={quantity}
-							onChange={(e) => setQuantity(Number(e.target.value) || 0)}
+							onChange={(e) => setQuantity(e.target.value)}
+							placeholder="留空则沿用原项目数量"
 						/>
 					</label>
 					<label className="block sm:col-span-2">
@@ -162,10 +185,18 @@ export function ProjectsHistoryPage() {
 						className="flex flex-wrap items-center gap-3 p-4 text-[length:var(--text-body)]"
 					>
 						<div className="min-w-0 flex-1">
-							<p className="font-medium text-ink">{p.name}</p>
+							<p className="flex flex-wrap items-center gap-2 font-medium text-ink">
+								{p.brandName ? (
+									<span className="rounded-[var(--radius-sm)] border border-line bg-linen/50 px-1.5 py-0.5 text-[length:var(--text-meta)] font-medium text-ink">
+										{p.brandName}
+									</span>
+								) : null}
+								<span>{p.name}</span>
+							</p>
 							<p className="text-[length:var(--text-meta)] text-brown">
 								{p.itemCount} 物料 · {projectStatusLabel(p.status)} ·{" "}
-								{ORIGIN_LABEL[p.entryOrigin ?? "template"] ?? "模板"} ·{" "}
+								{ORIGIN_LABEL[p.entryOrigin ?? "template"] ?? "模板"}
+								{p.styleCode ? ` · 款号 ${p.styleCode}` : ""} ·{" "}
 								{new Date(p.updatedAt).toLocaleString("zh-CN", {
 									timeZone: "Asia/Shanghai",
 								})}

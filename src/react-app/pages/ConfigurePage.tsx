@@ -7,6 +7,13 @@ import {
 } from "../../shared/care-symbols";
 import { deriveEditableRegionMm } from "../../shared/canvas-editable-region";
 import type { CanvasElementsMap } from "../../shared/canvas-element-layout";
+import { buildCustomItemParams } from "../../shared/custom-defaults";
+import { DEFAULT_ITEM_CONTENT } from "../../shared/item-content";
+import {
+	computeItemQuoteLine,
+	computeProjectQuote,
+	formatUsd,
+} from "../../shared/quote";
 import {
 	defaultTextStyleForField,
 	type TextStyle,
@@ -154,12 +161,7 @@ const PORTRAIT_SIZES = [
 	{ label: "30×70 mm", w: 30, h: 70 },
 ];
 
-const QTY_TIERS = [
-	{ qty: 100, discount: 0, plateCents: 2500 },
-	{ qty: 500, discount: 0.03, plateCents: 1800 },
-	{ qty: 1000, discount: 0.06, plateCents: 0 },
-	{ qty: 3000, discount: 0.1, plateCents: 0 },
-] as const;
+const QTY_OPTIONS = [100, 500, 1000, 3000] as const;
 
 function foldDisplayLabel(fold: WovenFoldMethod): string {
 	switch (fold) {
@@ -249,7 +251,6 @@ export function ConfigurePage() {
 	const activeMaterial =
 		MATERIALS.find((m) => m.id === materialId) ?? MATERIALS[0];
 	const activeTheme = THEMES.find((t) => t.id === themeId) ?? THEMES[0];
-	const activeTier = QTY_TIERS.find((q) => q.qty === qty) ?? QTY_TIERS[1];
 
 	const isCare = materialType === "single_end_care_label";
 	const sizePresets = orientation === "landscape" ? LANDSCAPE_SIZES : PORTRAIT_SIZES;
@@ -260,14 +261,90 @@ export function ConfigurePage() {
 	const printableH = Math.max(0, heightMm - seamAllowanceMm * 2);
 	const regionTooSmall = printableW < 6 || printableH < 6;
 
-	const estimate = useMemo(() => {
-		const unitCents = Math.max(
-			1,
-			Math.round(activeMaterial.baseCents * (1 - activeTier.discount)),
-		);
-		const totalCents = unitCents * qty + activeTier.plateCents;
-		return { unitCents, plateCents: activeTier.plateCents, totalCents };
-	}, [activeMaterial.baseCents, activeTier, qty]);
+	const taxonomy = useMemo(
+		() => ({
+			labelKind: isCare ? ("care" as const) : ("main" as const),
+			wovenFoldMethod: foldMethod,
+			fixMethod,
+			installPlacement,
+		}),
+		[isCare, foldMethod, fixMethod, installPlacement],
+	);
+
+	const sharedItemParams = useMemo(
+		() => ({
+			material: activeMaterial.name,
+			finishedWidthMm: widthMm,
+			finishedHeightMm: heightMm,
+			foldMethod: foldDisplayLabel(foldMethod),
+			sewPlacement: `${INSTALL_PLACEMENT_LABELS[installPlacement]} · ${FIX_METHOD_LABELS[fixMethod]}`,
+			foldBackMm,
+			seamAllowanceMm,
+			moq: 100,
+			quantity: qty,
+			referencePriceCents: activeMaterial.baseCents,
+			wovenTaxonomy: taxonomy,
+			wovenSpecSummary: formatWovenSpecSummary(activeMaterial.name, taxonomy),
+		}),
+		[
+			activeMaterial.name,
+			activeMaterial.baseCents,
+			widthMm,
+			heightMm,
+			foldMethod,
+			installPlacement,
+			fixMethod,
+			foldBackMm,
+			seamAllowanceMm,
+			qty,
+			taxonomy,
+		],
+	);
+
+	const liveQuote = useMemo(() => {
+		const params = buildCustomItemParams(materialType, {
+			...sharedItemParams,
+			paramConfirmations: {
+				material: true,
+				dimensions: true,
+				process: true,
+				sewPlacement: true,
+			},
+		});
+		const quote = computeProjectQuote([
+			{
+				id: "configure-preview",
+				projectId: "configure-preview",
+				templateId: null,
+				source: "custom",
+				materialType,
+				name: activeMaterial.name,
+				params,
+				content: DEFAULT_ITEM_CONTENT,
+				status: "draft",
+				sortOrder: 0,
+			},
+		]);
+		return { quote, line: quote.itemLines[0] };
+	}, [materialType, sharedItemParams, activeMaterial.name]);
+
+	const qtyTierLines = useMemo(
+		() =>
+			QTY_OPTIONS.map((tierQty) => {
+				const params = buildCustomItemParams(materialType, {
+					...sharedItemParams,
+					quantity: tierQty,
+				});
+				const line = computeItemQuoteLine({
+					id: `tier-${tierQty}`,
+					materialType,
+					name: activeMaterial.name,
+					params,
+				});
+				return { qty: tierQty, line };
+			}),
+		[materialType, sharedItemParams, activeMaterial.name],
+	);
 
 	function applyScene(id: string) {
 		const scene = SCENES.find((s) => s.id === id);
@@ -310,12 +387,6 @@ export function ConfigurePage() {
 		try {
 			const cleanBrand = brandName.trim() || "YOUR BRAND";
 			const cleanSubtitle = subtitle.trim();
-			const taxonomy = {
-				labelKind: isCare ? ("care" as const) : ("main" as const),
-				wovenFoldMethod: foldMethod,
-				fixMethod,
-				installPlacement,
-			};
 			const result = await createProjectFromCustom({
 				materialType,
 				projectContext: {
@@ -323,19 +394,7 @@ export function ConfigurePage() {
 					styleCode: `CFG-${Date.now().toString(36).toUpperCase().slice(-5)}`,
 					targetLanguages: ["English"],
 				},
-				itemParams: {
-					material: activeMaterial.name,
-					finishedWidthMm: widthMm,
-					finishedHeightMm: heightMm,
-					foldMethod: foldDisplayLabel(foldMethod),
-					sewPlacement: `${INSTALL_PLACEMENT_LABELS[installPlacement]} · ${FIX_METHOD_LABELS[fixMethod]}`,
-					foldBackMm,
-					seamAllowanceMm,
-					moq: 100,
-					quantity: qty,
-					wovenTaxonomy: taxonomy,
-					wovenSpecSummary: formatWovenSpecSummary(activeMaterial.name, taxonomy),
-				},
+				itemParams: sharedItemParams,
 			});
 
 			const firstItemId = result.firstItem?.id;
@@ -919,32 +978,26 @@ export function ConfigurePage() {
 								04 · 数量与透明阶梯价（USD）
 							</h2>
 							<span className="text-[length:var(--text-mark)] text-moss">
-								参考价实时估算
+								与画板 / 确认单同口径实时计算
 							</span>
 						</div>
 						<div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-							{QTY_TIERS.map((tier) => (
+							{qtyTierLines.map(({ qty: tierQty, line }) => (
 								<button
-									key={tier.qty}
+									key={tierQty}
 									type="button"
-									onClick={() => setQty(tier.qty)}
+									onClick={() => setQty(tierQty)}
 									className={`cursor-pointer rounded-[var(--radius-sm)] border p-2.5 text-center transition-colors ${
-										qty === tier.qty
+										qty === tierQty
 											? "border-brick bg-brick/5 text-ink"
 											: "border-line bg-white text-brown hover:border-ink"
 									}`}
 								>
 									<span className="block text-[length:var(--text-body)] font-medium tabular-nums">
-										{tier.qty} pcs
+										{tierQty} pcs
 									</span>
-									<span
-										className={`mt-0.5 block text-[length:var(--text-mark)] ${
-											tier.plateCents === 0 ? "text-moss" : "text-brown"
-										}`}
-									>
-										{tier.plateCents === 0
-											? "免制版费"
-											: `版费 $${(tier.plateCents / 100).toFixed(0)}`}
+									<span className="mt-0.5 block text-[length:var(--text-mark)] tabular-nums text-brown">
+										{formatUsd(line.unitCents)}/pc · {line.tierLabel}
 									</span>
 								</button>
 							))}
@@ -1114,25 +1167,63 @@ export function ConfigurePage() {
 							) : null}
 						</div>
 
-						<div className="space-y-3 border-t border-line bg-white p-5">
-							<div className="flex items-baseline justify-between text-[length:var(--text-meta)]">
+						<div className="space-y-2 border-t border-line bg-white p-5">
+							<div className="flex items-baseline justify-between gap-2 text-[length:var(--text-meta)]">
 								<span className="text-brown">参考单价</span>
 								<span className="font-medium tabular-nums text-ink">
-									${(estimate.unitCents / 100).toFixed(2)} / pc
+									{formatUsd(liveQuote.line.unitCents)} / pc（阶梯 {liveQuote.line.tierLabel}）
 								</span>
 							</div>
-							<div className="flex items-baseline justify-between text-[length:var(--text-mark)] text-brown">
-								<span>
-									{qty} pcs + 制版费 ${(estimate.plateCents / 100).toFixed(2)}
+							<div className="flex items-baseline justify-between gap-2 text-[length:var(--text-mark)] text-brown">
+								<span>标签小计（{qty} pcs）</span>
+								<span className="tabular-nums text-ink">
+									{formatUsd(
+										liveQuote.line.subtotalCents +
+											liveQuote.line.materialSurchargeCents +
+											liveQuote.line.processSurchargeCents +
+											liveQuote.line.sewSurchargeCents,
+									)}
 								</span>
-								<span>以保存后报价单为准</span>
+							</div>
+							{liveQuote.line.materialSurchargeCents > 0 ||
+							liveQuote.line.sewSurchargeCents > 0 ? (
+								<p className="text-[length:var(--text-mark)] text-brown/80">
+									含附加费：
+									{[
+										liveQuote.line.materialSurchargeCents > 0
+											? `材质 ${formatUsd(liveQuote.line.materialSurchargeCents)}`
+											: null,
+										liveQuote.line.sewSurchargeCents > 0
+											? `车缝 ${formatUsd(liveQuote.line.sewSurchargeCents)}`
+											: null,
+									]
+										.filter(Boolean)
+										.join(" · ")}
+								</p>
+							) : null}
+							<div className="flex items-baseline justify-between gap-2 text-[length:var(--text-mark)] text-brown">
+								<span>制版费 + 打样费</span>
+								<span className="tabular-nums text-ink">
+									{formatUsd(liveQuote.line.plateFeeCents)} +{" "}
+									{formatUsd(liveQuote.line.sampleFeeCents)}
+								</span>
+							</div>
+							<div className="flex items-baseline justify-between gap-2 text-[length:var(--text-mark)] text-brown">
+								<span>包装 + 合并物流</span>
+								<span className="tabular-nums text-ink">
+									{formatUsd(liveQuote.quote.fees.packagingCents)} +{" "}
+									{formatUsd(liveQuote.quote.fees.combinedShippingCents)}
+								</span>
 							</div>
 							<div className="flex items-baseline justify-between border-t border-dashed border-line pt-2">
 								<span className="text-[length:var(--text-body)] font-medium text-ink">
 									预计总价
 								</span>
-								<span className="font-display text-2xl tabular-nums text-brick">
-									${(estimate.totalCents / 100).toFixed(2)}
+								<span
+									data-configure-total
+									className="font-display text-2xl tabular-nums text-brick"
+								>
+									{formatUsd(liveQuote.quote.projectTotalCents)}
 								</span>
 							</div>
 

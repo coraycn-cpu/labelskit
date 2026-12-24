@@ -183,6 +183,8 @@ export interface ProjectListEntry {
 	name: string;
 	status: string;
 	entryOrigin?: ProjectEntryOrigin;
+	brandName?: string;
+	styleCode?: string;
 	itemCount: number;
 	createdAt: string;
 	updatedAt: string;
