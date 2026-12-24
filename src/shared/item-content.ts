@@ -323,14 +323,14 @@ export function seedCustomerCanvasDefaults(
 	const preset = content.companyPresetContent;
 	const patch: Partial<ItemContent> = {};
 
-	if (!content.logoText.trim() && defaults.logoText) {
+	const dismissed = content.dismissedCanvasElementKeys ?? [];
+	if (!dismissed.includes("logoText") && !content.logoText.trim() && defaults.logoText) {
 		patch.logoText = preset?.logoText ?? defaults.logoText;
 	}
-	if (!content.sizeLabel.trim() && defaults.sizeLabel) {
+	if (!dismissed.includes("sizeLabel") && !content.sizeLabel.trim() && defaults.sizeLabel) {
 		patch.sizeLabel = preset?.sizeLabel ?? defaults.sizeLabel;
 	}
 	const isCare = materialType === "single_end_care_label";
-	const dismissed = content.dismissedCanvasElementKeys ?? [];
 	const seedCare = !isCare || !content.careRecommendationMode;
 	if (!isCare && !content.composition.trim() && defaults.composition) {
 		patch.composition = preset?.composition ?? defaults.composition;

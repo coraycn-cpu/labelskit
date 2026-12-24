@@ -1,13 +1,31 @@
 import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
-import { PRODUCT_TYPE_LABELS } from "../../shared/catalog";
+import {
+	inferBaseColorFromMaterial,
+	isDarkBaseColor,
+} from "../../shared/canvas-color-swatches";
+import { presetIconIdForCareSymbol } from "../../shared/care-symbol-glyphs";
 import {
 	CARE_SYMBOL_LABELS,
 	findCareSymbolDefinition,
 } from "../../shared/care-symbols";
+import { PRODUCT_TYPE_LABELS } from "../../shared/catalog";
+import { canvasContentPolicy } from "../../shared/customer-canvas-policy";
 import type { DesignItemRecord, DesignProjectRecord } from "../../shared/design";
+import {
+	effectiveCareSymbols,
+	effectiveContentText,
+} from "../../shared/item-definition";
+import { resolveCanvasPreviewImages } from "../../shared/param-images";
+import { getCodeProductTypeSpec } from "../../shared/product-types";
 import { projectStatusLabel } from "../../shared/project-status";
 import type { ProjectQuoteResponse } from "../../shared/quote";
+import {
+	resolveTextStyle,
+	textStyleToCss,
+	type TextStyleField,
+} from "../../shared/text-styles";
+import { PresetIconGlyph } from "../components/canvas/PresetIconGlyph";
 import {
 	explainProjectError,
 	fetchProjectBundle,
@@ -23,58 +41,174 @@ function ItemProofCard({ item }: { item: DesignItemRecord }) {
 	const typeLabel = PRODUCT_TYPE_LABELS[item.materialType] ?? item.materialType;
 	const params = item.params;
 	const content = item.content;
-	const baseColor = content.canvasVisual?.baseColor ?? "#fbfaf6";
-	const isDark =
-		baseColor.toLowerCase() === "#252422" ||
-		baseColor.toLowerCase() === "#222120" ||
-		baseColor.toLowerCase() === "#536457" ||
-		baseColor.toLowerCase() === "#3d4d42" ||
-		baseColor.toLowerCase() === "#a24f3f";
-	const textColor = isDark ? "#fbfaf6" : "#252422";
+	const baseColor =
+		content.canvasVisual?.baseColor ??
+		inferBaseColorFromMaterial(params.material) ??
+		(item.materialType === "single_end_care_label" ? "#fafafa" : "#f5f2eb");
+	const isDark = isDarkBaseColor(baseColor);
+	const defaultTextColor = isDark ? "#fbfaf6" : "#252422";
+
+	const w = Math.max(1, params.finishedWidthMm);
+	const h = Math.max(1, params.finishedHeightMm);
+	const scale = Math.min(220 / w, 170 / h);
+	const boxW = Math.max(72, Math.round(w * scale));
+	const boxH = Math.max(54, Math.round(h * scale));
+
+	const policy = canvasContentPolicy(item.materialType);
+	const spec = getCodeProductTypeSpec(item.materialType);
+	const previewImages = resolveCanvasPreviewImages(content, spec, {
+		material: params.material,
+		baseColorHex: content.canvasVisual?.baseColor,
+	});
+	const dismissed = new Set(content.dismissedCanvasElementKeys ?? []);
+	const extraTexts = (content.textSlotIds ?? [])
+		.map((id) => content.textSlotText?.[id]?.trim())
+		.filter((v): v is string => Boolean(v));
+
+	const fieldStyle = (field: TextStyleField) => {
+		const resolved = resolveTextStyle(
+			content.textStyles,
+			content.companyPresetContent?.textStyles,
+			field,
+		);
+		const css = textStyleToCss(resolved, scale);
+		const hasOwnColor =
+			Boolean(content.textStyles?.[field]?.color) ||
+			Boolean(content.companyPresetContent?.textStyles?.[field]?.color);
+		return {
+			...css,
+			fontSize: Math.max(10, css.fontSize),
+			color: hasOwnColor ? css.color : defaultTextColor,
+		};
+	};
+
+	const sizeText = effectiveContentText(content, "sizeLabel");
+	const logoText = effectiveContentText(content, "logoText");
+	const composition = effectiveContentText(content, "composition");
+	const careTextZh = effectiveContentText(content, "careTextZh");
+	const careSymbols = effectiveCareSymbols(content);
+	const isCare = item.materialType === "single_end_care_label";
+	const isSize = item.materialType === "single_end_size_label";
 
 	return (
 		<article className="grid gap-4 rounded-[var(--radius-sm)] border border-line bg-paper p-5 sm:grid-cols-12">
 			<div className="flex flex-col items-center justify-center rounded-[var(--radius-sm)] border border-line bg-linen/70 p-4 sm:col-span-5">
 				<div
-					className="flex min-h-[5.5rem] w-full max-w-[14rem] flex-col items-center justify-center border px-4 py-3 text-center shadow-xs"
+					className="flex flex-col items-center justify-center gap-1 border px-3 py-2 text-center shadow-xs"
 					style={{
 						backgroundColor: baseColor,
-						color: textColor,
+						color: defaultTextColor,
 						borderColor: isDark ? "rgba(251,250,246,0.35)" : "#cfc8bb",
+						width: boxW,
+						minHeight: boxH,
 					}}
 				>
-					<span className="font-display text-sm tracking-[0.1em] uppercase">
-						{content.logoText || content.brandName || "YOUR BRAND"}
-					</span>
-					{content.logoNote ? (
-						<span className="mt-0.5 text-[length:var(--text-mark)] opacity-75">
-							{content.logoNote}
-						</span>
-					) : null}
-					{item.materialType === "single_end_care_label" && content.composition ? (
-						<div className="mt-2 space-y-1 border-t border-dashed border-current/30 pt-2 text-[length:var(--text-mark)]">
-							<p className="font-medium">{content.composition}</p>
-							{content.careTextZh ? (
-								<p className="whitespace-pre-line opacity-80">
-									{content.careTextZh}
+					{isSize ? (
+						<>
+							<span
+								className="tracking-wide"
+								style={fieldStyle("sizeLabel")}
+							>
+								{sizeText || "M"}
+							</span>
+							{extraTexts.map((txt, idx) => (
+								<span
+									key={idx}
+									className="text-[length:var(--text-mark)] opacity-85"
+								>
+									{txt}
+								</span>
+							))}
+						</>
+					) : isCare ? (
+						<div className="flex w-full flex-col items-center gap-1 text-[length:var(--text-mark)]">
+							{!dismissed.has("sizeLabel") && sizeText ? (
+								<span style={fieldStyle("sizeLabel")}>{sizeText}</span>
+							) : null}
+							{!dismissed.has("composition") && composition ? (
+								<p
+									className="font-medium leading-snug"
+									style={fieldStyle("composition")}
+								>
+									{composition}
 								</p>
 							) : null}
-							{content.careSymbols.length > 0 ? (
-								<p className="opacity-85">
-									{content.careSymbols
-										.map(
-											(id) =>
-												findCareSymbolDefinition(id)?.glyph ??
-												CARE_SYMBOL_LABELS[id] ??
-												id,
-										)
-										.join(" · ")}
+							{!dismissed.has("careTextZh") && careTextZh ? (
+								<p
+									className="whitespace-pre-line leading-snug opacity-85"
+									style={fieldStyle("careTextZh")}
+								>
+									{careTextZh}
 								</p>
 							) : null}
+							{!dismissed.has("careSymbols") && careSymbols.length > 0 ? (
+								<div className="flex flex-wrap items-center justify-center gap-1 pt-0.5">
+									{careSymbols.map((id) => {
+										const presetId = presetIconIdForCareSymbol(id);
+										return presetId ? (
+											<span
+												key={id}
+												title={CARE_SYMBOL_LABELS[id] ?? id}
+												className="inline-flex h-4 w-4 items-center justify-center"
+											>
+												<PresetIconGlyph
+													presetIconId={presetId}
+													className="h-full w-full"
+												/>
+											</span>
+										) : (
+											<span key={id} className="opacity-85">
+												{findCareSymbolDefinition(id)?.glyph ??
+													CARE_SYMBOL_LABELS[id] ??
+													id}
+											</span>
+										);
+									})}
+								</div>
+							) : null}
+							{extraTexts.map((txt, idx) => (
+								<span key={idx} className="opacity-85">
+									{txt}
+								</span>
+							))}
 						</div>
-					) : null}
+					) : (
+						<>
+							{policy.logoImage &&
+							previewImages.logoUrl &&
+							!dismissed.has("logoImage") ? (
+								<img
+									src={previewImages.logoUrl}
+									alt={content.brandName || logoText || "Logo"}
+									className="max-h-12 max-w-full object-contain"
+								/>
+							) : null}
+							{!dismissed.has("logoText") && logoText ? (
+								<span
+									className="max-w-full truncate tracking-[0.06em]"
+									style={fieldStyle("logoText")}
+								>
+									{logoText}
+								</span>
+							) : null}
+							{extraTexts.length > 0
+								? extraTexts.map((txt, idx) => (
+										<span
+											key={idx}
+											className="max-w-full truncate text-[length:var(--text-mark)] opacity-80"
+										>
+											{txt}
+										</span>
+									))
+								: content.logoNote ? (
+										<span className="max-w-full truncate text-[length:var(--text-mark)] opacity-75">
+											{content.logoNote}
+										</span>
+									) : null}
+						</>
+					)}
 				</div>
-				<p className="mt-2 text-[length:var(--text-mark)] text-brown">
+				<p className="mt-2 text-[length:var(--text-mark)] text-brown tabular-nums">
 					{params.finishedWidthMm} × {params.finishedHeightMm} mm
 				</p>
 			</div>
@@ -94,9 +228,19 @@ function ItemProofCard({ item }: { item: DesignItemRecord }) {
 						<dd className="col-span-2 text-ink">{params.material}</dd>
 					</div>
 					<div className="grid grid-cols-3 gap-2 px-3 py-2">
+						<dt className="text-brown">工艺</dt>
+						<dd className="col-span-2 text-ink">{params.process || "—"}</dd>
+					</div>
+					<div className="grid grid-cols-3 gap-2 px-3 py-2">
 						<dt className="text-brown">成品尺寸</dt>
-						<dd className="col-span-2 text-ink">
+						<dd className="col-span-2 text-ink tabular-nums">
 							{params.finishedWidthMm} × {params.finishedHeightMm} mm
+						</dd>
+					</div>
+					<div className="grid grid-cols-3 gap-2 px-3 py-2">
+						<dt className="text-brown">展开尺寸</dt>
+						<dd className="col-span-2 text-ink tabular-nums">
+							{params.expandedWidthMm} × {params.expandedHeightMm} mm
 						</dd>
 					</div>
 					<div className="grid grid-cols-3 gap-2 px-3 py-2">
@@ -111,10 +255,16 @@ function ItemProofCard({ item }: { item: DesignItemRecord }) {
 							折回 {params.foldBackMm ?? 0} mm · 缝份 {params.seamAllowanceMm ?? 0} mm
 						</dd>
 					</div>
-					{content.composition ? (
+					{isSize && sizeText ? (
+						<div className="grid grid-cols-3 gap-2 px-3 py-2">
+							<dt className="text-brown">尺码文案</dt>
+							<dd className="col-span-2 text-ink">{sizeText}</dd>
+						</div>
+					) : null}
+					{composition && isCare ? (
 						<div className="grid grid-cols-3 gap-2 px-3 py-2">
 							<dt className="text-brown">成分说明</dt>
-							<dd className="col-span-2 text-ink">{content.composition}</dd>
+							<dd className="col-span-2 text-ink">{composition}</dd>
 						</div>
 					) : null}
 				</dl>

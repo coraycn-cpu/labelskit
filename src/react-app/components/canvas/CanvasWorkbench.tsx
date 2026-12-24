@@ -51,7 +51,12 @@ import {
 	washLabelCompositionProvided,
 } from "../../../shared/item-content";
 import { foldFixPairHint, LABEL_KIND_LABELS } from "../../../shared/woven-taxonomy";
-import { addProjectItem, explainProjectError, fetchProjectBundle } from "../../lib/projects-api";
+import {
+	addProjectItem,
+	explainProjectError,
+	fetchProjectBundle,
+	patchDesignItemParams,
+} from "../../lib/projects-api";
 import {
 	SUITE_ROLE_LABELS,
 	SUITE_ROLE_ORDER,
@@ -312,7 +317,31 @@ export function CanvasWorkbench({
 				if (!newItem) throw error;
 			}
 			if (!newItem) throw new Error("add_failed");
-			const added = newItem;
+			let added = newItem;
+			if (added.source === "template") {
+				const allConfirmed = {
+					material: true,
+					dimensions: true,
+					process: true,
+					sewPlacement: true,
+				};
+				const nextVersion = await patchDesignItemParams(
+					projectId,
+					added.id,
+					{ paramConfirmations: allConfirmed },
+					added.saveVersions?.params,
+				).catch(() => undefined);
+				if (nextVersion !== undefined && added.saveVersions) {
+					added = {
+						...added,
+						params: { ...added.params, paramConfirmations: allConfirmed },
+						saveVersions: {
+							...added.saveVersions,
+							params: nextVersion,
+						},
+					};
+				}
+			}
 			needsFit.current = true;
 			update((current) => mergeAddedProjectItem(current, added));
 			setUi((current) => ({
@@ -508,6 +537,14 @@ export function CanvasWorkbench({
 							onPreviewModeChange={(mode) =>
 								patchUi({ previewMode: mode })
 							}
+							onBaseColorChange={(baseColor) =>
+								updateItemContent(selectedItem.id, {
+									canvasVisual: {
+										...(selectedItem.content.canvasVisual ?? {}),
+										baseColor,
+									},
+								})
+							}
 						/>
 					) : null}
 					{selectedItem?.params.wovenSpecSummary ? (
@@ -668,6 +705,7 @@ export function CanvasWorkbench({
 			<div className="px-3 pb-2">
 				<WorkOrderPreview
 					bundle={bundle}
+					productSpecs={productTypeSpecs}
 					canDownloadArtwork={(itemId) =>
 						queue.status(editKey(itemId, "params")) === "saved" &&
 						queue.status(editKey(itemId, "content")) === "saved"

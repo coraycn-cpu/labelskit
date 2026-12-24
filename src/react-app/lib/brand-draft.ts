@@ -17,6 +17,14 @@ const DEFAULT_DRAFT: BrandDraft = {
 	logoDataUrl: null,
 };
 
+export function hasSavedBrandDraft(): boolean {
+	try {
+		return Boolean(window.sessionStorage.getItem(STORAGE_KEY));
+	} catch {
+		return false;
+	}
+}
+
 export function loadBrandDraft(): BrandDraft {
 	try {
 		const raw = window.sessionStorage.getItem(STORAGE_KEY);

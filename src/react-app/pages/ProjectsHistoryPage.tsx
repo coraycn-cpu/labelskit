@@ -23,8 +23,8 @@ export function ProjectsHistoryPage() {
 	const [error, setError] = useState<string | null>(null);
 	const [copyingId, setCopyingId] = useState<string | null>(null);
 	const [styleCode, setStyleCode] = useState("");
-	const [composition, setComposition] = useState("80% COTTON · 20% POLY");
-	const [sizeLabel, setSizeLabel] = useState("M / L / XL");
+	const [composition, setComposition] = useState("");
+	const [sizeLabel, setSizeLabel] = useState("");
 	const [quantity, setQuantity] = useState(1000);
 
 	useEffect(() => {
@@ -54,10 +54,24 @@ export function ProjectsHistoryPage() {
 		setCopyingId(project.id);
 		setError(null);
 		try {
+			const trimmedComp = composition.trim();
+			const trimmedSize = sizeLabel.trim();
+			const contentPatch =
+				trimmedComp || trimmedSize
+					? {
+							...(trimmedComp
+								? {
+										composition: trimmedComp,
+										careCompositionEntered: true as const,
+									}
+								: {}),
+							...(trimmedSize ? { sizeLabel: trimmedSize } : {}),
+						}
+					: undefined;
 			const bundle = await copyProject(project.id, {
 				projectContext: styleCode ? { styleCode } : undefined,
 				paramsPatch: { quantity },
-				contentPatch: { composition, sizeLabel },
+				...(contentPatch ? { contentPatch } : {}),
 			});
 			void navigate(
 				`/canvas?projectId=${encodeURIComponent(bundle.project.id)}`,
@@ -110,6 +124,7 @@ export function ProjectsHistoryPage() {
 							className="mt-0.5 w-full border border-line bg-paper px-2 py-1"
 							value={composition}
 							onChange={(e) => setComposition(e.target.value)}
+							placeholder="留空则沿用原项目成分"
 						/>
 					</label>
 					<label className="block sm:col-span-2">
@@ -118,6 +133,7 @@ export function ProjectsHistoryPage() {
 							className="mt-0.5 w-full border border-line bg-paper px-2 py-1"
 							value={sizeLabel}
 							onChange={(e) => setSizeLabel(e.target.value)}
+							placeholder="留空则沿用原项目尺码"
 						/>
 					</label>
 				</div>

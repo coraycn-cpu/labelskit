@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { isCareLabelType } from "../../../shared/catalog";
 import type { DesignItemRecord } from "../../../shared/design";
 import {
@@ -148,11 +148,38 @@ export function CanvasElementLayersPanel({
 
 	const logoParamKey = primaryLogoImageParamKey(productSpec);
 	const uploadReady = Boolean(onUploadImage);
+	const logoFileInputRef = useRef<HTMLInputElement>(null);
+	const [logoUploading, setLogoUploading] = useState(false);
+	const [logoUploadError, setLogoUploadError] = useState<string | null>(null);
 	const textSlotCount = layerKeys.filter(
 		(k) => canvasElementPanelKind(k) === "text",
 	).length;
 	const presetCatalog = presetIconsForLabelKind(labelKind);
 	const extraImageSlots = layerKeys.filter(isExtraIconElementKey).length;
+
+	async function handlePrimaryLogoPick(file: File | null) {
+		if (!file || !logoParamKey || !onUploadImage) return;
+		setLogoUploading(true);
+		setLogoUploadError(null);
+		try {
+			await onUploadImage(logoParamKey, file);
+			if (c.dismissedCanvasElementKeys?.includes("logoImage")) {
+				onContentChange({
+					dismissedCanvasElementKeys: c.dismissedCanvasElementKeys.filter(
+						(k) => k !== "logoImage",
+					),
+				});
+			}
+			onSelectKey("logoImage");
+		} catch (err: unknown) {
+			setLogoUploadError(
+				err instanceof Error ? err.message : "上传失败",
+			);
+		} finally {
+			setLogoUploading(false);
+			if (logoFileInputRef.current) logoFileInputRef.current.value = "";
+		}
+	}
 
 	function bump(key: CanvasElementKey, direction: "forward" | "back") {
 		onContentChange({
@@ -248,6 +275,12 @@ export function CanvasElementLayersPanel({
 					onSelectKey(`extraIcon:${newId}` as CanvasElementKey);
 				}
 				return;
+			}
+			if (!layerKeys.includes("logoImage")) {
+				if (logoParamKey && onUploadImage) {
+					logoFileInputRef.current?.click();
+					return;
+				}
 			}
 			onSelectKey("logoImage");
 			return;
@@ -579,18 +612,34 @@ export function CanvasElementLayersPanel({
 					</button>
 					<button
 						type="button"
-						className="min-w-0 flex-1 rounded-[var(--radius-sm)] border border-dashed border-line px-2 py-1 text-[length:var(--text-mark)] text-brown hover:border-brick hover:text-ink"
+						className="min-w-0 flex-1 rounded-[var(--radius-sm)] border border-dashed border-line px-2 py-1 text-[length:var(--text-mark)] text-brown hover:border-brick hover:text-ink disabled:opacity-50"
 						disabled={
-							policy.logoImage
+							logoUploading ||
+							(policy.logoImage
 								? layerKeys.includes("logoImage") &&
 									extraImageSlots >= MAX_EXTRA_ICON_SLOTS
-								: extraImageSlots >= MAX_EXTRA_ICON_SLOTS
+								: extraImageSlots >= MAX_EXTRA_ICON_SLOTS)
 						}
 						onClick={() => addImage()}
 					>
-						添加图片
+						{logoUploading ? "上传中…" : "添加图片"}
 					</button>
+					<input
+						ref={logoFileInputRef}
+						type="file"
+						accept="image/*"
+						className="hidden"
+						aria-label="上传主 Logo 图片"
+						onChange={(e) =>
+							void handlePrimaryLogoPick(e.target.files?.[0] ?? null)
+						}
+					/>
 				</div>
+				{logoUploadError ? (
+					<p role="alert" className="text-[9px] text-brick">
+						{logoUploadError}
+					</p>
+				) : null}
 				{isCareLabelType(mt) && (
 					<button
 						type="button"

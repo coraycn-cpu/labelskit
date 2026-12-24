@@ -4,6 +4,8 @@ export const CANVAS_BASE_COLOR_SWATCHES = [
 	{ value: "#1a1a1a", label: "黑" },
 	{ value: "#1e3a5f", label: "藏青" },
 	{ value: "#fafafa", label: "漂白" },
+	{ value: "#536457", label: "苔绿" },
+	{ value: "#a24f3f", label: "砖红" },
 ] as const;
 
 export function baseColorLabelForHex(hex: string | undefined): string | undefined {

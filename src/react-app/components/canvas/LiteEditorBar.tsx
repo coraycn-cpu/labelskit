@@ -3,6 +3,10 @@
  * 成品尺寸由空白标锁定；换尺寸请回样式库另选。四轴 / 材料 / 车缝位在顶栏与右侧规格只读展示。
  */
 
+import {
+	CANVAS_BASE_COLOR_SWATCHES,
+	inferBaseColorFromMaterial,
+} from "../../../shared/canvas-color-swatches";
 import type { DesignItemRecord } from "../../../shared/design";
 import type { PreviewRenderMode } from "../../../shared/canvas-ui";
 import { Link } from "react-router-dom";
@@ -11,13 +15,21 @@ interface LiteEditorBarProps {
 	item: DesignItemRecord;
 	previewMode: PreviewRenderMode;
 	onPreviewModeChange: (mode: PreviewRenderMode) => void;
+	onBaseColorChange?: (hex: string) => void;
 }
 
 export function LiteEditorBar({
 	item,
 	previewMode,
 	onPreviewModeChange,
+	onBaseColorChange,
 }: LiteEditorBarProps) {
+	const currentBg = (
+		item.content.canvasVisual?.baseColor ??
+		inferBaseColorFromMaterial(item.params.material) ??
+		(item.materialType === "single_end_care_label" ? "#fafafa" : "#f5f2eb")
+	).toLowerCase();
+
 	return (
 		<div className="flex flex-wrap items-center gap-3 border-b border-line bg-linen/40 px-3 py-2 text-[length:var(--text-mark)]">
 			<div className="flex rounded-[var(--radius-sm)] border border-line p-0.5">
@@ -42,9 +54,34 @@ export function LiteEditorBar({
 				))}
 			</div>
 
+			{onBaseColorChange ? (
+				<div className="flex flex-wrap items-center gap-1" role="group" aria-label="标面底色">
+					<span className="text-brown">底色</span>
+					{CANVAS_BASE_COLOR_SWATCHES.map((swatch) => {
+						const active = currentBg === swatch.value.toLowerCase();
+						return (
+							<button
+								key={swatch.value}
+								type="button"
+								title={swatch.label}
+								aria-label={`底色：${swatch.label}`}
+								aria-pressed={active}
+								onClick={() => onBaseColorChange(swatch.value)}
+								className={`h-4 w-4 cursor-pointer rounded-sm border ${
+									active
+										? "border-brick ring-1 ring-brick"
+										: "border-line hover:border-brown"
+								}`}
+								style={{ backgroundColor: swatch.value }}
+							/>
+						);
+					})}
+				</div>
+			) : null}
+
 			<p className="text-brown/90">
 				换尺寸请回{" "}
-				<Link to="/" className="text-brick underline-offset-2 hover:underline">
+				<Link to="/styles" className="text-brick underline-offset-2 hover:underline">
 					样式库
 				</Link>
 				另选空白标（当前：

@@ -21,8 +21,15 @@ import {
 	type StyleCard as StyleCardData,
 } from "../lib/catalog-api";
 import {
+	applyBrandDraftToProject,
+	hasSavedBrandDraft,
+	loadBrandDraft,
+} from "../lib/brand-draft";
+import {
 	createProjectFromSelection,
 	explainProjectError,
+	fetchProjectBundle,
+	patchDesignItemParams,
 } from "../lib/projects-api";
 
 function filtersFromParams(params: URLSearchParams): ActiveFilters {
@@ -87,6 +94,26 @@ function CustomSuiteBuilder({ defaultOpen = false }: { defaultOpen?: boolean }) 
 		setError(null);
 		try {
 			const { project } = await createProjectFromSelection({ items });
+			const bundle = await fetchProjectBundle(project.id);
+			const allConfirmed = {
+				material: true,
+				dimensions: true,
+				process: true,
+				sewPlacement: true,
+			};
+			for (const item of bundle.items) {
+				await patchDesignItemParams(project.id, item.id, {
+					paramConfirmations: allConfirmed,
+				});
+			}
+			if (hasSavedBrandDraft()) {
+				const draft = loadBrandDraft();
+				await applyBrandDraftToProject(project.id, bundle.items, {
+					brandName: draft.brandName,
+					logoDataUrl: draft.logoDataUrl,
+					logoFileName: draft.logoFileName,
+				});
+			}
 			navigate(`/canvas?projectId=${encodeURIComponent(project.id)}`);
 		} catch (err) {
 			setError(err instanceof Error ? explainProjectError(err.message) : "请重试");

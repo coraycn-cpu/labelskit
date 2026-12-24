@@ -5,6 +5,12 @@ import {
 	CARE_SYMBOL_LABELS,
 	findCareSymbolDefinition,
 } from "../../shared/care-symbols";
+import { deriveEditableRegionMm } from "../../shared/canvas-editable-region";
+import type { CanvasElementsMap } from "../../shared/canvas-element-layout";
+import {
+	defaultTextStyleForField,
+	type TextStyle,
+} from "../../shared/text-styles";
 import {
 	FIX_METHOD_IDS,
 	FIX_METHOD_LABELS,
@@ -12,6 +18,7 @@ import {
 	INSTALL_PLACEMENT_LABELS,
 	WOVEN_FOLD_IDS,
 	WOVEN_FOLD_LABELS,
+	formatWovenSpecSummary,
 	type FixMethod,
 	type InstallPlacement,
 	type WovenFoldMethod,
@@ -169,6 +176,21 @@ function foldDisplayLabel(fold: WovenFoldMethod): string {
 	}
 }
 
+function fontStyleToCanvasSpec(id: FontStyleId): Pick<TextStyle, "fontFamily" | "bold"> {
+	switch (id) {
+		case "serif":
+			return { fontFamily: "system-serif", bold: false };
+		case "sans":
+			return { fontFamily: "system-sans", bold: false };
+		case "bold":
+			return { fontFamily: "system-sans", bold: true };
+		case "mono":
+			return { fontFamily: "courier", bold: false };
+		case "soft":
+			return { fontFamily: "georgia", bold: false };
+	}
+}
+
 export function ConfigurePage() {
 	const navigate = useNavigate();
 	const [searchParams] = useSearchParams();
@@ -287,6 +309,13 @@ export function ConfigurePage() {
 		setError(null);
 		try {
 			const cleanBrand = brandName.trim() || "YOUR BRAND";
+			const cleanSubtitle = subtitle.trim();
+			const taxonomy = {
+				labelKind: isCare ? ("care" as const) : ("main" as const),
+				wovenFoldMethod: foldMethod,
+				fixMethod,
+				installPlacement,
+			};
 			const result = await createProjectFromCustom({
 				materialType,
 				projectContext: {
@@ -302,7 +331,10 @@ export function ConfigurePage() {
 					sewPlacement: `${INSTALL_PLACEMENT_LABELS[installPlacement]} · ${FIX_METHOD_LABELS[fixMethod]}`,
 					foldBackMm,
 					seamAllowanceMm,
+					moq: 100,
 					quantity: qty,
+					wovenTaxonomy: taxonomy,
+					wovenSpecSummary: formatWovenSpecSummary(activeMaterial.name, taxonomy),
 				},
 			});
 
@@ -317,28 +349,101 @@ export function ConfigurePage() {
 						sewPlacement: true,
 					},
 				});
-				await patchDesignItemContent(result.project.id, firstItemId, {
-					logoText: cleanBrand,
-					brandName: cleanBrand,
-					logoNote: subtitle.trim(),
-					canvasVisual: { baseColor: activeTheme.bg },
-					...(isCare
-						? {
-								composition: activeComp.label,
-								careTextZh: activeComp.careTextZh,
-								careSymbols: [...activeComp.careSymbols],
-								careCompositionEntered: true,
-							}
-						: {}),
-				});
-				if (logoMode === "image" && logoDataUrl) {
-					await applyBrandDraftToProject(result.project.id, [result.firstItem], {
+
+				const region = deriveEditableRegionMm(materialType, result.firstItem.params);
+				const pad = Math.min(0.8, region.width * 0.04, region.height * 0.08);
+				const usableW = Math.max(2, region.width - pad * 2);
+				const usableH = Math.max(2, region.height - pad * 2);
+
+				if (isCare) {
+					await patchDesignItemContent(result.project.id, firstItemId, {
+						logoText: cleanBrand,
 						brandName: cleanBrand,
-						logoDataUrl,
-						logoFileName,
-						includeText: false,
-						includeImage: true,
+						logoNote: "",
+						canvasVisual: { baseColor: activeTheme.bg },
+						composition: activeComp.label,
+						careTextZh: activeComp.careTextZh,
+						careSymbols: [...activeComp.careSymbols],
+						careCompositionEntered: true,
+						careRecommendationMode: "selected",
+						textStyles: {
+							composition: { color: activeTheme.fg },
+							careTextZh: { color: activeTheme.fg },
+							sizeLabel: { color: activeTheme.fg },
+						},
 					});
+				} else {
+					const isImageOnly = logoMode === "image" && Boolean(logoDataUrl);
+					const logoStyle: TextStyle = {
+						...fontStyleToCanvasSpec(fontStyleId),
+						color: activeTheme.fg,
+					};
+					const hasSubtitleSlot = Boolean(cleanSubtitle) && region.width > 0 && region.height > 0;
+					const subtitleElements: CanvasElementsMap | undefined = hasSubtitleSlot
+						? isImageOnly
+							? {
+									logoImage: {
+										xMm: pad,
+										yMm: pad,
+										widthMm: usableW,
+										heightMm: Math.max(2, usableH * 0.66),
+										zIndex: 1,
+									},
+									"text:subtitle": {
+										xMm: pad,
+										yMm: pad + usableH * 0.7,
+										widthMm: usableW,
+										heightMm: Math.max(2, usableH * 0.28),
+										zIndex: 2,
+										fitText: true,
+									},
+								}
+							: {
+									logoText: {
+										xMm: pad,
+										yMm: pad,
+										widthMm: usableW,
+										heightMm: Math.max(2, usableH * 0.58),
+										zIndex: 1,
+									},
+									"text:subtitle": {
+										xMm: pad,
+										yMm: pad + usableH * 0.62,
+										widthMm: usableW,
+										heightMm: Math.max(2, usableH * 0.34),
+										zIndex: 2,
+										fitText: true,
+									},
+								}
+						: undefined;
+
+					await patchDesignItemContent(result.project.id, firstItemId, {
+						logoText: isImageOnly ? "" : cleanBrand,
+						brandName: cleanBrand,
+						logoNote: cleanSubtitle,
+						canvasVisual: { baseColor: activeTheme.bg },
+						textStyles: {
+							logoText: logoStyle,
+							logoNote: defaultTextStyleForField("logoNote"),
+						},
+						...(isImageOnly ? { dismissedCanvasElementKeys: ["logoText"] } : {}),
+						...(hasSubtitleSlot
+							? {
+									textSlotIds: ["subtitle"],
+									textSlotText: { subtitle: cleanSubtitle },
+									canvasElements: subtitleElements,
+								}
+							: {}),
+					});
+					if (isImageOnly && logoDataUrl) {
+						await applyBrandDraftToProject(result.project.id, [result.firstItem], {
+							brandName: cleanBrand,
+							logoDataUrl,
+							logoFileName,
+							includeText: false,
+							includeImage: true,
+						});
+					}
 				}
 			}
 
@@ -884,8 +989,8 @@ export function ConfigurePage() {
 											backgroundColor: activeTheme.bg,
 											color: activeTheme.fg,
 											borderColor: activeTheme.border,
-											minWidth: orientation === "landscape" ? "13rem" : "8.5rem",
-											minHeight: orientation === "landscape" ? "5rem" : "11rem",
+											width: Math.max(96, Math.round(widthMm * schematicScale)),
+											minHeight: Math.max(56, Math.round(heightMm * schematicScale)),
 										}}
 									>
 										<div
