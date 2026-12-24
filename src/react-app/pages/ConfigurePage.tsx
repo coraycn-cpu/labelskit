@@ -25,6 +25,7 @@ import {
 	createProjectFromCustom,
 	explainProjectError,
 	patchDesignItemContent,
+	patchDesignItemParams,
 } from "../lib/projects-api";
 
 type LogoMode = "text" | "image";
@@ -307,6 +308,15 @@ export function ConfigurePage() {
 
 			const firstItemId = result.firstItem?.id;
 			if (firstItemId) {
+				// 配置器里已逐项选择了材质/尺寸/工艺/车缝位，视为客户已确认。
+				await patchDesignItemParams(result.project.id, firstItemId, {
+					paramConfirmations: {
+						material: true,
+						dimensions: true,
+						process: true,
+						sewPlacement: true,
+					},
+				});
 				await patchDesignItemContent(result.project.id, firstItemId, {
 					logoText: cleanBrand,
 					brandName: cleanBrand,

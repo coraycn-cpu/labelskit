@@ -52,6 +52,9 @@ export function ProductDetailPage() {
 	const { productId = "" } = useParams();
 	const [searchParams] = useSearchParams();
 	const preferSuite = searchParams.get("kind") === "suite";
+	const previewBrand = (
+		searchParams.get("brand") ?? loadBrandDraft().brandName
+	).trim();
 	const requestKey = `${productId}:${preferSuite ? "suite" : "style"}`;
 	const navigate = useNavigate();
 
@@ -293,8 +296,16 @@ export function ProductDetailPage() {
 					<div className="grid gap-6 lg:grid-cols-[1.15fr_1fr]">
 						<div className="space-y-4 border border-line bg-paper p-4">
 							<StyleDetailPreview
-								preview={styleItem.preview}
-								facePreview={styleItem.facePreview}
+								preview={
+									previewBrand
+										? { ...styleItem.preview, brandMark: previewBrand }
+										: styleItem.preview
+								}
+								facePreview={
+									previewBrand
+										? { ...styleItem.facePreview, logoText: previewBrand }
+										: styleItem.facePreview
+								}
 								materialType={styleItem.materialType}
 								badge={
 									materialLabels[styleItem.materialType] ??
@@ -452,7 +463,11 @@ export function ProductDetailPage() {
 				<div className="grid gap-6 lg:grid-cols-[1fr_1fr]">
 					<div className="border border-line bg-paper p-3">
 						<SwatchPreview
-							preview={detail.item.preview}
+							preview={
+								previewBrand
+									? { ...detail.item.preview, brandMark: previewBrand }
+									: detail.item.preview
+							}
 							kind="suite"
 							badge="品牌套装"
 						/>
