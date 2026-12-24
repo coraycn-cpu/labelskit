@@ -14,8 +14,13 @@ import { StyleCard } from "../components/StyleCard";
 import { SuiteCard } from "../components/SuiteCard";
 import { TemplatePicker } from "../components/TemplatePicker";
 import {
+	resolveMaterialTextureUrl,
+	type MaterialRecord,
+} from "../../shared/materials";
+import {
 	explainCatalogError,
 	fetchCatalog,
+	fetchCatalogMaterials,
 	type CatalogListResponse,
 	type CatalogMeta,
 	type StyleCard as StyleCardData,
@@ -215,6 +220,21 @@ export function StylesPage() {
 		error: null,
 	});
 	const [cachedMeta, setCachedMeta] = useState<CatalogMeta | null>(null);
+	const [materials, setMaterials] = useState<MaterialRecord[]>([]);
+
+	useEffect(() => {
+		let cancelled = false;
+		void fetchCatalogMaterials()
+			.then((res) => {
+				if (!cancelled) setMaterials(res.materials);
+			})
+			.catch(() => {
+				/* 无后台材料图时回退纯色 */
+			});
+		return () => {
+			cancelled = true;
+		};
+	}, []);
 
 	useEffect(() => {
 		let cancelled = false;
@@ -349,6 +369,10 @@ export function StylesPage() {
 												}
 												styleLabels={styleLabels}
 												materialLabels={materialLabels}
+												materialTextureUrl={resolveMaterialTextureUrl(materials, {
+													materialId: style.materialId,
+													materialName: style.defaultMaterial,
+												})}
 											/>
 										))}
 									</div>
@@ -375,6 +399,14 @@ export function StylesPage() {
 												suite={suite}
 												materialLabels={materialLabels}
 												styleLabels={styleLabels}
+												materialTextureUrl={resolveMaterialTextureUrl(materials, {
+													materialId: "mat-damask-woven",
+													materialName: "织唛",
+												})}
+												secondaryTextureUrl={resolveMaterialTextureUrl(materials, {
+													materialId: "mat-satin-label",
+													materialName: "缎面标签",
+												})}
 											/>
 										))}
 									</div>

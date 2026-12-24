@@ -16,6 +16,7 @@ interface LiteEditorBarProps {
 	previewMode: PreviewRenderMode;
 	onPreviewModeChange: (mode: PreviewRenderMode) => void;
 	onBaseColorChange?: (hex: string) => void;
+	onBorderFrameChange?: (enabled: boolean) => void;
 }
 
 export function LiteEditorBar({
@@ -23,12 +24,14 @@ export function LiteEditorBar({
 	previewMode,
 	onPreviewModeChange,
 	onBaseColorChange,
+	onBorderFrameChange,
 }: LiteEditorBarProps) {
 	const currentBg = (
 		item.content.canvasVisual?.baseColor ??
 		inferBaseColorFromMaterial(item.params.material) ??
 		(item.materialType === "single_end_care_label" ? "#fafafa" : "#f5f2eb")
 	).toLowerCase();
+	const hasBorderFrame = Boolean(item.content.canvasVisual?.borderFrame);
 
 	return (
 		<div className="flex flex-wrap items-center gap-3 border-b border-line bg-linen/40 px-3 py-2 text-[length:var(--text-mark)]">
@@ -77,6 +80,21 @@ export function LiteEditorBar({
 						);
 					})}
 				</div>
+			) : null}
+
+			{onBorderFrameChange ? (
+				<button
+					type="button"
+					aria-pressed={hasBorderFrame}
+					onClick={() => onBorderFrameChange(!hasBorderFrame)}
+					className={`cursor-pointer rounded-[var(--radius-sm)] border px-2 py-0.5 text-[length:var(--text-mark)] ${
+						hasBorderFrame
+							? "border-brick bg-brick/10 text-brick"
+							: "border-line bg-paper text-brown hover:border-brown"
+					}`}
+				>
+					细边框
+				</button>
 			) : null}
 
 			<p className="text-brown/90">

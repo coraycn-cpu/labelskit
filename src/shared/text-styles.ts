@@ -130,8 +130,8 @@ export const DEFAULT_TEXT_STYLE: Required<
 const FIELD_DEFAULT_SIZE_MM: Record<TextStyleField, number> = {
 	logoText: 2.4,
 	brandName: 1.8,
-	composition: 1.4,
-	careTextZh: 1.25,
+	composition: 1.8,
+	careTextZh: 1.6,
 	sizeLabel: 3.2,
 	logoNote: 1.5,
 };

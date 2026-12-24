@@ -25,6 +25,37 @@ interface SwatchPreviewProps {
 	face?: StyleFacePreview;
 	kind?: SwatchKind;
 	badge?: string;
+	materialTextureUrl?: string;
+	secondaryTextureUrl?: string;
+}
+
+function isDarkTone(tone: StylePreview["tone"]): boolean {
+	return tone === "ink" || tone === "moss" || tone === "ochre";
+}
+
+function TextureLayer({
+	url,
+	dark,
+}: {
+	url?: string;
+	dark: boolean;
+}) {
+	if (!url) return null;
+	return (
+		<div
+			data-swatch-material-texture
+			data-texture-url={url}
+			aria-hidden
+			className="pointer-events-none absolute inset-0"
+			style={{
+				backgroundImage: `url(${url})`,
+				backgroundSize: "cover",
+				backgroundPosition: "center",
+				mixBlendMode: dark ? "soft-light" : "multiply",
+				opacity: dark ? 0.36 : 0.6,
+			}}
+		/>
+	);
 }
 
 export function SwatchPreview({
@@ -32,8 +63,11 @@ export function SwatchPreview({
 	face,
 	kind = "single_end_care_label",
 	badge,
+	materialTextureUrl,
+	secondaryTextureUrl,
 }: SwatchPreviewProps) {
 	const surface = labelTone[preview.tone];
+	const dark = isDarkTone(preview.tone);
 	const resolvedFace =
 		face ?? resolveBlankLabelFacePreview(kind as MaterialType, preview.brandMark, undefined, preview);
 
@@ -50,39 +84,43 @@ export function SwatchPreview({
 			{kind === "suite" ? (
 				<div className="relative flex items-center justify-center">
 					<div
-						className={`-mr-4 -rotate-3 border px-3 py-5 opacity-80 ${surface}`}
+						className={`relative isolate -mr-4 -rotate-3 overflow-hidden border px-3 py-5 opacity-90 ${surface}`}
 					>
-						<span className="block text-[length:var(--text-mark)] opacity-75">
+						<TextureLayer url={secondaryTextureUrl ?? materialTextureUrl} dark={dark} />
+						<span className="relative z-10 block text-[length:var(--text-mark)] opacity-80">
 							CARE
 						</span>
-						<span className="mt-2 block h-px w-8 border-t border-dashed border-brick/70" />
+						<span className="relative z-10 mt-2 block h-px w-8 border-t border-dashed border-brick/70" />
 					</div>
 					<div
-						className={`relative z-10 min-w-[8.5rem] border px-4 py-3 text-center ${surface}`}
+						className={`relative isolate z-10 min-w-[8.5rem] overflow-hidden border px-4 py-3 text-center ${surface}`}
 					>
-						<span className="block border-t border-dashed border-brick/70 pb-1.5" />
-						<span className="block font-display text-sm tracking-wide">
+						<TextureLayer url={materialTextureUrl} dark={dark} />
+						<span className="relative z-10 block border-t border-dashed border-brick/70 pb-1.5" />
+						<span className="relative z-10 block font-display text-sm tracking-wide">
 							{preview.brandMark}
 						</span>
 						{preview.subtitle ? (
-							<span className="mt-1 block text-[length:var(--text-mark)] opacity-80">
+							<span className="relative z-10 mt-1 block text-[length:var(--text-mark)] opacity-80">
 								{preview.subtitle}
 							</span>
 						) : null}
 					</div>
 					<div
-						className={`-ml-3 rotate-3 border px-2 py-3 text-center opacity-85 ${surface}`}
+						className={`relative isolate -ml-3 rotate-3 overflow-hidden border px-2 py-3 text-center opacity-95 ${surface}`}
 					>
-						<span className="block text-[length:var(--text-mark)]">M</span>
+						<TextureLayer url={materialTextureUrl} dark={dark} />
+						<span className="relative z-10 block text-[length:var(--text-mark)]">M</span>
 					</div>
 				</div>
 			) : kind === "double_end_main_label" ? (
 				<div
-					className={`relative flex min-w-[11rem] max-w-[85%] items-center justify-center border px-5 py-3 ${surface}`}
+					className={`relative isolate flex min-w-[11rem] max-w-[85%] items-center justify-center overflow-hidden border px-5 py-3 ${surface}`}
 				>
-					<span className="absolute inset-y-0 left-2 border-l border-dashed border-brick/75" />
-					<span className="absolute inset-y-0 right-2 border-r border-dashed border-brick/75" />
-					<div className="text-center">
+					<TextureLayer url={materialTextureUrl} dark={dark} />
+					<span className="absolute inset-y-0 left-2 z-10 border-l border-dashed border-brick/75" />
+					<span className="absolute inset-y-0 right-2 z-10 border-r border-dashed border-brick/75" />
+					<div className="relative z-10 text-center">
 						<span className="block font-display text-sm tracking-[0.08em]">
 							{preview.brandMark}
 						</span>
@@ -95,35 +133,44 @@ export function SwatchPreview({
 				</div>
 			) : kind === "single_end_size_label" ? (
 				<div
-					className={`relative flex w-16 flex-col items-center border px-2 pb-3 pt-4 text-center ${surface}`}
+					className={`relative isolate flex w-16 flex-col items-center overflow-hidden border px-2 pb-3 pt-4 text-center ${surface}`}
 				>
-					<span className="absolute inset-x-1 top-1.5 border-t border-dashed border-brick/80" />
-					<LabelFacePreviewDisplay
-						materialType="single_end_size_label"
-						face={resolvedFace}
-						dense
-					/>
+					<TextureLayer url={materialTextureUrl} dark={dark} />
+					<span className="absolute inset-x-1 top-1.5 z-10 border-t border-dashed border-brick/80" />
+					<div className="relative z-10">
+						<LabelFacePreviewDisplay
+							materialType="single_end_size_label"
+							face={resolvedFace}
+							dense
+						/>
+					</div>
 				</div>
 			) : kind === "single_end_main_label" ? (
 				<div
-					className={`relative flex min-w-[11rem] max-w-[85%] items-center justify-center border px-5 py-3 ${surface}`}
+					className={`relative isolate flex min-w-[11rem] max-w-[85%] items-center justify-center overflow-hidden border px-5 py-3 ${surface}`}
 				>
-					<span className="absolute inset-x-2 top-1.5 border-t border-dashed border-brick/75" />
-					<LabelFacePreviewDisplay
-						materialType="single_end_main_label"
-						face={resolvedFace}
-					/>
+					<TextureLayer url={materialTextureUrl} dark={dark} />
+					<span className="absolute inset-x-2 top-1.5 z-10 border-t border-dashed border-brick/75" />
+					<div className="relative z-10">
+						<LabelFacePreviewDisplay
+							materialType="single_end_main_label"
+							face={resolvedFace}
+						/>
+					</div>
 				</div>
 			) : (
 				<div
-					className={`relative flex w-32 flex-col items-center border px-3 pb-3 pt-4 text-center ${surface}`}
+					className={`relative isolate flex w-32 flex-col items-center overflow-hidden border px-3 pb-3 pt-4 text-center ${surface}`}
 				>
-					<span className="absolute inset-x-1.5 top-1.5 border-t border-dashed border-brick/80" />
-					<LabelFacePreviewDisplay
-						materialType="single_end_care_label"
-						face={resolvedFace}
-						dense
-					/>
+					<TextureLayer url={materialTextureUrl} dark={dark} />
+					<span className="absolute inset-x-1.5 top-1.5 z-10 border-t border-dashed border-brick/80" />
+					<div className="relative z-10">
+						<LabelFacePreviewDisplay
+							materialType="single_end_care_label"
+							face={resolvedFace}
+							dense
+						/>
+					</div>
 				</div>
 			)}
 		</div>

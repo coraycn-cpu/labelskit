@@ -12,6 +12,7 @@ interface StyleCardProps {
 	materialLabel: string;
 	styleLabels: Record<string, string>;
 	materialLabels: Record<string, string>;
+	materialTextureUrl?: string;
 }
 
 export function StyleCard({
@@ -19,6 +20,7 @@ export function StyleCard({
 	materialLabel,
 	styleLabels,
 	materialLabels,
+	materialTextureUrl,
 }: StyleCardProps) {
 	const paramHints = templateCatalogHighlights(style.materialType);
 
@@ -29,6 +31,7 @@ export function StyleCard({
 				face={style.facePreview}
 				kind={style.materialType}
 				badge={style.isPlaceholder ? "吊牌 · 占位" : materialLabel}
+				materialTextureUrl={materialTextureUrl}
 			/>
 			<div className="flex flex-1 flex-col gap-2 p-4">
 				<div className="flex flex-wrap items-center gap-1.5">

@@ -572,6 +572,14 @@ export function CanvasWorkbench({
 									},
 								})
 							}
+							onBorderFrameChange={(borderFrame) =>
+								updateItemContent(selectedItem.id, {
+									canvasVisual: {
+										...(selectedItem.content.canvasVisual ?? {}),
+										borderFrame,
+									},
+								})
+							}
 						/>
 					) : null}
 					{selectedItem?.params.wovenSpecSummary ? (

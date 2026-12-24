@@ -838,17 +838,63 @@ test("套装与洗标场景：竖标比例、三件套比例、确认单对齐�
 		const canvasTex = careItem.locator("[data-canvas-material-texture]");
 		await canvasTex.waitFor();
 		assert.match((await canvasTex.getAttribute("data-texture-url")) ?? "", /^\/materials\//);
+		const careCanvasText = (await careItem.textContent()) ?? "";
+		assert.match(careCanvasText, /STUDIO K/);
+		assert.match(careCanvasText, /EST\. 2026/);
+		assert.doesNotMatch(careCanvasText, /M \/ L \/ XL/);
+		assert.equal(await careItem.locator("[data-canvas-border-frame]").count(), 1);
+		const borderToggle = page.getByRole("button", { name: "细边框", exact: true });
+		const borderOffSaved = page.waitForResponse((res) =>
+			res.request().method() === "PATCH" && res.url().includes("/content") &&
+			res.request().postDataJSON().content.canvasVisual?.borderFrame === false);
+		await borderToggle.click();
+		assert.equal((await borderOffSaved).status(), 200);
+		assert.equal(await careItem.locator("[data-canvas-border-frame]").count(), 0);
+		const borderOnSaved = page.waitForResponse((res) =>
+			res.request().method() === "PATCH" && res.url().includes("/content") &&
+			res.request().postDataJSON().content.canvasVisual?.borderFrame === true);
+		await borderToggle.click();
+		assert.equal((await borderOnSaved).status(), 200);
+		assert.equal(await careItem.locator("[data-canvas-border-frame]").count(), 1);
+
 		const careBox = await careItem.boundingBox();
 		assert.ok(careBox && careBox.height > careBox.width * 2, `expected portrait care label, got ${careBox?.width}x${careBox?.height}`);
 		const careSubmit = page.getByRole("button", { name: "提交人工确认" });
 		assert.equal(await careSubmit.isDisabled(), false);
 		await careSubmit.click();
 		await page.getByText("已锁定报价", { exact: false }).first().waitFor();
+
+		const careBundle = await (await worker.dispatchFetch(`${origin}/api/projects/${careProjectId}`)).json();
+		const careItemId = careBundle.items[0].id;
+		const careSvgRes = await worker.dispatchFetch(`${origin}/api/projects/${careProjectId}/items/${careItemId}/artwork.svg`);
+		assert.equal(careSvgRes.status, 200);
+		const careSvg = await careSvgRes.text();
+		assert.match(careSvg, /data-element="borderFrame"/);
+		assert.match(careSvg, /STUDIO K/);
+
 		await page.goto(`${origin}/proof/${careProjectId}`);
 		await page.locator("[data-proof-material-texture]").first().waitFor();
+		assert.equal(await page.locator("[data-proof-border-frame]").count(), 1);
+		const proofCareIcons = page.locator("[data-proof-care-symbols] svg");
+		assert.equal(await proofCareIcons.count(), 3);
+		const proofBoxes = await proofCareIcons.evaluateAll((els) => els.map((el) => {
+			const r = el.getBoundingClientRect();
+			return { x: r.x, y: r.y };
+		}));
+		for (let i = 1; i < proofBoxes.length; i += 1) {
+			assert.ok(Math.abs(proofBoxes[i].y - proofBoxes[0].y) <= 2, `proof care icon ${i} wrapped instead of single row: ${JSON.stringify(proofBoxes)}`);
+			assert.ok(proofBoxes[i].x > proofBoxes[i - 1].x, `proof care icon ${i} not left-to-right: ${JSON.stringify(proofBoxes)}`);
+		}
 		const careProof = await page.locator("article").first().textContent();
+		assert.match(careProof, /STUDIO K/);
+		assert.match(careProof, /EST\. 2026/);
 		assert.match(careProof, /100% 棉/);
 		assert.doesNotMatch(careProof, /YOUR BRAND/);
+
+		await page.goto(`${origin}/styles`);
+		const swatchTex = page.locator("[data-swatch-material-texture]").first();
+		await swatchTex.waitFor();
+		assert.match((await swatchTex.getAttribute("data-texture-url")) ?? "", /^\/materials\//);
 
 		await page.goto(`${origin}/products/street-three-piece?kind=suite&brand=RATIO%20SUITE`);
 		await page.getByRole("button", { name: "用此套装进入多物料画板" }).click();

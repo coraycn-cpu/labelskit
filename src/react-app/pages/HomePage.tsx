@@ -7,8 +7,13 @@ import {
 	saveBrandDraft,
 } from "../lib/brand-draft";
 import {
+	resolveMaterialTextureUrl,
+	type MaterialRecord,
+} from "../../shared/materials";
+import {
 	explainCatalogError,
 	fetchCatalog,
+	fetchCatalogMaterials,
 	formatMoq,
 	formatReferencePrice,
 	type CatalogListResponse,
@@ -30,24 +35,57 @@ const suiteToneLabel: Record<StylePreview["tone"], string> = {
 	ochre: "border-paper/35 bg-ochre text-paper",
 };
 
+function HomeTextureOverlay({
+	url,
+	dark,
+}: {
+	url?: string;
+	dark: boolean;
+}) {
+	if (!url) return null;
+	return (
+		<div
+			data-home-material-texture
+			data-texture-url={url}
+			aria-hidden
+			className="pointer-events-none absolute inset-0"
+			style={{
+				backgroundImage: `url(${url})`,
+				backgroundSize: "cover",
+				backgroundPosition: "center",
+				mixBlendMode: dark ? "soft-light" : "multiply",
+				opacity: dark ? 0.36 : 0.6,
+			}}
+		/>
+	);
+}
+
 function BrandSuitePreviewCard({
 	suite,
 	brandName,
 	logoDataUrl,
 	materialLabels,
 	styleLabels,
+	mainTextureUrl,
+	careTextureUrl,
 }: {
 	suite: SuiteCardData;
 	brandName: string;
 	logoDataUrl: string | null;
 	materialLabels: Record<string, string>;
 	styleLabels: Record<string, string>;
+	mainTextureUrl?: string;
+	careTextureUrl?: string;
 }) {
 	const displayBrand = brandName.trim() || suite.preview.brandMark;
 	const materialText = suite.materials
 		.map((m) => materialLabels[m] ?? m)
 		.join(" + ");
 	const surface = suiteToneLabel[suite.preview.tone];
+	const dark =
+		suite.preview.tone === "ink" ||
+		suite.preview.tone === "moss" ||
+		suite.preview.tone === "ochre";
 	const backdrop = suiteToneBackdrop[suite.preview.tone];
 	const brandQuery = brandName.trim()
 		? `&brand=${encodeURIComponent(brandName.trim())}`
@@ -58,40 +96,43 @@ function BrandSuitePreviewCard({
 			<div
 				className={`relative flex h-44 flex-col items-center justify-center gap-3 border-b border-line p-4 ${backdrop}`}
 			>
-				<span className="absolute left-2.5 top-2.5 rounded-[var(--radius-sm)] border border-line bg-paper px-1.5 py-0.5 text-[length:var(--text-mark)] text-brown">
+				<span className="absolute left-2.5 top-2.5 z-10 rounded-[var(--radius-sm)] border border-line bg-paper px-1.5 py-0.5 text-[length:var(--text-mark)] text-brown">
 					实时换标预览
 				</span>
 
 				<div className="flex items-center justify-center">
-					<div className={`-mr-3 -rotate-3 border px-2.5 py-4 opacity-85 ${surface}`}>
-						<span className="block text-[length:var(--text-mark)] opacity-80">
+					<div className={`relative isolate -mr-3 -rotate-3 overflow-hidden border px-2.5 py-4 opacity-90 ${surface}`}>
+						<HomeTextureOverlay url={careTextureUrl ?? mainTextureUrl} dark={dark} />
+						<span className="relative z-10 block text-[length:var(--text-mark)] opacity-85">
 							CARE
 						</span>
-						<span className="mt-1.5 block h-px w-7 border-t border-dashed border-brick/70" />
+						<span className="relative z-10 mt-1.5 block h-px w-7 border-t border-dashed border-brick/70" />
 					</div>
 					<div
-						className={`relative z-10 min-w-[10.5rem] max-w-[13rem] border px-4 py-3 text-center shadow-sm ${surface}`}
+						className={`relative isolate z-10 min-w-[10.5rem] max-w-[13rem] overflow-hidden border px-4 py-3 text-center shadow-sm ${surface}`}
 					>
-						<span className="block border-t border-dashed border-brick/70 pb-1.5" />
+						<HomeTextureOverlay url={mainTextureUrl} dark={dark} />
+						<span className="relative z-10 block border-t border-dashed border-brick/70 pb-1.5" />
 						{logoDataUrl ? (
 							<img
 								src={logoDataUrl}
 								alt={displayBrand}
-								className="mx-auto h-7 max-w-[7.5rem] object-contain"
+								className="relative z-10 mx-auto h-7 max-w-[7.5rem] object-contain"
 							/>
 						) : (
-							<span className="block truncate font-display text-sm tracking-[0.12em] uppercase">
+							<span className="relative z-10 block truncate font-display text-sm tracking-[0.12em] uppercase">
 								{displayBrand}
 							</span>
 						)}
 						{suite.preview.subtitle ? (
-							<span className="mt-1 block truncate text-[length:var(--text-mark)] opacity-80">
+							<span className="relative z-10 mt-1 block truncate text-[length:var(--text-mark)] opacity-80">
 								{suite.preview.subtitle}
 							</span>
 						) : null}
 					</div>
-					<div className={`-ml-2.5 rotate-3 border px-2 py-2.5 text-center opacity-90 ${surface}`}>
-						<span className="block text-[length:var(--text-mark)] font-medium">
+					<div className={`relative isolate -ml-2.5 rotate-3 overflow-hidden border px-2 py-2.5 text-center opacity-95 ${surface}`}>
+						<HomeTextureOverlay url={mainTextureUrl} dark={dark} />
+						<span className="relative z-10 block text-[length:var(--text-mark)] font-medium">
 							M
 						</span>
 					</div>
@@ -149,6 +190,7 @@ export function HomePage() {
 		initialDraft.logoFileName,
 	);
 	const [data, setData] = useState<CatalogListResponse | null>(null);
+	const [materials, setMaterials] = useState<MaterialRecord[]>([]);
 	const [loading, setLoading] = useState(true);
 	const [error, setError] = useState<string | null>(null);
 
@@ -170,6 +212,13 @@ export function HomePage() {
 					setError(err instanceof Error ? err.message : "load_failed");
 					setLoading(false);
 				}
+			});
+		void fetchCatalogMaterials()
+			.then((res) => {
+				if (!cancelled) setMaterials(res.materials);
+			})
+			.catch(() => {
+				/* 无后台材料图时回退纯色 */
 			});
 		return () => {
 			cancelled = true;
@@ -335,6 +384,14 @@ export function HomePage() {
 									logoDataUrl={logoDataUrl}
 									materialLabels={materialLabels}
 									styleLabels={styleLabels}
+									mainTextureUrl={resolveMaterialTextureUrl(materials, {
+										materialId: "mat-damask-woven",
+										materialName: "织唛",
+									})}
+									careTextureUrl={resolveMaterialTextureUrl(materials, {
+										materialId: "mat-satin-label",
+										materialName: "缎面标签",
+									})}
 								/>
 							))}
 						</div>
