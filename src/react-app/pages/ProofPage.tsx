@@ -180,7 +180,7 @@ function ItemProofCard({ item }: { item: DesignItemRecord }) {
 								<img
 									src={previewImages.logoUrl}
 									alt={content.brandName || logoText || "Logo"}
-									className="max-h-12 max-w-full object-contain"
+									className="min-h-4 min-w-4 max-h-12 max-w-full object-contain"
 								/>
 							) : null}
 							{!dismissed.has("logoText") && logoText ? (
@@ -469,6 +469,43 @@ export function ProofPage() {
 							</tbody>
 						</table>
 					</div>
+
+					<dl className="space-y-1.5 text-[length:var(--text-meta)] text-brown">
+						<div className="flex items-baseline justify-between gap-2">
+							<dt>物料小计</dt>
+							<dd className="tabular-nums text-ink">
+								{formatUsd(quote.itemsSubtotalCents)}
+							</dd>
+						</div>
+						{quote.fees.bundleDiscountCents > 0 ? (
+							<div className="flex items-baseline justify-between gap-2 text-moss">
+								<dt>套装折扣（{quote.fees.bundleDiscountPercent}%）</dt>
+								<dd className="tabular-nums">
+									−{formatUsd(quote.fees.bundleDiscountCents)}
+								</dd>
+							</div>
+						) : null}
+						<div className="flex items-baseline justify-between gap-2">
+							<dt>包装费</dt>
+							<dd className="tabular-nums text-ink">
+								{formatUsd(quote.fees.packagingCents)}
+							</dd>
+						</div>
+						<div className="flex items-baseline justify-between gap-2">
+							<dt>合并物流</dt>
+							<dd className="tabular-nums text-ink">
+								{formatUsd(quote.fees.combinedShippingCents)}
+							</dd>
+						</div>
+						{quote.fees.rushFeeCents > 0 ? (
+							<div className="flex items-baseline justify-between gap-2">
+								<dt>加急费</dt>
+								<dd className="tabular-nums text-ink">
+									{formatUsd(quote.fees.rushFeeCents)}
+								</dd>
+							</div>
+						) : null}
+					</dl>
 
 					<div className="flex flex-wrap items-baseline justify-between gap-2 border-t border-dashed border-line pt-3">
 						<span className="text-[length:var(--text-body)] font-medium text-ink">

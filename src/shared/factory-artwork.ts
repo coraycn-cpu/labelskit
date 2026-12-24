@@ -39,6 +39,7 @@ import { findParamImage, resolveCanvasPreviewImageRefs } from "./param-images";
 import type { ProductTypeSpec } from "./product-types";
 import {
 	DEFAULT_TEXT_STYLE,
+	fitSingleLineFontSizeMm,
 	resolveFontOption,
 	resolveTextStyle,
 	type TextStyleField,
@@ -172,20 +173,29 @@ function drawText(
 	field?: CoreTextField,
 ): string {
 	const multiline = field === "composition" || field === "careTextZh";
+	const effectiveFontSize =
+		field === "sizeLabel"
+			? fitSingleLineFontSizeMm(
+					style.fontSizeMm,
+					value,
+					rect.widthMm,
+					rect.heightMm,
+				)
+			: style.fontSizeMm;
 	const x = rect.xMm + rect.widthMm / 2;
-	const lineHeight = style.fontSizeMm * (multiline ? 1.375 : 1);
+	const lineHeight = effectiveFontSize * (multiline ? 1.375 : 1);
 	const lines = multiline
-		? wrapText(value, Math.max(rect.widthMm - 0.2, 0), style.fontSizeMm)
+		? wrapText(value, Math.max(rect.widthMm - 0.2, 0), effectiveFontSize)
 		: [value.replace(/\s+/gu, " ")];
 	const y = rect.yMm + rect.heightMm / 2 - (lines.length - 1) * lineHeight / 2;
 	return `<text ${attrs({
 		"font-family": field ? resolveFontOption(style.fontFamily).cssFamily
 			: "'DM Sans', 'Noto Sans SC', 'Microsoft YaHei', sans-serif",
-		"font-size": style.fontSizeMm,
+		"font-size": effectiveFontSize,
 		"font-weight": style.bold ? 700 : 400,
 		"text-anchor": "middle",
 		"dominant-baseline": "central",
-		"letter-spacing": field === "logoText" ? style.fontSizeMm * 0.025 : 0,
+		"letter-spacing": field === "logoText" ? effectiveFontSize * 0.025 : 0,
 		fill: style.color,
 		"xml:space": "preserve",
 	})}>${lines.map((line, i) =>

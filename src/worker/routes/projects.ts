@@ -344,19 +344,19 @@ projectRoutes.get("/", async (c) => {
 				.select({ id: schema.designItems.id })
 				.from(schema.designItems)
 				.where(eq(schema.designItems.projectId, row.id));
-			let entryOrigin: DesignProjectContext["entryOrigin"];
+			let ctx: Partial<DesignProjectContext> = {};
 			try {
-				entryOrigin = (
-					JSON.parse(row.contextJson) as DesignProjectContext
-				).entryOrigin;
+				ctx = JSON.parse(row.contextJson) as Partial<DesignProjectContext>;
 			} catch {
-				entryOrigin = undefined;
+				ctx = {};
 			}
 			return {
 				id: row.id,
 				name: row.name,
 				status: row.status,
-				entryOrigin,
+				entryOrigin: ctx.entryOrigin,
+				brandName: ctx.brandName?.trim() || undefined,
+				styleCode: ctx.styleCode?.trim() || undefined,
 				itemCount: items.length,
 				createdAt: new Date(row.createdAt).toISOString(),
 				updatedAt: new Date(row.updatedAt).toISOString(),

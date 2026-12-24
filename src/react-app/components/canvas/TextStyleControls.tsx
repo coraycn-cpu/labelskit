@@ -21,19 +21,33 @@ export function TextStyleControls({
 	compact = false,
 	showFieldLabel = false,
 }: TextStyleControlsProps) {
-	const gap = compact ? "gap-1" : "gap-1.5";
+	const rowClass = compact
+		? "flex flex-nowrap items-center gap-2 whitespace-nowrap text-[11px] text-brown"
+		: "flex flex-wrap items-end gap-1.5 text-[10px] text-brown";
 	return (
 		<div
-			className={`flex flex-wrap items-end ${gap} text-[10px] text-brown`}
+			className={rowClass}
 			onClick={(e) => e.stopPropagation()}
 			onPointerDown={(e) => e.stopPropagation()}
 		>
 			{showFieldLabel ? (
-				<span className="w-full text-brown/80">
+				<span
+					className={
+						compact
+							? "shrink-0 font-medium text-ink"
+							: "w-full text-brown/80"
+					}
+				>
 					{TEXT_STYLE_FIELD_LABELS[field]} · 文字样式
 				</span>
 			) : null}
-			<label className="flex min-w-[7rem] flex-1 flex-col gap-0.5">
+			<label
+				className={
+					compact
+						? "flex shrink-0 items-center gap-1"
+						: "flex min-w-[7rem] flex-1 flex-col gap-0.5"
+				}
+			>
 				<span>字体</span>
 				<select
 					className="border border-line bg-linen px-1 py-0.5 text-ink"
@@ -48,14 +62,20 @@ export function TextStyleControls({
 					))}
 				</select>
 			</label>
-			<label className="flex w-[4.5rem] flex-col gap-0.5">
+			<label
+				className={
+					compact
+						? "flex shrink-0 items-center gap-1"
+						: "flex w-[4.5rem] flex-col gap-0.5"
+				}
+			>
 				<span>字号 mm</span>
 				<input
 					type="number"
 					min={0.8}
 					max={12}
 					step={0.1}
-					className="border border-line bg-linen px-1 py-0.5 text-ink"
+					className={`${compact ? "w-14" : ""} border border-line bg-linen px-1 py-0.5 text-ink`}
 					value={Number(style.fontSizeMm.toFixed(1))}
 					onChange={(e) => {
 						const n = Number(e.target.value);
@@ -79,7 +99,13 @@ export function TextStyleControls({
 			>
 				B
 			</button>
-			<div className="flex flex-wrap items-center gap-0.5">
+			<div
+				className={
+					compact
+						? "flex shrink-0 flex-nowrap items-center gap-1"
+						: "flex flex-wrap items-center gap-0.5"
+				}
+			>
 				<span className="sr-only">颜色</span>
 				{TEXT_COLOR_SWATCHES.map((s) => (
 					<button
