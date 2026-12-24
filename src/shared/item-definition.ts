@@ -151,7 +151,12 @@ function customerContentGaps(
 	const gaps: DefinitionGap[] = [];
 	const mt = params.materialType;
 
-	if (!customerProvidedLogoImage(content, spec)) {
+	const isMainLabel =
+		mt === "double_end_main_label" || mt === "single_end_main_label";
+	const hasLogoImage = customerProvidedLogoImage(content, spec);
+	const hasLogoText = customerProvidedText(content, "logoText");
+
+	if (!isMainLabel && !hasLogoImage) {
 		const firstKey = requiredLogoImageParamKeys(spec)[0];
 		const label =
 			spec.params.find((p) => p.key === firstKey)?.label ?? "Logo 图";
@@ -165,11 +170,11 @@ function customerContentGaps(
 	switch (mt) {
 		case "double_end_main_label":
 		case "single_end_main_label":
-			if (!customerProvidedText(content, "logoText")) {
+			if (!hasLogoText && !hasLogoImage) {
 				gaps.push({
 					side: "customer",
 					code: "logo_text",
-					label: "Logo 文字",
+					label: "Logo 文字或图形标",
 				});
 			}
 			break;
