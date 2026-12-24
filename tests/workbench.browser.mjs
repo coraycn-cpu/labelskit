@@ -170,7 +170,7 @@ test("后台实样图保留手填值，解析须确认，保存后才沿原入�
 test("首页选齐后三标同屏，整标、平移和标内元素各自写入正确坐标", async () => {
 	const page = await newPage();
 	try {
-		await page.goto(origin);
+		await page.goto(`${origin}/styles`);
 		await page.getByRole("button", { name: "自选模板", exact: true }).click();
 		await page.getByRole("button", { name: /^选择主唛：/ }).first().click();
 		await page.getByRole("button", { name: /^码标\s*未选择/ }).click();
