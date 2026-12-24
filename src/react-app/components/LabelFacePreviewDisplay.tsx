@@ -77,7 +77,7 @@ export function LabelFacePreviewDisplay({
 				) : null}
 				{careLines.length > 0 ? (
 					<div
-						className={`${metaClass} text-brown ${schematic || dense ? "line-clamp-2" : "whitespace-pre-line"}`}
+						className={`${metaClass} ${schematic ? "text-brown line-clamp-2" : dense ? "opacity-80 line-clamp-2" : "opacity-80 whitespace-pre-line"}`}
 						style={metaStyle}
 						data-preview-care-text=""
 					>
@@ -86,7 +86,7 @@ export function LabelFacePreviewDisplay({
 				) : null}
 				{symbols.length > 0 ? (
 					<div
-						className={`mt-0.5 flex flex-wrap items-center justify-center gap-0.5 border-t border-dashed border-line pt-0.5 ${schematic ? "max-w-full" : ""}`}
+						className={`mt-0.5 flex flex-wrap items-center justify-center gap-0.5 border-t border-dashed border-current/25 pt-0.5 ${schematic ? "max-w-full" : ""}`}
 						data-preview-care-symbols=""
 					>
 						{symbols.map((id) => {
@@ -129,7 +129,7 @@ export function LabelFacePreviewDisplay({
 				</span>
 				{face.subtitle ? (
 					<span
-						className={`mt-0.5 ${metaClass} text-brown opacity-75`}
+						className={`mt-0.5 ${metaClass} ${schematic ? "text-brown" : ""} opacity-75`}
 						style={metaStyle}
 					>
 						{face.subtitle}
@@ -149,7 +149,7 @@ export function LabelFacePreviewDisplay({
 			</span>
 			{face.subtitle ? (
 				<span
-					className={`mt-0.5 ${metaClass} text-brown opacity-75`}
+					className={`mt-0.5 ${metaClass} ${schematic ? "text-brown" : ""} opacity-75`}
 					style={metaStyle}
 				>
 					{face.subtitle}
