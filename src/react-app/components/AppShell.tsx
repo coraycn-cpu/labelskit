@@ -16,6 +16,19 @@ export function AppShell() {
 						</Link>
 						<nav aria-label="主导航" className="flex flex-wrap gap-1">
 							<NavLink
+								to="/configure"
+								className={({ isActive }) =>
+									[
+										"rounded-[var(--radius-sm)] px-3 py-1.5 text-[length:var(--text-meta)] no-underline transition-colors",
+										isActive
+											? "bg-ink text-paper hover:text-paper"
+											: "text-brown hover:bg-linen hover:text-ink",
+									].join(" ")
+								}
+							>
+								快速配置
+							</NavLink>
+							<NavLink
 								to="/styles"
 								className={({ isActive }) =>
 									[
@@ -61,7 +74,7 @@ export function AppShell() {
 							登录
 						</span>
 						<Link
-							to="/styles"
+							to="/configure"
 							className="rounded-[var(--radius-sm)] bg-ink px-3 py-1.5 text-[length:var(--text-meta)] text-paper no-underline hover:text-paper hover:opacity-90"
 						>
 							开始定制

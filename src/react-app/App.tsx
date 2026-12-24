@@ -8,6 +8,7 @@ import { NotFoundPage } from "./pages/NotFoundPage";
 import { ProjectsHistoryPage } from "./pages/ProjectsHistoryPage";
 import { HomePage } from "./pages/HomePage";
 import { StylesPage } from "./pages/StylesPage";
+import { ConfigurePage } from "./pages/ConfigurePage";
 import { ProductDetailPage } from "./pages/ProductDetailPage";
 import { SewingGuidePage } from "./pages/SewingGuidePage";
 import { GoodsPage } from "./pages/GoodsPage";
@@ -19,6 +20,7 @@ export default function App() {
 			<Routes>
 				<Route element={<AppShell />}>
 					<Route index element={<HomePage />} />
+					<Route path="configure" element={<ConfigurePage />} />
 					<Route path="styles" element={<StylesPage />} />
 					<Route path="products/:productId" element={<ProductDetailPage />} />
 					<Route path="custom" element={<CustomStartPage />} />

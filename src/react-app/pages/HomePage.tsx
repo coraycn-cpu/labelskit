@@ -241,15 +241,15 @@ export function HomePage() {
 				{/* Two crisp customer entry paths */}
 				<div className="mt-8 grid gap-3 border-t border-line pt-6 sm:grid-cols-2">
 					<Link
-						to="/styles?builder=1#custom-suite-picker"
+						to={`/configure${brandName.trim() ? `?brand=${encodeURIComponent(brandName.trim())}` : ""}`}
 						className="flex items-center justify-between gap-3 rounded-[var(--radius-sm)] bg-ink p-4 text-paper no-underline transition-opacity hover:text-paper hover:opacity-90"
 					>
 						<div>
 							<p className="text-[length:var(--text-body)] font-medium">
-								在线套版做三件套
+								快速分步配置标签
 							</p>
 							<p className="mt-0.5 text-[length:var(--text-mark)] text-paper/80">
-								自选主唛、码标、洗水标模板，同画板确认设计与报价
+								文字 Logo / 传图、横竖尺寸、透明参考价，4 步生成设计稿
 							</p>
 						</div>
 						<span aria-hidden="true" className="text-lg">
