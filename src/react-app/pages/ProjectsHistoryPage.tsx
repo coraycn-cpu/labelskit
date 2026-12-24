@@ -130,7 +130,7 @@ export function ProjectsHistoryPage() {
 				{projects.length === 0 && !loading ? (
 					<li className="p-4 text-brown">
 						暂无项目。从
-						<Link to="/" className="mx-1 underline">
+						<Link to="/styles" className="mx-1 underline">
 							样式库
 						</Link>
 						或
@@ -155,6 +155,12 @@ export function ProjectsHistoryPage() {
 								})}
 							</p>
 						</div>
+						<Link
+							to={`/proof/${encodeURIComponent(p.id)}`}
+							className="rounded-[var(--radius-sm)] border border-brown px-3 py-1 text-brown no-underline hover:border-brick hover:text-brick"
+						>
+							确认单
+						</Link>
 						<Link
 							to={`/canvas?projectId=${encodeURIComponent(p.id)}`}
 							className="rounded-[var(--radius-sm)] border border-line px-3 py-1 text-ink no-underline"
