@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { Link } from "react-router-dom";
 import type { ProjectBundleResponse } from "../../../shared/design";
 import { itemNeedsWashLabelComposition } from "../../../shared/item-definition";
 import { itemCareIssues } from "../../../shared/care-validation";
@@ -107,6 +108,12 @@ export function ProjectQuotePanel({
 					</span>
 				) : null}
 				<div className="ml-auto flex flex-wrap gap-2">
+					<Link
+						to={`/proof/${encodeURIComponent(projectId)}`}
+						className="rounded-[var(--radius-sm)] border border-brown px-3 py-1 text-[length:var(--text-mark)] text-brown no-underline hover:border-brick hover:text-brick"
+					>
+						客户确认单
+					</Link>
 					<button
 						type="button"
 						disabled={submitting || waitingForDesignSave || missingComposition.length > 0 ||

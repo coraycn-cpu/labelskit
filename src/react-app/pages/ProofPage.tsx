@@ -221,10 +221,7 @@ export function ProofPage() {
 	}
 
 	const quote = quoteRes?.quote;
-	const alreadySubmitted =
-		project.status === "submitted" ||
-		project.status === "locked" ||
-		project.status === "ordered";
+	const alreadySubmitted = project.status === "pending_confirm";
 
 	return (
 		<div className="mx-auto max-w-4xl space-y-6">
