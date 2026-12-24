@@ -746,7 +746,7 @@ test("快速配置单标（100件+暗底+副标+上传图+自由文字+改底色
 		assert.match(svg, /100% ORGANIC/);
 		assert.match(svg, /data:image\/png;base64,/);
 		assert.match(svg, /#536457/i);
-		assert.match(svg, new RegExp(`data-element="text:${newSlotId}"[^>]*>[\\s\\S]*?font-weight="700"[\\s\\S]*?fill="#a24f3f"`, "i"));
+		assert.match(svg, new RegExp(`data-element="text:${newSlotId}"[^>]*>[\\s\\S]*?font-weight="700"[\\s\\S]*?fill="#FBFAF6"`, "i"));
 
 		const exportRes = await worker.dispatchFetch(`${origin}/api/projects/${projectId}/export`);
 		assert.equal(exportRes.status, 200);
@@ -1207,6 +1207,60 @@ test("browser: preset icon & divider inherit bg contrast, support custom color i
 		await page.close();
 	}
 });
+
+test("browser: canvas conflict guardrails auto-invert text on base color change, warn on low contrast / small font, and one-click fix", { timeout: 45_000 }, async () => {
+	const page = await newPage();
+	const pageErrors = [];
+	page.on("pageerror", (err) => pageErrors.push(err.message));
+	try {
+		await page.goto(`${origin}/configure?scene=main`);
+		await page.getByRole("button", { name: "保存并进入设计稿确认 →" }).click();
+		await page.waitForURL(/\/canvas\?projectId=/);
+		await page.locator("[data-canvas-active]").waitFor();
+
+		// 1. Changing base color to dark moss green auto-inverts dark #252422 text to light #FBFAF6
+		const bgDarkSaved = page.waitForResponse((res) =>
+			res.request().method() === "PATCH" && res.url().includes("/content") &&
+			res.request().postDataJSON().content.canvasVisual?.baseColor === "#536457" &&
+			res.request().postDataJSON().content.textStyles?.logoText?.color?.toUpperCase() === "#FBFAF6");
+		await page.getByRole("button", { name: "底色：苔绿" }).click();
+		assert.equal((await bgDarkSaved).status(), 200);
+		assert.equal(await page.locator("[data-canvas-conflicts-banner]").count(), 0);
+
+		// 2. Manually forcing dark ink text on dark green shows low-contrast conflict banner
+		await page.locator('[data-canvas-active] [data-canvas-element="logoText"]').click();
+		const textStyleBar = page.locator("[data-text-style-toolbar]");
+		await textStyleBar.waitFor();
+		const forceDarkSaved = page.waitForResponse((res) =>
+			res.request().method() === "PATCH" && res.url().includes("/content") &&
+			res.request().postDataJSON().content.textStyles?.logoText?.color?.toUpperCase() === "#252422");
+		await textStyleBar.getByRole("button", { name: "墨色" }).click();
+		assert.equal((await forceDarkSaved).status(), 200);
+
+		const banner = page.locator("[data-canvas-conflicts-banner]");
+		await banner.waitFor();
+		assert.match((await banner.textContent()) ?? "", /对比度偏低/);
+
+		// 3. One-click contrast fix restores light #FBFAF6 and clears the banner
+		const fixSaved = page.waitForResponse((res) =>
+			res.request().method() === "PATCH" && res.url().includes("/content") &&
+			res.request().postDataJSON().content.textStyles?.logoText?.color?.toUpperCase() === "#FBFAF6");
+		await banner.getByRole("button", { name: "一键调整对比色" }).click();
+		assert.equal((await fixSaved).status(), 200);
+		assert.equal(await banner.count(), 0);
+
+		// 4. Setting font size below 1.3mm surfaces small-font warning
+		const sizeInput = textStyleBar.locator('input[type="number"]').first();
+		await sizeInput.fill("1.0");
+		await sizeInput.dispatchEvent("change");
+		await banner.waitFor();
+		assert.match((await banner.textContent()) ?? "", /小于 1\.3 mm/);
+		assert.deepEqual(pageErrors, []);
+	} finally {
+		await page.close();
+	}
+});
+
 
 
 
