@@ -809,7 +809,7 @@ test("套装与洗标场景：竖标比例、三件套比例、确认单对齐�
 			assert.ok(physBoxes[i].x > physBoxes[i - 1].x, `care icon ${i} not ordered left-to-right: ${JSON.stringify(physBoxes)}`);
 		}
 
-		await page.getByRole("button", { name: "工艺尺寸图 (mm)" }).click();
+		await page.getByRole("button", { name: "规格线稿" }).click();
 		const schematic = page.locator("[data-configure-schematic]");
 		await schematic.waitFor();
 		const schematicText = (await schematic.textContent()) ?? "";
@@ -989,7 +989,7 @@ test("browser: standalone size label, opt-in suite companions, canvas undo/redo/
 		await page.getByRole("button", { name: "码标 / 领口·侧缝" }).click();
 		await page.locator("[data-configure-size-picker]").getByRole("button", { name: "XL", exact: true }).click();
 		assert.equal((await page.locator("[data-configure-size-preview]").textContent())?.trim(), "XL");
-		await page.getByRole("button", { name: "工艺尺寸图 (mm)" }).click();
+		await page.getByRole("button", { name: "规格线稿" }).click();
 		assert.equal((await page.locator("[data-schematic-size-label]").textContent())?.trim(), "XL");
 		await page.getByRole("button", { name: "保存并进入设计稿确认 →" }).click();
 		await page.waitForURL(/\/canvas\?projectId=/);
@@ -1142,6 +1142,72 @@ test("browser: quick scene links, care logo upload, history/work-order sync, and
 		await page.close();
 	}
 });
+
+test("browser: preset icon & divider inherit bg contrast, support custom color in toolbar + SVG, and unify preview tab names", { timeout: 45_000 }, async () => {
+	const page = await newPage();
+	const pageErrors = [];
+	page.on("pageerror", (err) => pageErrors.push(err.message));
+	try {
+		await page.goto(`${origin}/configure?scene=main`);
+		await page.getByRole("button", { name: "实缝效果", exact: true }).waitFor();
+		await page.getByRole("button", { name: "规格线稿", exact: true }).waitFor();
+		await page.getByRole("button", { name: "保存并进入设计稿确认 →" }).click();
+		await page.waitForURL(/\/canvas\?projectId=/);
+		const projectId = new URL(page.url()).searchParams.get("projectId");
+
+		// Confirm unified tab names on /canvas too
+		await page.getByRole("button", { name: "实缝效果", exact: true }).waitFor();
+		await page.getByRole("button", { name: "规格线稿", exact: true }).waitFor();
+
+		// Switch label bg to dark moss green (#536457)
+		const bgSaved = page.waitForResponse((res) =>
+			res.request().method() === "PATCH" && res.url().includes("/content") &&
+			res.request().postDataJSON().content.canvasVisual?.baseColor === "#536457");
+		await page.getByRole("button", { name: "底色：苔绿" }).click();
+		assert.equal((await bgSaved).status(), 200);
+
+		// Insert dashed divider ("虚线") and confirm it does NOT inherit hardcoded dark ink color
+		const lineBtn = page.getByRole("button", { name: /虚线/ }).first();
+		const lineSaved = page.waitForResponse((res) =>
+			res.request().method() === "PATCH" && res.url().includes("/content") &&
+			Object.values(res.request().postDataJSON().content.presetIconBySlot ?? {}).includes("line_dotted"));
+		await lineBtn.click();
+		assert.equal((await lineSaved).status(), 200);
+
+		// Toolbar shows color picker for selected presetIcon element
+		const toolbar = page.locator("[data-preset-icon-color-toolbar]");
+		await toolbar.waitFor();
+		const colorLineSaved = page.waitForResponse((res) =>
+			res.request().method() === "PATCH" && res.url().includes("/content") &&
+			Object.values(res.request().postDataJSON().content.presetIconColors ?? {}).some((v) => String(v).toLowerCase() === "#a24f3f"));
+		await toolbar.getByRole("button", { name: /砖红/ }).click();
+		assert.equal((await colorLineSaved).status(), 200);
+
+		// Verify divider custom color exports into factory SVG
+		const bundle = await (await worker.dispatchFetch(`${origin}/api/projects/${projectId}`)).json();
+		const itemId = bundle.items[0].id;
+		const svgRes = await worker.dispatchFetch(`${origin}/api/projects/${projectId}/items/${itemId}/artwork.svg`);
+		assert.equal(svgRes.status, 200);
+		const svg = await svgRes.text();
+		assert.match(svg, /stroke="#a24f3f"/i);
+
+		// Clicking "跟随标面" clears the override
+		const resetSaved = page.waitForResponse((res) =>
+			res.request().method() === "PATCH" && res.url().includes("/content") &&
+			Object.keys(res.request().postDataJSON().content.presetIconColors ?? {}).length === 0);
+		await toolbar.getByRole("button", { name: "跟随标面" }).click();
+		assert.equal((await resetSaved).status(), 200);
+
+		// Confirm divider inherits light foreground color on dark bg (NOT #252422 ink)
+		const lineColor = await page.locator('[data-canvas-active] [data-canvas-element^="presetIcon:"] span').first().evaluate((el) =>
+			getComputedStyle(el).borderTopColor);
+		assert.notEqual(lineColor, "rgb(37, 36, 34)", `divider must inherit light color on dark bg, got ${lineColor}`);
+		assert.deepEqual(pageErrors, []);
+	} finally {
+		await page.close();
+	}
+});
+
 
 
 

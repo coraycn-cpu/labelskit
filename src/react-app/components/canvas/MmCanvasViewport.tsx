@@ -38,6 +38,7 @@ import type { ProductTypeSpec } from "../../../shared/product-types";
 import { getProductTypeSpec } from "../../../shared/product-types";
 import {
 	DEFAULT_TEXT_STYLE,
+	TEXT_COLOR_SWATCHES,
 	resolveTextStyle,
 	type TextStyle,
 	type TextStyleField,
@@ -49,6 +50,7 @@ import {
 	freeTextSlotFontSizeMm,
 	isPresetIconElementKey,
 	isTextSlotElementKey,
+	presetIconSlotIdFromElementKey,
 	resolveCanvasElements,
 	textSlotIdFromElementKey,
 	type CanvasElementKey,
@@ -691,6 +693,73 @@ export function MmCanvasViewport({
 							/>
 						) : null}
 					</div>
+				) : selectedItem &&
+				  selectedCanvasElement &&
+				  isPresetIconElementKey(selectedCanvasElement) ? (
+					(() => {
+						const slotId = presetIconSlotIdFromElementKey(selectedCanvasElement);
+						const activeColor = selectedItem.content.presetIconColors?.[slotId];
+						return (
+							<div
+								data-preset-icon-color-toolbar
+								className="flex shrink-0 items-center gap-1.5"
+							>
+								<span className="text-[11px] text-brown">图标颜色</span>
+								{TEXT_COLOR_SWATCHES.map((s) => {
+									const isActive =
+										activeColor?.toLowerCase() === s.value.toLowerCase();
+									return (
+										<button
+											key={s.value}
+											type="button"
+											title={`图标颜色：${s.label}`}
+											aria-label={`图标颜色：${s.label}`}
+											aria-pressed={isActive}
+											className={`h-4 w-4 cursor-pointer rounded-sm border ${
+												isActive
+													? "border-brick ring-1 ring-brick"
+													: "border-line hover:border-brown"
+											}`}
+											style={{ backgroundColor: s.value }}
+											onClick={() =>
+												onItemContentChange(selectedItem.id, {
+													presetIconColors: { [slotId]: s.value },
+												})
+											}
+										/>
+									);
+								})}
+								<input
+									type="color"
+									aria-label="图标自定义颜色"
+									className="h-4 w-6 cursor-pointer border border-line bg-transparent p-0"
+									value={
+										activeColor && /^#[0-9A-Fa-f]{6}$/.test(activeColor)
+											? activeColor
+											: "#252422"
+									}
+									onChange={(e) =>
+										onItemContentChange(selectedItem.id, {
+											presetIconColors: { [slotId]: e.target.value },
+										})
+									}
+								/>
+								{activeColor ? (
+									<button
+										type="button"
+										onClick={() =>
+											onItemContentChange(selectedItem.id, {
+												presetIconColors: { [slotId]: "" },
+											})
+										}
+										className="cursor-pointer rounded-[var(--radius-sm)] border border-line bg-paper px-1.5 py-0.5 text-[11px] text-brown hover:border-brown hover:text-ink"
+									>
+										跟随标面
+									</button>
+								) : null}
+							</div>
+						);
+					})()
 				) : (
 					<span className="truncate text-[11px] text-brown/75">
 						点击画布元素可居中或调样式；双击编辑；方向键微调，Delete 删除

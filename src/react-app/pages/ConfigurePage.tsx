@@ -1555,25 +1555,27 @@ export function ConfigurePage() {
 						<div className="flex gap-1 border-b border-line bg-linen p-1">
 							<button
 								type="button"
+								aria-pressed={previewMode === "physical"}
 								onClick={() => setPreviewMode("physical")}
-								className={`flex-1 cursor-pointer rounded-[var(--radius-sm)] py-2 text-[length:var(--text-mark)] font-medium ${
+								className={`flex-1 cursor-pointer rounded-[var(--radius-sm)] py-2 text-[length:var(--text-mark)] font-medium transition-colors ${
 									previewMode === "physical"
-										? "bg-paper text-ink shadow-xs"
+										? "bg-brick text-paper"
 										: "text-brown hover:text-ink"
 								}`}
 							>
-								实物感预览
+								实缝效果
 							</button>
 							<button
 								type="button"
+								aria-pressed={previewMode === "schematic"}
 								onClick={() => setPreviewMode("schematic")}
-								className={`flex-1 cursor-pointer rounded-[var(--radius-sm)] py-2 text-[length:var(--text-mark)] font-medium ${
+								className={`flex-1 cursor-pointer rounded-[var(--radius-sm)] py-2 text-[length:var(--text-mark)] font-medium transition-colors ${
 									previewMode === "schematic"
-										? "bg-paper text-ink shadow-xs"
+										? "bg-brick text-paper"
 										: "text-brown hover:text-ink"
 								}`}
 							>
-								工艺尺寸图 (mm)
+								规格线稿
 							</button>
 						</div>
 
@@ -1705,7 +1707,7 @@ export function ConfigurePage() {
 										viewBox={`0 0 ${svgW} ${svgH}`}
 										className="h-auto w-full max-w-[340px]"
 										role="img"
-										aria-label="工艺尺寸图"
+										aria-label="规格线稿"
 									>
 										<defs>
 											<clipPath id="cfg-label-clip">

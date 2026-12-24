@@ -8,6 +8,7 @@ import { CanvasSymbolSvg, CareSymbolSvg } from "./CareSymbolSvg";
 interface Props {
 	presetIconId: string;
 	className?: string;
+	color?: string;
 }
 
 function LineGlyph({ def }: { def: PresetIconDefinition }) {
@@ -35,8 +36,9 @@ function LineGlyph({ def }: { def: PresetIconDefinition }) {
 	);
 }
 
-export function PresetIconGlyph({ presetIconId, className = "" }: Props) {
+export function PresetIconGlyph({ presetIconId, className = "", color }: Props) {
 	const def = findPresetIconDefinition(presetIconId);
+	const colorStyle = color ? { color } : undefined;
 	if (!def) {
 		return (
 			<span className={`text-[8px] text-brown ${className}`}>?</span>
@@ -45,7 +47,8 @@ export function PresetIconGlyph({ presetIconId, className = "" }: Props) {
 	if (def.category === "line") {
 		return (
 			<div
-				className={`flex h-full w-full items-center justify-center text-ink ${className}`}
+				className={`flex h-full w-full items-center justify-center ${className}`}
+				style={colorStyle}
 				title={def.label}
 			>
 				<LineGlyph def={def} />
@@ -56,6 +59,7 @@ export function PresetIconGlyph({ presetIconId, className = "" }: Props) {
 		return (
 			<div
 				className={`flex h-full w-full items-center justify-center ${className}`}
+				style={colorStyle}
 				title={def.label}
 			>
 				<CanvasSymbolSvg
@@ -70,6 +74,7 @@ export function PresetIconGlyph({ presetIconId, className = "" }: Props) {
 		return (
 			<div
 				className={`flex h-full w-full items-center justify-center ${className}`}
+				style={colorStyle}
 				title={def.label}
 			>
 				<CareSymbolSvg
@@ -83,6 +88,7 @@ export function PresetIconGlyph({ presetIconId, className = "" }: Props) {
 	return (
 		<div
 			className={`flex h-full w-full items-center justify-center text-center text-[0.55em] font-medium leading-tight ${className}`}
+			style={colorStyle}
 			title={def.label}
 		>
 			{def.glyph}

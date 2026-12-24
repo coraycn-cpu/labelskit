@@ -38,8 +38,8 @@ export function LiteEditorBar({
 			<div className="flex rounded-[var(--radius-sm)] border border-line p-0.5">
 				{(
 					[
-						["spec", "规格线稿"],
 						["sewn", "实缝效果"],
+						["spec", "规格线稿"],
 					] as const
 				).map(([id, label]) => (
 					<button
