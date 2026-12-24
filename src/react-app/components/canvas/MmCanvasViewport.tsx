@@ -142,20 +142,6 @@ function mmToPx(mm: number): number {
 	return mm * CANVAS_PX_PER_MM;
 }
 
-function hasFoldLine(foldMethod: string): boolean {
-	return /中折|对折/.test(foldMethod) && !/两端折|端折/.test(foldMethod);
-}
-
-function hasEndFoldZones(
-	foldMethod: string,
-	materialType: DesignItemRecord["materialType"],
-): boolean {
-	return (
-		materialType === "double_end_main_label" &&
-		/两端折|端折/.test(foldMethod)
-	);
-}
-
 export function MmCanvasViewport({
 	items,
 	viewMode,
@@ -1551,53 +1537,8 @@ function CanvasLabelItem({
 					/>
 				</>
 			) : null}
-			{showGuides &&
-			selected &&
-			allowContentEdit &&
-			previewMode === "sewn" ? (
-				<div
-					className="pointer-events-none absolute border border-dashed border-line/40"
-					style={{
-						left: mmToPx(editableRegion.left),
-						top: mmToPx(editableRegion.top),
-						width: mmToPx(editableRegion.width),
-						height: mmToPx(editableRegion.height),
-					}}
-					aria-hidden
-				/>
-			) : null}
 			{showGuides && previewMode === "sewn" ? (
 				<>
-					{hasEndFoldZones(p.foldMethod, item.materialType) &&
-					(p.foldBackMm ?? 0) > 0 ? (
-						<>
-							<div
-								className="pointer-events-none absolute bottom-0 top-0 border-r border-dashed border-line/45"
-								style={{
-									left: mmToPx(p.foldBackMm ?? 0),
-								}}
-								aria-hidden
-							/>
-							<div
-								className="pointer-events-none absolute bottom-0 top-0 border-l border-dashed border-line/45"
-								style={{
-									right: mmToPx(p.foldBackMm ?? 0),
-								}}
-								aria-hidden
-							/>
-						</>
-					) : null}
-					{hasFoldLine(p.foldMethod) ? (
-						<div
-							data-guide-handle={guidesEditable ? "fold" : undefined}
-							role={guidesEditable ? "slider" : undefined}
-							aria-label={`折线 ${Math.round(p.foldLineRatio * h * 10) / 10} mm`}
-							title={`折线 ${Math.round(p.foldLineRatio * h * 10) / 10} mm`}
-							onPointerDown={(e) => startGuideDrag(e, "fold")}
-							className={`absolute inset-x-0 -mt-2 h-4 border-t border-dashed border-line/45 ${guidesEditable ? "cursor-row-resize" : "pointer-events-none"}`}
-							style={{ top: `${p.foldLineRatio * 100}%` }}
-						/>
-					) : null}
 					{(() => {
 						const edge = sewGuideEdgeForFix(
 							p.wovenTaxonomy?.fixMethod ??
@@ -1610,7 +1551,7 @@ function CanvasLabelItem({
 						const label = `车缝边偏移 ${Math.round(p.sewGuideOffsetMm * 10) / 10} mm`;
 						const drag = guidesEditable && (edge === "top" || edge === "bottom" || edge === "left" || edge === "right");
 						const handle = drag ? "sew" : undefined;
-						const lineClass = `absolute border-dashed border-line/50 ${drag ? "" : "pointer-events-none"}`;
+						const lineClass = `absolute border-dashed ${darkLabel ? "border-paper/45" : "border-ink/25"} ${drag ? "" : "pointer-events-none"}`;
 						if (edge === "both_ends" || edge === "four") {
 							return (
 								<>

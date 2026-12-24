@@ -1261,6 +1261,57 @@ test("browser: canvas conflict guardrails auto-invert text on base color change,
 	}
 });
 
+test("browser: sewn mode hides editable/fold dashed guides (keeps stitch lines), overlap warning triggers, and proof shows risk summary", { timeout: 45_000 }, async () => {
+	const page = await newPage();
+	const pageErrors = [];
+	page.on("pageerror", (err) => pageErrors.push(err.message));
+	try {
+		await page.goto(`${origin}/configure?scene=main`);
+		await page.getByRole("button", { name: "保存并进入设计稿确认 →" }).click();
+		await page.waitForURL(/\/canvas\?projectId=/);
+		const projectId = new URL(page.url()).searchParams.get("projectId");
+		const active = page.locator("[data-canvas-active]");
+		await active.waitFor();
+
+		// 1. Sewn mode hides inner dashed editable box & fold lines, keeps stitch line handle(s)
+		await page.getByRole("button", { name: "实缝效果", exact: true }).click();
+		assert.equal(await active.locator('[aria-label^="可编辑区"]').count(), 0);
+		assert.equal(await active.locator('[data-guide-handle="fold"]').count(), 0);
+
+		// Spec mode restores editable region dashed box
+		await page.getByRole("button", { name: "规格线稿", exact: true }).click();
+		assert.equal(await active.locator('[aria-label^="可编辑区"]').count(), 1);
+
+		// 2. Center both logoText and subtitle vertically so they overlap cleanly
+		await active.locator('[data-canvas-element="logoText"]').click();
+		const c1 = page.waitForResponse((res) =>
+			res.request().method() === "PATCH" && res.url().includes("/content"));
+		await page.getByRole("button", { name: "垂直居中", exact: true }).click();
+		assert.equal((await c1).status(), 200);
+
+		await active.locator('[data-canvas-element="text:subtitle"]').click();
+		const c2 = page.waitForResponse((res) =>
+			res.request().method() === "PATCH" && res.url().includes("/content"));
+		await page.getByRole("button", { name: "垂直居中", exact: true }).click();
+		assert.equal((await c2).status(), 200);
+
+		const banner = page.locator("[data-canvas-conflicts-banner]");
+		await banner.waitFor();
+		assert.match((await banner.textContent()) ?? "", /明显重叠/);
+
+		// 3. Proof page shows pre-submit risk summary with link back to canvas
+		await page.goto(`${origin}/proof/${projectId}`);
+		const summary = page.locator("[data-proof-conflicts-summary]");
+		await summary.waitFor();
+		assert.match((await summary.textContent()) ?? "", /明显重叠/);
+		assert.equal(await summary.getByRole("link", { name: "返回画板修改" }).count(), 1);
+		assert.deepEqual(pageErrors, []);
+	} finally {
+		await page.close();
+	}
+});
+
+
 
 
 

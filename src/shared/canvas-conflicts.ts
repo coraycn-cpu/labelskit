@@ -14,7 +14,11 @@ import type { DesignItemRecord } from "./design";
 import type { ItemContent } from "./item-content";
 import type { TextStyle, TextStyleField } from "./text-styles";
 
-export type CanvasConflictCode = "low_contrast" | "font_too_small" | "outside_region";
+export type CanvasConflictCode =
+	| "low_contrast"
+	| "font_too_small"
+	| "outside_region"
+	| "element_overlap";
 
 export interface CanvasConflict {
 	code: CanvasConflictCode;
@@ -218,6 +222,7 @@ export function detectCanvasConflicts(item: DesignItemRecord): CanvasConflict[] 
 			hasLogoImage,
 		);
 		const outsideKeys: string[] = [];
+		const visibleRects: Array<[string, { xMm: number; yMm: number; widthMm: number; heightMm: number }]> = [];
 		for (const [key, rect] of Object.entries(elements)) {
 			if (dismissed.has(key)) continue;
 			if (isTextSlotElementKey(key)) {
@@ -228,6 +233,7 @@ export function detectCanvasConflicts(item: DesignItemRecord): CanvasConflict[] 
 				const slotId = presetIconSlotIdFromElementKey(key);
 				if (!c.presetIconBySlot?.[slotId]) continue;
 			}
+			visibleRects.push([key, rect]);
 			if (elementRectOutsideEditableRegion(rect, region.width, region.height, 0.2)) {
 				outsideKeys.push(key);
 			}
@@ -237,6 +243,31 @@ export function detectCanvasConflicts(item: DesignItemRecord): CanvasConflict[] 
 				code: "outside_region",
 				message: `有 ${outsideKeys.length} 处元素超出虚线可印安全区，可能被折边或车缝压住。`,
 				elementKeys: outsideKeys,
+			});
+		}
+
+		const overlappingKeys = new Set<string>();
+		for (let i = 0; i < visibleRects.length; i += 1) {
+			const [keyA, a] = visibleRects[i];
+			const areaA = Math.max(0.01, a.widthMm * a.heightMm);
+			for (let j = i + 1; j < visibleRects.length; j += 1) {
+				const [keyB, b] = visibleRects[j];
+				const overlapW = Math.min(a.xMm + a.widthMm, b.xMm + b.widthMm) - Math.max(a.xMm, b.xMm);
+				const overlapH = Math.min(a.yMm + a.heightMm, b.yMm + b.heightMm) - Math.max(a.yMm, b.yMm);
+				if (overlapW <= 0 || overlapH <= 0) continue;
+				const interArea = overlapW * overlapH;
+				const minArea = Math.min(areaA, Math.max(0.01, b.widthMm * b.heightMm));
+				if (interArea / minArea >= 0.3) {
+					overlappingKeys.add(keyA);
+					overlappingKeys.add(keyB);
+				}
+			}
+		}
+		if (overlappingKeys.size > 0) {
+			conflicts.push({
+				code: "element_overlap",
+				message: `有 ${overlappingKeys.size} 处文字或图标发生明显重叠，成品可能压字，请拖动调整位置。`,
+				elementKeys: [...overlappingKeys],
 			});
 		}
 	}
