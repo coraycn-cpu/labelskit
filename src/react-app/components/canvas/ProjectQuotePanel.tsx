@@ -31,6 +31,7 @@ interface ProjectQuotePanelProps {
 	productSpecs?: Partial<Record<MaterialType, ProductTypeSpec>>;
 	waitingForDesignSave?: boolean;
 	canSubmitNow?: () => boolean;
+	onConfirmAllParams?: () => void;
 	onSubmitted: (bundle: ProjectBundleResponse) => void;
 }
 
@@ -40,6 +41,7 @@ export function ProjectQuotePanel({
 	productSpecs,
 	waitingForDesignSave = false,
 	canSubmitNow,
+	onConfirmAllParams,
 	onSubmitted,
 }: ProjectQuotePanelProps) {
 	const [open, setOpen] = useState(false);
@@ -141,9 +143,21 @@ export function ProjectQuotePanel({
 					提交新人工工单前，请填写这些洗标的实际成分：{missingComposition.map((item) => item.name).join("、")}。
 				</p>
 			) : quote.lockBlockedReason && quote.status === "partial_pending" ? (
-				<p className="mt-1 text-[length:var(--text-mark)] text-brick">
-					{quote.lockBlockedReason}
-				</p>
+				<div className="mt-1 flex flex-wrap items-center gap-2">
+					<p className="text-[length:var(--text-mark)] text-brick">
+						{quote.lockBlockedReason}
+					</p>
+					{onConfirmAllParams ? (
+						<button
+							type="button"
+							disabled={waitingForDesignSave}
+							onClick={onConfirmAllParams}
+							className="rounded-[var(--radius-sm)] border border-brown px-2 py-0.5 text-[length:var(--text-mark)] text-brown hover:border-brick hover:text-brick disabled:opacity-40"
+						>
+							一键确认全部规格
+						</button>
+					) : null}
+				</div>
 			) : null}
 			{submitNote ? (
 				<p className="mt-1 text-[length:var(--text-mark)] text-moss">

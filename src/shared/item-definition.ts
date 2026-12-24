@@ -198,7 +198,7 @@ function customerContentGaps(
 			}
 			break;
 		case "single_end_size_label":
-			if (!customerProvidedText(content, "sizeLabel")) {
+			if (!effectiveContentText(content, "sizeLabel")) {
 				gaps.push({
 					side: "customer",
 					code: "size_label",

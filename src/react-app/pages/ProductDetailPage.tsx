@@ -30,6 +30,7 @@ import {
 	createProjectFromSuite,
 	explainProjectError,
 	fetchProjectBundle,
+	patchDesignItemParams,
 } from "../lib/projects-api";
 
 type DetailPayload =
@@ -192,6 +193,18 @@ export function ProductDetailPage() {
 				logoDataUrl: draft.logoDataUrl,
 				logoFileName: draft.logoFileName,
 			});
+			// 套装预设已由工厂标准化材质/尺寸/工艺/车缝位，进画板默认视为已确认。
+			const allConfirmed = {
+				material: true,
+				dimensions: true,
+				process: true,
+				sewPlacement: true,
+			};
+			for (const item of bundle.items) {
+				await patchDesignItemParams(result.project.id, item.id, {
+					paramConfirmations: allConfirmed,
+				});
+			}
 			navigate(`/canvas?projectId=${result.project.id}`);
 		} catch (err: unknown) {
 			setSubmitError(
@@ -232,6 +245,14 @@ export function ProductDetailPage() {
 				brandName,
 				logoDataUrl: draft.logoDataUrl,
 				logoFileName: draft.logoFileName,
+			});
+			await patchDesignItemParams(result.project.id, result.firstItem.id, {
+				paramConfirmations: {
+					material: true,
+					dimensions: true,
+					process: true,
+					sewPlacement: true,
+				},
 			});
 			navigate(`/canvas?projectId=${result.project.id}`);
 		} catch (err: unknown) {

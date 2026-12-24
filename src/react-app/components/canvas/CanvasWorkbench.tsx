@@ -649,6 +649,17 @@ export function CanvasWorkbench({
 				productSpecs={productTypeSpecs}
 				waitingForDesignSave={saveState !== "saved" || adding}
 				canSubmitNow={projectIsSaved}
+				onConfirmAllParams={() => {
+					const allConfirmed = {
+						material: true,
+						dimensions: true,
+						process: true,
+						sewPlacement: true,
+					};
+					for (const item of bundleRef.current.items) {
+						updateItemParams(item.id, { paramConfirmations: allConfirmed });
+					}
+				}}
 				onSubmitted={(partial) =>
 					update((prev) => ({ ...prev, project: partial.project }))
 				}
