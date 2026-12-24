@@ -189,6 +189,9 @@ test("首页选齐后三标同屏，整标、平移和标内元素各自写入�
 			assert.ok(box.y >= viewport.y && box.y + box.height <= viewport.y + viewport.height);
 		}
 		const original = await readUi(page, projectId);
+		assert.equal(original.viewport.panX, 0);
+		assert.equal(original.viewport.panY, 0);
+		assert.equal(await page.getByText("实物案例（空白标）").count(), 0);
 		await drag(page, surface.locator("[data-item-move-handle]").nth(1), 24, 21);
 		const moved = await readUi(page, projectId);
 		assert.equal(moved.viewport.panX, original.viewport.panX);
@@ -214,6 +217,16 @@ test("首页选齐后三标同屏，整标、平移和标内元素各自写入�
 		assert.deepEqual(edited.viewport, panned.viewport);
 		assert.deepEqual(edited.itemPositions, panned.itemPositions);
 		assert.equal(await surface.locator("[data-canvas-item]").count(), 3);
+
+		await page.getByRole("button", { name: "＋", exact: true }).click();
+		const zoomed = await readUi(page, projectId);
+		assert.ok(zoomed.viewport.zoom > edited.viewport.zoom);
+		assert.equal(zoomed.viewport.panX, 0);
+		assert.equal(zoomed.viewport.panY, 0);
+		await page.getByRole("button", { name: "适应全部", exact: true }).click();
+		const refit = await readUi(page, projectId);
+		assert.equal(refit.viewport.panX, 0);
+		assert.equal(refit.viewport.panY, 0);
 
 		await page.getByRole("button", { name: "预览生产工单" }).click();
 		const downloadEvent = page.waitForEvent("download");
@@ -588,6 +601,10 @@ test("快速配置单标（100件+暗底+副标+上传图+自由文字+改底色
 		const surface = page.getByRole("application", { name: "毫米画板" });
 		const active = surface.locator("[data-canvas-active]");
 		await active.waitFor();
+		const initialUi = await readUi(page, projectId);
+		assert.equal(initialUi.viewport.panX, 0);
+		assert.equal(initialUi.viewport.panY, 0);
+		assert.ok(initialUi.viewport.zoom > 1.55, `expected single-label zoom > 1.55, got ${initialUi.viewport.zoom}`);
 
 		assert.match(await active.textContent(), /CANVAS AUDIT/);
 		assert.match(await active.textContent(), /EST\. 2026/);

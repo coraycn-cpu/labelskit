@@ -1,4 +1,8 @@
-import { CANVAS_PX_PER_MM, type CanvasItemPosition } from "../../shared/canvas-ui";
+import {
+	CANVAS_FIT_MAX_ZOOM,
+	CANVAS_PX_PER_MM,
+	type CanvasItemPosition,
+} from "../../shared/canvas-ui";
 import type { DesignItemRecord } from "../../shared/design";
 import { SUITE_ROLE_ORDER, suiteRoleFor } from "../../shared/suite-roles";
 
@@ -47,6 +51,7 @@ export function fitWorkbenchItems(
 	positions: Record<string, CanvasItemPosition>,
 	view: { width: number; height: number },
 	showDimensions: boolean,
+	opts?: { lockOrigin?: boolean },
 ) {
 	if (!items.length || view.width <= 0 || view.height <= 0) return null;
 	const content = items.map((item) => {
@@ -58,13 +63,29 @@ export function fitWorkbenchItems(
 		] as const;
 	});
 	const s = CANVAS_PX_PER_MM;
-	const left = Math.min(...content.map((box) => box[0])) * s;
-	const top = Math.min(...content.map((box) => box[1])) * s;
+	const minLeftMm = Math.min(...content.map((box) => box[0]));
+	const minTopMm = Math.min(...content.map((box) => box[1]));
 	const right = Math.max(...content.map((box) => box[2])) * s;
 	const bottom = Math.max(...content.map((box) => box[3])) * s;
-	const zoom = Math.min(1.55,
-		view.width * 0.82 / Math.max(1, right - left),
-		view.height * 0.76 / Math.max(1, bottom - top));
+	if (opts?.lockOrigin !== false && minLeftMm >= 0 && minTopMm >= 0) {
+		const zoom = Math.min(
+			CANVAS_FIT_MAX_ZOOM,
+			(view.width * 0.94) / Math.max(1, right),
+			(view.height * 0.9) / Math.max(1, bottom),
+		);
+		return {
+			zoom,
+			panX: 0,
+			panY: 0,
+		};
+	}
+	const left = minLeftMm * s;
+	const top = minTopMm * s;
+	const zoom = Math.min(
+		CANVAS_FIT_MAX_ZOOM,
+		(view.width * 0.82) / Math.max(1, right - left),
+		(view.height * 0.76) / Math.max(1, bottom - top),
+	);
 	return {
 		zoom,
 		panX: Math.round(view.width / 2 - (left + right) * zoom / 2),

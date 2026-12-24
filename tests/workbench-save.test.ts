@@ -113,8 +113,33 @@ test("packs new labels without moving a manually arranged label and fits actual 
 	const view = { width: 300, height: 420 };
 	const fit = fitWorkbenchItems(items, positions, view, true);
 	expect(fit).not.toBeNull();
+	expect(fit!.panX).toBe(0);
+	expect(fit!.panY).toBe(0);
 	for (const i of items) {
 		expect(positions[i.id].xMm * 5 * fit!.zoom + fit!.panX).toBeGreaterThan(0);
 		expect((positions[i.id].xMm + i.params.finishedWidthMm) * 5 * fit!.zoom + fit!.panX).toBeLessThan(view.width);
 	}
+});
+
+test("single small label auto-fits above 155% anchored at origin while lockOrigin=false focuses offset item", () => {
+	const main = item("main", "single_end_main_label");
+	main.params.finishedWidthMm = 50;
+	main.params.finishedHeightMm = 15;
+	const positions = { main: { xMm: 12, yMm: 14 } };
+	const desktop = { width: 900, height: 600 };
+	const fitSingle = fitWorkbenchItems([main], positions, desktop, true);
+	expect(fitSingle).not.toBeNull();
+	expect(fitSingle!.panX).toBe(0);
+	expect(fitSingle!.panY).toBe(0);
+	expect(fitSingle!.zoom).toBeGreaterThan(1.55);
+	expect(fitSingle!.zoom).toBeLessThanOrEqual(3);
+
+	const offsetItem = item("care", "single_end_care_label");
+	const offsetPos = { care: { xMm: 140, yMm: 20 } };
+	const focused = fitWorkbenchItems([offsetItem], offsetPos, desktop, true, { lockOrigin: false });
+	expect(focused).not.toBeNull();
+	const leftPx = offsetPos.care.xMm * 5 * focused!.zoom + focused!.panX;
+	const rightPx = (offsetPos.care.xMm + offsetItem.params.finishedWidthMm) * 5 * focused!.zoom + focused!.panX;
+	expect(leftPx).toBeGreaterThan(0);
+	expect(rightPx).toBeLessThan(desktop.width);
 });

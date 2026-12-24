@@ -7,6 +7,7 @@ import {
 } from "react";
 import type { DesignItemParams, DesignItemRecord } from "../../../shared/design";
 import {
+	CANVAS_MAX_ZOOM,
 	CANVAS_PX_PER_MM,
 	CANVAS_RULER_PX,
 	type CanvasItemPosition,
@@ -238,8 +239,11 @@ export function MmCanvasViewport({
 			if (dragRef.current || !e.deltaY || isCanvasControl(e.target)) return;
 			e.preventDefault();
 			const delta = e.deltaY > 0 ? -0.08 : 0.08;
-			const nextZoom = Math.min(3, Math.max(Math.min(0.1, zoom), zoom + delta * zoom));
-			onViewportChange({ zoom: nextZoom });
+			const nextZoom = Math.min(
+				CANVAS_MAX_ZOOM,
+				Math.max(Math.min(0.1, zoom), zoom + delta * zoom),
+			);
+			onViewportChange({ zoom: nextZoom, panX: 0, panY: 0 });
 		};
 		el.addEventListener("wheel", onWheelNative, { passive: false });
 		return () => el.removeEventListener("wheel", onWheelNative);
@@ -353,7 +357,7 @@ export function MmCanvasViewport({
           ${mmToPx(25) * zoom}px ${mmToPx(25) * zoom}px,
           ${mmToPx(25) * zoom}px ${mmToPx(25) * zoom}px
         `,
-				backgroundPosition: `${panX + CANVAS_RULER_PX}px ${panY + CANVAS_RULER_PX}px`,
+				backgroundPosition: `${panX}px ${panY}px`,
 			}
 		: undefined;
 
@@ -394,10 +398,12 @@ export function MmCanvasViewport({
 			<div className="relative isolate min-h-0 flex-1 overflow-hidden bg-paper">
 				{/* Rulers live inside the content column (above canvas, clear of side rails). */}
 				<div
-					className="pointer-events-none absolute left-0 top-0 z-20 border-b border-r border-line bg-linen"
+					className="pointer-events-none absolute left-0 top-0 z-20 flex items-center justify-center border-b border-r border-line bg-linen text-[9px] text-brown/65"
 					style={{ width: CANVAS_RULER_PX, height: CANVAS_RULER_PX }}
 					aria-hidden
-				/>
+				>
+					mm
+				</div>
 				<div
 					className="pointer-events-none absolute right-0 top-0 z-20 border-b border-line bg-linen/95"
 					style={{ left: CANVAS_RULER_PX, height: CANVAS_RULER_PX }}
@@ -538,10 +544,13 @@ function HorizontalRuler({
 	zoom: number;
 	panX: number;
 }) {
-	const step = zoom >= 0.6 ? 5 : 10;
-	const major = zoom >= 0.45 ? 25 : 50;
+	const step = zoom >= 2.2 ? 1 : zoom >= 0.6 ? 5 : 10;
+	const major = zoom >= 1.2 ? 10 : zoom >= 0.45 ? 25 : 50;
+	const pxPerMm = CANVAS_PX_PER_MM * Math.max(zoom, 0.01);
+	const startMm = Math.max(-200, Math.floor((-40 - panX) / pxPerMm / step) * step);
+	const endMm = Math.min(1200, Math.ceil((2400 - panX) / pxPerMm / step) * step);
 	const ticks: { mm: number; px: number }[] = [];
-	for (let mm = -100; mm <= 600; mm += step) {
+	for (let mm = startMm; mm <= endMm; mm += step) {
 		const px = panX + mmToPx(mm) * zoom;
 		if (px < -40 || px > 2400) continue;
 		ticks.push({ mm, px });
@@ -578,10 +587,13 @@ function VerticalRuler({
 	zoom: number;
 	panY: number;
 }) {
-	const step = zoom >= 0.6 ? 5 : 10;
-	const major = zoom >= 0.45 ? 25 : 50;
+	const step = zoom >= 2.2 ? 1 : zoom >= 0.6 ? 5 : 10;
+	const major = zoom >= 1.2 ? 10 : zoom >= 0.45 ? 25 : 50;
+	const pxPerMm = CANVAS_PX_PER_MM * Math.max(zoom, 0.01);
+	const startMm = Math.max(-200, Math.floor((-40 - panY) / pxPerMm / step) * step);
+	const endMm = Math.min(1200, Math.ceil((2400 - panY) / pxPerMm / step) * step);
 	const ticks: { mm: number; px: number }[] = [];
-	for (let mm = -100; mm <= 600; mm += step) {
+	for (let mm = startMm; mm <= endMm; mm += step) {
 		const px = panY + mmToPx(mm) * zoom;
 		if (px < -40 || px > 2400) continue;
 		ticks.push({ mm, px });
@@ -601,7 +613,9 @@ function VerticalRuler({
 					}}
 				>
 					{mm % major === 0 ? (
-						<span className="absolute right-4 -top-1.5 whitespace-nowrap leading-none">
+						<span
+							className={`absolute right-4 whitespace-nowrap leading-none ${px < 8 ? "top-0.5" : "-top-1.5"}`}
+						>
 							{mm}
 						</span>
 					) : null}
