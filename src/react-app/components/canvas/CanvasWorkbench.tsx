@@ -18,6 +18,11 @@ import {
 } from "../../../shared/garment-fabric-apply";
 import type { GarmentFabricPreset } from "../../../shared/garment-fabric-presets";
 import { newCareIssues, type CareIssue } from "../../../shared/care-validation";
+import {
+	buildContrastAutoFixPatch,
+	detectCanvasConflicts,
+	resolveItemBaseColor,
+} from "../../../shared/canvas-conflicts";
 import type { ProductTypeSpec } from "../../../shared/product-types";
 import {
 	ALL_PRODUCT_TYPES,
@@ -616,14 +621,16 @@ export function CanvasWorkbench({
 							onPreviewModeChange={(mode) =>
 								patchUi({ previewMode: mode })
 							}
-							onBaseColorChange={(baseColor) =>
+							onBaseColorChange={(baseColor) => {
+								const contrastFix = buildContrastAutoFixPatch(selectedItem, baseColor);
 								updateItemContent(selectedItem.id, {
+									...contrastFix,
 									canvasVisual: {
 										...(selectedItem.content.canvasVisual ?? {}),
 										baseColor,
 									},
-								})
-							}
+								});
+							}}
 							onBorderFrameChange={(borderFrame) =>
 								updateItemContent(selectedItem.id, {
 									canvasVisual: {
@@ -642,6 +649,45 @@ export function CanvasWorkbench({
 							) : null}
 						</div>
 					) : null}
+					{selectedItem
+						? (() => {
+								const conflicts = detectCanvasConflicts(selectedItem);
+								if (conflicts.length === 0) return null;
+								const hasContrastConflict = conflicts.some(
+									(c) => c.code === "low_contrast",
+								);
+								return (
+									<div
+										data-canvas-conflicts-banner
+										role="status"
+										className="flex flex-wrap items-center justify-between gap-2 border-b border-brick/30 bg-brick/5 px-3 py-1.5 text-[length:var(--text-mark)] text-brick"
+									>
+										<ul className="space-y-0.5">
+											{conflicts.map((c) => (
+												<li key={c.code}>⚠ {c.message}</li>
+											))}
+										</ul>
+										{hasContrastConflict ? (
+											<button
+												type="button"
+												onClick={() => {
+													const fix = buildContrastAutoFixPatch(
+														selectedItem,
+														resolveItemBaseColor(selectedItem),
+													);
+													if (Object.keys(fix).length > 0) {
+														updateItemContent(selectedItem.id, fix);
+													}
+												}}
+												className="shrink-0 cursor-pointer rounded-[var(--radius-sm)] border border-brick bg-paper px-2.5 py-1 text-[length:var(--text-mark)] font-medium text-brick hover:bg-brick hover:text-paper"
+											>
+												一键调整对比色
+											</button>
+										) : null}
+									</div>
+								);
+							})()
+						: null}
 					<div ref={canvasFrame} className="relative flex min-h-[420px] flex-1">
 					<MmCanvasViewport
 						items={bundle.items}
