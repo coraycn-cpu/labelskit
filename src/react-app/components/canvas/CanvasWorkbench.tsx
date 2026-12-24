@@ -30,7 +30,9 @@ import type {
 	ProjectBundleResponse,
 } from "../../../shared/design";
 import {
+	CANVAS_MAX_ZOOM,
 	CANVAS_RULER_PX,
+	CANVAS_TOOLBAR_PX,
 	type CanvasItemPosition,
 	type CanvasUiState,
 } from "../../../shared/canvas-ui";
@@ -69,7 +71,6 @@ import type { CanvasElementKey } from "../../../shared/canvas-element-layout";
 import { CanvasElementLayersPanel } from "./CanvasElementLayersPanel";
 import { ItemContentDrawer } from "./ItemContentDrawer";
 import { CustomerSpecsDrawer } from "./CustomerSpecsDrawer";
-import { PhysicalCasePhoto } from "../PhysicalCasePhoto";
 import { LiteEditorBar } from "./LiteEditorBar";
 import { MmCanvasViewport } from "./MmCanvasViewport";
 import { TemplatePicker } from "../TemplatePicker";
@@ -259,13 +260,17 @@ export function CanvasWorkbench({
 	const zoomPercent = Math.round(ui.viewport.zoom * 100);
 	const canvasFrame = useRef<HTMLDivElement>(null);
 	const needsFit = useRef(true);
-	const readFit = useCallback((items: DesignItemRecord[], positions: CanvasUiState["itemPositions"]) => {
+	const readFit = useCallback((
+		items: DesignItemRecord[],
+		positions: CanvasUiState["itemPositions"],
+		opts?: { lockOrigin?: boolean },
+	) => {
 		const frame = canvasFrame.current;
 		if (!frame) return null;
 		return fitWorkbenchItems(items, positions, {
 			width: frame.clientWidth - CANVAS_RULER_PX,
-			height: frame.clientHeight - CANVAS_RULER_PX,
-		}, ui.showDimensions);
+			height: frame.clientHeight - CANVAS_RULER_PX - CANVAS_TOOLBAR_PX,
+		}, ui.showDimensions, opts);
 	}, [ui.showDimensions]);
 
 	useLayoutEffect(() => {
@@ -285,8 +290,12 @@ export function CanvasWorkbench({
 		return () => observer.disconnect();
 	}, [bundle.items, patchUi, readFit, ui.itemPositions]);
 
-	function fitCanvas(items = bundle.items, positions = ui.itemPositions) {
-		const viewport = readFit(items, positions);
+	function fitCanvas(
+		items = bundle.items,
+		positions = ui.itemPositions,
+		opts?: { lockOrigin?: boolean },
+	) {
+		const viewport = readFit(items, positions, opts);
 		if (viewport) patchUi({ viewport });
 	}
 
@@ -390,11 +399,12 @@ export function CanvasWorkbench({
 						onClick={() =>
 							patchUi({
 								viewport: {
-									...ui.viewport,
 									zoom: Math.max(
 										Math.min(0.1, ui.viewport.zoom),
 										ui.viewport.zoom / 1.16,
 									),
+									panX: 0,
+									panY: 0,
 								},
 							})
 						}
@@ -410,8 +420,12 @@ export function CanvasWorkbench({
 						onClick={() =>
 							patchUi({
 								viewport: {
-									...ui.viewport,
-									zoom: Math.min(3, ui.viewport.zoom * 1.16),
+									zoom: Math.min(
+										CANVAS_MAX_ZOOM,
+										ui.viewport.zoom * 1.16,
+									),
+									panX: 0,
+									panY: 0,
 								},
 							})
 						}
@@ -425,7 +439,7 @@ export function CanvasWorkbench({
 					>
 						适应全部
 					</button>
-					<button type="button" disabled={!selectedItem} onClick={() => selectedItem && fitCanvas([selectedItem])}
+					<button type="button" disabled={!selectedItem} onClick={() => selectedItem && fitCanvas([selectedItem], ui.itemPositions, { lockOrigin: false })}
 						className="rounded-[var(--radius-sm)] border border-line px-2 py-1 text-[length:var(--text-mark)] text-brown disabled:opacity-40">
 						定位当前
 					</button>
@@ -553,16 +567,6 @@ export function CanvasWorkbench({
 							{foldFixHint ? (
 								<p className="mt-0.5 text-brown/90">{foldFixHint}</p>
 							) : null}
-						</div>
-					) : null}
-					{selectedItem?.params.physicalCaseAssetKey ? (
-						<div className="border-b border-line bg-paper px-3 py-2">
-							<PhysicalCasePhoto
-								assetKey={selectedItem.params.physicalCaseAssetKey}
-								title="实物案例（空白标）"
-								compact
-								className="!space-y-1"
-							/>
 						</div>
 					) : null}
 					<div ref={canvasFrame} className="relative flex min-h-[420px] flex-1">

@@ -44,8 +44,8 @@ export const DEFAULT_CANVAS_UI: CanvasUiState = {
 	previewMode: "sewn",
 	viewport: {
 		zoom: 1,
-		panX: 48,
-		panY: 48,
+		panX: 0,
+		panY: 0,
 	},
 	itemPositions: {},
 };
@@ -53,3 +53,9 @@ export const DEFAULT_CANVAS_UI: CanvasUiState = {
 export const CANVAS_PX_PER_MM = 5;
 /** Vertical / horizontal ruler gutter — keep wide enough for full tick labels. */
 export const CANVAS_RULER_PX = 44;
+/** Fixed height of the docked text-style toolbar row above the rulers. */
+export const CANVAS_TOOLBAR_PX = 40;
+/** Max manual zoom (500%) for inspecting fine labels and small care text. */
+export const CANVAS_MAX_ZOOM = 5;
+/** Max automatic fit zoom (300%) so single small labels open crisply. */
+export const CANVAS_FIT_MAX_ZOOM = 3;
