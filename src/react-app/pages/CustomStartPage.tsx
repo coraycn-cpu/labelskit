@@ -1,32 +1,50 @@
 import { useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import type { MaterialType } from "../../shared/catalog";
+import { isMainLabelType, type MaterialType } from "../../shared/catalog";
 import {
 	CUSTOM_START_MATERIALS,
 	MATERIAL_TYPE_LABELS,
 	buildCustomItemParams,
 	schemaForCustomStart,
 } from "../../shared/custom-defaults";
+import { DEFAULT_ITEM_CONTENT } from "../../shared/item-content";
+import { primaryLogoImageParamKey } from "../../shared/item-definition";
 import { applyItemParamPatch } from "../../shared/item-params";
+import { getCodeProductTypeSpec } from "../../shared/product-types";
+import {
+	computeItemQuoteLine,
+	computeProjectQuote,
+	formatUsd,
+} from "../../shared/quote";
 import type { DesignItemParams } from "../../shared/design";
 import type { UploadFileKind } from "../../shared/upload-source";
+import {
+	applyBrandDraftToProject,
+	loadBrandDraft,
+} from "../lib/brand-draft";
 import {
 	createProjectFromCustom,
 	createProjectFromUpload,
 	explainProjectError,
+	patchDesignItemParams,
+	uploadParamImage,
 } from "../lib/projects-api";
 
 type StartTab = "params" | "upload";
 
 export function CustomStartPage() {
 	const navigate = useNavigate();
+	const savedDraft = useMemo(() => loadBrandDraft(), []);
 	const [tab, setTab] = useState<StartTab>("params");
 	const [materialType, setMaterialType] =
 		useState<MaterialType>("single_end_care_label");
-	const [brandName, setBrandName] = useState("YOUR BRAND");
+	const [brandName, setBrandName] = useState(
+		() => savedDraft.brandName.trim() || "YOUR BRAND",
+	);
 	const [styleCode, setStyleCode] = useState("CUSTOM-001");
 	const [draft, setDraft] = useState<Partial<DesignItemParams>>({});
 	const [fileName, setFileName] = useState("care-label-reference.pdf");
+	const [selectedFile, setSelectedFile] = useState<File | null>(null);
 	const [uploadKind, setUploadKind] = useState<UploadFileKind>("legacy_label");
 	const [submitting, setSubmitting] = useState(false);
 	const [error, setError] = useState<string | null>(null);
@@ -36,6 +54,40 @@ export function CustomStartPage() {
 		() => buildCustomItemParams(materialType, draft),
 		[materialType, draft],
 	);
+	const liveQuote = useMemo(() => {
+		const confirmedParams = {
+			...previewParams,
+			paramConfirmations: {
+				material: true,
+				dimensions: true,
+				process: true,
+				sewPlacement: true,
+			},
+		};
+		const quote = computeProjectQuote([
+			{
+				id: "preview",
+				projectId: "preview",
+				templateId: null,
+				source: "custom",
+				materialType,
+				name: MATERIAL_TYPE_LABELS[materialType] ?? materialType,
+				params: confirmedParams,
+				content: DEFAULT_ITEM_CONTENT,
+				status: "draft",
+				sortOrder: 0,
+			},
+		]);
+		const line =
+			quote.itemLines[0] ??
+			computeItemQuoteLine({
+				id: "preview",
+				materialType,
+				name: MATERIAL_TYPE_LABELS[materialType] ?? materialType,
+				params: confirmedParams,
+			});
+		return { quote, line };
+	}, [materialType, previewParams]);
 
 	function patchDraft(partial: Partial<DesignItemParams>) {
 		setDraft((prev) => {
@@ -57,6 +109,27 @@ export function CustomStartPage() {
 				},
 				itemParams: draft,
 			});
+			await patchDesignItemParams(result.project.id, result.firstItem.id, {
+				paramConfirmations: {
+					material: true,
+					dimensions: true,
+					process: true,
+					sewPlacement: true,
+				},
+			});
+			if (isMainLabelType(materialType) && savedDraft.logoDataUrl) {
+				await applyBrandDraftToProject(
+					result.project.id,
+					[result.firstItem],
+					{
+						brandName,
+						logoDataUrl: savedDraft.logoDataUrl,
+						logoFileName: savedDraft.logoFileName,
+						includeText: true,
+						includeImage: true,
+					},
+				);
+			}
 			void navigate(`/canvas?projectId=${encodeURIComponent(result.project.id)}`);
 		} catch (e) {
 			setError(
@@ -73,15 +146,35 @@ export function CustomStartPage() {
 		setSubmitting(true);
 		setError(null);
 		try {
+			const effectiveName = selectedFile?.name ?? fileName;
+			const effectiveMime =
+				selectedFile?.type ||
+				(effectiveName.toLowerCase().endsWith(".pdf")
+					? "application/pdf"
+					: "image/png");
 			const result = await createProjectFromUpload({
 				materialType,
-				fileName,
-				mimeType: fileName.toLowerCase().endsWith(".pdf")
-					? "application/pdf"
-					: "image/png",
+				fileName: effectiveName,
+				mimeType: effectiveMime,
 				kind: uploadKind,
 				projectContext: { brandName, styleCode },
 			});
+			if (
+				selectedFile &&
+				(effectiveMime === "image/png" || effectiveMime === "image/jpeg") &&
+				isMainLabelType(materialType)
+			) {
+				const spec = getCodeProductTypeSpec(materialType);
+				const logoParamKey = primaryLogoImageParamKey(spec);
+				if (logoParamKey) {
+					await uploadParamImage(
+						result.project.id,
+						result.firstItem.id,
+						logoParamKey,
+						selectedFile,
+					);
+				}
+			}
 			void navigate(`/canvas?projectId=${encodeURIComponent(result.project.id)}`);
 		} catch (e) {
 			setError(
@@ -244,12 +337,30 @@ export function CustomStartPage() {
 				<div className="space-y-3">
 					<label className="block">
 						<span className="text-[length:var(--text-mark)] text-brown">
-							文件名（模拟上传）
+							选择本地文件（PNG / JPEG / PDF）
+						</span>
+						<input
+							type="file"
+							accept="image/png,image/jpeg,application/pdf"
+							className="mt-1 block w-full border border-line bg-paper px-2 py-1.5 text-[length:var(--text-mark)] text-ink"
+							onChange={(e) => {
+								const file = e.target.files?.[0] ?? null;
+								setSelectedFile(file);
+								if (file) setFileName(file.name);
+							}}
+						/>
+					</label>
+					<label className="block">
+						<span className="text-[length:var(--text-mark)] text-brown">
+							文件名（未选文件时用于创建识别草稿）
 						</span>
 						<input
 							className="mt-1 w-full border border-line bg-paper px-2 py-1 text-ink"
 							value={fileName}
-							onChange={(e) => setFileName(e.target.value)}
+							onChange={(e) => {
+								setFileName(e.target.value);
+								setSelectedFile(null);
+							}}
 						/>
 					</label>
 					<label className="block">
@@ -265,13 +376,13 @@ export function CustomStartPage() {
 						</select>
 					</label>
 					<p className="text-[length:var(--text-meta)] text-brown">
-						识别结果为 mock；进入画板后须勾选确认，原上传文件不会作为可生产文件。
+						主唛上传 PNG / JPEG 会直接同步到画板 Logo；识别结果为占位提示，进入画板后请核对确认。
 					</p>
 				</div>
 			)}
 
-			<div className="rounded-[var(--radius-sm)] border border-line bg-linen/30 p-3 text-[length:var(--text-mark)]">
-				<p className="text-ink">画板预览参数</p>
+			<div className="space-y-1 rounded-[var(--radius-sm)] border border-line bg-linen/30 p-3 text-[length:var(--text-mark)]">
+				<p className="font-medium text-ink">画板预览参数</p>
 				<p>
 					成品 {previewParams.finishedWidthMm} × {previewParams.finishedHeightMm}{" "}
 					mm · 展开 {previewParams.expandedWidthMm} ×{" "}
@@ -280,6 +391,16 @@ export function CustomStartPage() {
 				<p>
 					折法 {previewParams.foldMethod} · 车缝 {previewParams.sewPlacement} · 数量{" "}
 					{previewParams.quantity} pcs
+				</p>
+				<p className="border-t border-dashed border-line pt-1 text-brown">
+					参考单价{" "}
+					<span className="tabular-nums text-ink">
+						{formatUsd(liveQuote.line.unitCents)} / pc
+					</span>
+					（阶梯 {liveQuote.line.tierLabel}） · 预计总价{" "}
+					<span data-custom-total className="font-medium tabular-nums text-brick">
+						{formatUsd(liveQuote.quote.projectTotalCents)}
+					</span>
 				</p>
 			</div>
 

@@ -491,6 +491,7 @@ export function CanvasWorkbench({
 					}
 					label="物料"
 				>
+					<div className="flex max-h-[calc(100vh-18rem)] flex-col overflow-y-auto pr-1">
 					<ItemList
 						items={bundle.items}
 						selectedId={ui.selectedItemId}
@@ -540,6 +541,7 @@ export function CanvasWorkbench({
 								</div>
 							</section>
 						)}
+					</div>
 					</div>
 				</SideRail>
 
@@ -636,7 +638,7 @@ export function CanvasWorkbench({
 								))}
 							</div>
 							{rightTab === "elements" ? (
-								<div className="flex flex-col gap-3">
+								<div className="flex max-h-[calc(100vh-18rem)] flex-col gap-3 overflow-y-auto pr-1">
 									<CanvasElementLayersPanel
 										item={selectedItem}
 										productSpec={

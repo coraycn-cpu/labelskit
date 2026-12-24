@@ -189,8 +189,7 @@ function drawText(
 		: [value.replace(/\s+/gu, " ")];
 	const y = rect.yMm + rect.heightMm / 2 - (lines.length - 1) * lineHeight / 2;
 	return `<text ${attrs({
-		"font-family": field ? resolveFontOption(style.fontFamily).cssFamily
-			: "'DM Sans', 'Noto Sans SC', 'Microsoft YaHei', sans-serif",
+		"font-family": resolveFontOption(style.fontFamily).cssFamily,
 		"font-size": effectiveFontSize,
 		"font-weight": style.bold ? 700 : 400,
 		"text-anchor": "middle",
@@ -347,9 +346,20 @@ export async function buildFactoryArtwork(
 					: effectiveContentText(content, key);
 				if (typeof value !== "string" || !value.trim()) continue;
 				if (field && !content[field]?.trim()) warn("company_preset_content", key);
-				const style = field ? resolveTextStyle(content.textStyles, content.companyPresetContent?.textStyles, field)
-					: { ...DEFAULT_TEXT_STYLE, fontSizeMm: freeTextSlotFontSizeMm(rect, value) };
-				const hasOwnColor = field && (content.textStyles?.[field]?.color || content.companyPresetContent?.textStyles?.[field]?.color);
+				const slotStyle = isTextSlotElementKey(key)
+					? content.textSlotStyles?.[textSlotIdFromElementKey(key)]
+					: undefined;
+				const style = field
+					? resolveTextStyle(content.textStyles, content.companyPresetContent?.textStyles, field)
+					: {
+							fontFamily: slotStyle?.fontFamily ?? DEFAULT_TEXT_STYLE.fontFamily,
+							fontSizeMm: slotStyle?.fontSizeMm ?? freeTextSlotFontSizeMm(rect, value),
+							bold: slotStyle?.bold ?? false,
+							color: slotStyle?.color ?? ink,
+						};
+				const hasOwnColor = field
+					? Boolean(content.textStyles?.[field]?.color || content.companyPresetContent?.textStyles?.[field]?.color)
+					: Boolean(slotStyle?.color);
 				const invalidColor = hasOwnColor && !HEX_COLOR.test(style.color);
 				if (invalidColor || !validLength(style.fontSizeMm)) warn("invalid_layer", key);
 				layer = drawText(value, rect, {

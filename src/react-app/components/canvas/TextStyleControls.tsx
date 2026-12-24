@@ -6,9 +6,10 @@ import {
 } from "../../../shared/text-styles";
 
 interface TextStyleControlsProps {
-	field: TextStyleField;
+	field?: TextStyleField;
+	fieldLabel?: string;
 	style: Required<TextStyle>;
-	/** 仅写入客户侧 textStyles[field] 增量 */
+	/** 仅写入客户侧 textStyles[field] 或 textSlotStyles[slotId] 增量 */
 	onChange: (patch: TextStyle) => void;
 	compact?: boolean;
 	showFieldLabel?: boolean;
@@ -16,11 +17,14 @@ interface TextStyleControlsProps {
 
 export function TextStyleControls({
 	field,
+	fieldLabel,
 	style,
 	onChange,
 	compact = false,
 	showFieldLabel = false,
 }: TextStyleControlsProps) {
+	const resolvedLabel =
+		fieldLabel ?? (field ? TEXT_STYLE_FIELD_LABELS[field] : "文字");
 	const rowClass = compact
 		? "flex flex-nowrap items-center gap-2 whitespace-nowrap text-[11px] text-brown"
 		: "flex flex-wrap items-end gap-1.5 text-[10px] text-brown";
@@ -38,7 +42,7 @@ export function TextStyleControls({
 							: "w-full text-brown/80"
 					}
 				>
-					{TEXT_STYLE_FIELD_LABELS[field]} · 文字样式
+					{resolvedLabel} · 文字样式
 				</span>
 			) : null}
 			<label

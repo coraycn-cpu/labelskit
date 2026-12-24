@@ -874,6 +874,11 @@ export function buildRemoveCanvasElementPatch(
 		const { [slotId]: _drop, ...restText } = content.textSlotText ?? {};
 		patch.textSlotIds = ids;
 		patch.textSlotText = Object.keys(restText).length ? restText : {};
+		if (content.textSlotStyles && slotId in content.textSlotStyles) {
+			const { [slotId]: _dropStyle, ...restStyles } =
+				content.textSlotStyles;
+			patch.textSlotStyles = restStyles;
+		}
 		return patch;
 	}
 

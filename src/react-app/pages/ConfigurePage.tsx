@@ -490,6 +490,12 @@ export function ConfigurePage() {
 							? {
 									textSlotIds: ["subtitle"],
 									textSlotText: { subtitle: cleanSubtitle },
+									textSlotStyles: {
+										subtitle: {
+											fontFamily: logoStyle.fontFamily,
+											color: activeTheme.fg,
+										},
+									},
 									canvasElements: subtitleElements,
 								}
 							: {}),
