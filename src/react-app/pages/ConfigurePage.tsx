@@ -1,4 +1,4 @@
-import { useMemo, useState, type ChangeEvent } from "react";
+import { useEffect, useMemo, useState, type ChangeEvent } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import type { MaterialType } from "../../shared/catalog";
 import {
@@ -16,6 +16,11 @@ import {
 	type InstallPlacement,
 	type WovenFoldMethod,
 } from "../../shared/woven-taxonomy";
+import {
+	applyBrandDraftToProject,
+	loadBrandDraft,
+	saveBrandDraft,
+} from "../lib/brand-draft";
 import {
 	createProjectFromCustom,
 	explainProjectError,
@@ -166,19 +171,31 @@ function foldDisplayLabel(fold: WovenFoldMethod): string {
 export function ConfigurePage() {
 	const navigate = useNavigate();
 	const [searchParams] = useSearchParams();
-	const initialBrand = searchParams.get("brand") ?? "STUDIO K";
+	const initialDraft = useMemo(() => loadBrandDraft(), []);
+	const initialBrand = searchParams.get("brand") ?? initialDraft.brandName;
 
 	const [sceneId, setSceneId] = useState<string>("tee");
 	const [materialType, setMaterialType] =
 		useState<MaterialType>("double_end_main_label");
 
-	const [logoMode, setLogoMode] = useState<LogoMode>("text");
+	const [logoMode, setLogoMode] = useState<LogoMode>(
+		initialDraft.logoDataUrl ? "image" : "text",
+	);
 	const [brandName, setBrandName] = useState(initialBrand);
 	const [subtitle, setSubtitle] = useState("EST. 2026");
 	const [fontStyleId, setFontStyleId] = useState<FontStyleId>("serif");
 	const [trackingId, setTrackingId] = useState<TrackingId>("normal");
 	const [showFrame, setShowFrame] = useState(false);
-	const [logoDataUrl, setLogoDataUrl] = useState<string | null>(null);
+	const [logoDataUrl, setLogoDataUrl] = useState<string | null>(
+		initialDraft.logoDataUrl,
+	);
+	const [logoFileName, setLogoFileName] = useState<string | undefined>(
+		initialDraft.logoFileName,
+	);
+
+	useEffect(() => {
+		saveBrandDraft({ brandName, logoDataUrl, logoFileName });
+	}, [brandName, logoDataUrl, logoFileName]);
 
 	const [compId, setCompId] = useState<string>("cotton100");
 	const [materialId, setMaterialId] = useState<string>("woven");
@@ -258,6 +275,7 @@ export function ConfigurePage() {
 		reader.onload = () => {
 			if (typeof reader.result === "string") {
 				setLogoDataUrl(reader.result);
+				setLogoFileName(file.name);
 			}
 		};
 		reader.readAsDataURL(file);
@@ -303,6 +321,15 @@ export function ConfigurePage() {
 							}
 						: {}),
 				});
+				if (logoMode === "image" && logoDataUrl) {
+					await applyBrandDraftToProject(result.project.id, [result.firstItem], {
+						brandName: cleanBrand,
+						logoDataUrl,
+						logoFileName,
+						includeText: false,
+						includeImage: true,
+					});
+				}
 			}
 
 			void navigate(`/canvas?projectId=${encodeURIComponent(result.project.id)}`);

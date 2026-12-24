@@ -22,9 +22,14 @@ import {
 } from "../lib/catalog-api";
 import { fetchStyleDetail, type StyleDetailResponse } from "../lib/detail-api";
 import {
+	applyBrandDraftToProject,
+	loadBrandDraft,
+} from "../lib/brand-draft";
+import {
 	createProjectFromDetail,
 	createProjectFromSuite,
 	explainProjectError,
+	fetchProjectBundle,
 } from "../lib/projects-api";
 
 type DetailPayload =
@@ -172,8 +177,17 @@ export function ProductDetailPage() {
 		setSubmitting(true);
 		setSubmitError(null);
 		try {
+			const draft = loadBrandDraft();
+			const brandName = (searchParams.get("brand") ?? draft.brandName).trim();
 			const result = await createProjectFromSuite({
 				suiteId: detail.item.id,
+				projectContext: brandName ? { brandName } : undefined,
+			});
+			const bundle = await fetchProjectBundle(result.project.id);
+			await applyBrandDraftToProject(result.project.id, bundle.items, {
+				brandName,
+				logoDataUrl: draft.logoDataUrl,
+				logoFileName: draft.logoFileName,
 			});
 			navigate(`/canvas?projectId=${result.project.id}`);
 		} catch (err: unknown) {
@@ -193,6 +207,8 @@ export function ProductDetailPage() {
 		setSubmitError(null);
 		try {
 			const { detail: sd } = detail.styleDetail;
+			const draft = loadBrandDraft();
+			const brandName = (searchParams.get("brand") ?? draft.brandName).trim();
 			const langs = paramDraft.targetLanguages
 				.split(/[+＋,，]/)
 				.map((s) => s.trim())
@@ -200,6 +216,7 @@ export function ProductDetailPage() {
 			const result = await createProjectFromDetail({
 				sourceStyleId: detail.item.id,
 				projectContext: {
+					...(brandName ? { brandName } : {}),
 					targetLanguages: langs.length
 						? langs
 						: sd.projectDefaults.targetLanguages,
@@ -207,6 +224,11 @@ export function ProductDetailPage() {
 				itemParams: {
 					quantity: paramDraft.quantity,
 				},
+			});
+			await applyBrandDraftToProject(result.project.id, [result.firstItem], {
+				brandName,
+				logoDataUrl: draft.logoDataUrl,
+				logoFileName: draft.logoFileName,
 			});
 			navigate(`/canvas?projectId=${result.project.id}`);
 		} catch (err: unknown) {

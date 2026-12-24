@@ -3,6 +3,10 @@ import { Link } from "react-router-dom";
 import type { StylePreview, SuiteCard as SuiteCardData } from "../../shared/catalog";
 import { ProcessSteps } from "../components/ProcessSteps";
 import {
+	loadBrandDraft,
+	saveBrandDraft,
+} from "../lib/brand-draft";
+import {
 	explainCatalogError,
 	fetchCatalog,
 	formatMoq,
@@ -45,6 +49,9 @@ function BrandSuitePreviewCard({
 		.join(" + ");
 	const surface = suiteToneLabel[suite.preview.tone];
 	const backdrop = suiteToneBackdrop[suite.preview.tone];
+	const brandQuery = brandName.trim()
+		? `&brand=${encodeURIComponent(brandName.trim())}`
+		: "";
 
 	return (
 		<article className="flex flex-col overflow-hidden rounded-[var(--radius-sm)] border border-line bg-paper transition-colors hover:border-ink">
@@ -122,7 +129,7 @@ function BrandSuitePreviewCard({
 				</div>
 
 				<Link
-					to={`/products/${suite.slug}?kind=suite`}
+					to={`/products/${suite.slug}?kind=suite${brandQuery}`}
 					className="mt-1 inline-flex w-full items-center justify-center rounded-[var(--radius-sm)] bg-brick px-3 py-2 text-[length:var(--text-meta)] text-paper no-underline transition-opacity hover:text-paper hover:opacity-90"
 				>
 					用此套装定制
@@ -133,11 +140,21 @@ function BrandSuitePreviewCard({
 }
 
 export function HomePage() {
-	const [brandName, setBrandName] = useState("STUDIO K");
-	const [logoDataUrl, setLogoDataUrl] = useState<string | null>(null);
+	const initialDraft = useMemo(() => loadBrandDraft(), []);
+	const [brandName, setBrandName] = useState(initialDraft.brandName);
+	const [logoDataUrl, setLogoDataUrl] = useState<string | null>(
+		initialDraft.logoDataUrl,
+	);
+	const [logoFileName, setLogoFileName] = useState<string | undefined>(
+		initialDraft.logoFileName,
+	);
 	const [data, setData] = useState<CatalogListResponse | null>(null);
 	const [loading, setLoading] = useState(true);
 	const [error, setError] = useState<string | null>(null);
+
+	useEffect(() => {
+		saveBrandDraft({ brandName, logoDataUrl, logoFileName });
+	}, [brandName, logoDataUrl, logoFileName]);
 
 	useEffect(() => {
 		let cancelled = false;
@@ -179,6 +196,7 @@ export function HomePage() {
 		reader.onload = () => {
 			if (typeof reader.result === "string") {
 				setLogoDataUrl(reader.result);
+				setLogoFileName(file.name);
 			}
 		};
 		reader.readAsDataURL(file);
