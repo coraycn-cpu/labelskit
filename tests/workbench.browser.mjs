@@ -567,3 +567,223 @@ test("快捷符号、独立图标、预设与正文共用同张洗标纠错", as
 		await page.close();
 	}
 });
+
+test("快速配置单标（100件+暗底+副标+上传图+自由文字+改底色）全链路前后端数据对齐", { timeout: 45_000 }, async () => {
+	const png1x1 = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACklEQVR4nGNgAAIAAAUAAen63NgAAAAASUVORK5CYII=", "base64");
+	const page = await newPage();
+	try {
+		await page.goto(`${origin}/configure`);
+		await page.getByLabel("品牌名").fill("CANVAS AUDIT");
+		await page.getByLabel("副标 / 产地（可选）").fill("EST. 2026");
+		await page.getByRole("button", { name: "衬线轻奢" }).click();
+		await page.locator('button[title="炭黑暗金"]').click();
+		await page.getByRole("button", { name: /^100 pcs/ }).click();
+		await page.getByRole("button", { name: "保存并进入设计稿确认 →" }).click();
+		await page.waitForURL(/\/canvas\?projectId=/);
+		const projectId = new URL(page.url()).searchParams.get("projectId");
+		const surface = page.getByRole("application", { name: "毫米画板" });
+		const active = surface.locator("[data-canvas-active]");
+		await active.waitFor();
+
+		assert.match(await active.textContent(), /CANVAS AUDIT/);
+		assert.match(await active.textContent(), /EST\. 2026/);
+		const initBg = await active.evaluate((el) => getComputedStyle(el).backgroundColor);
+		assert.equal(initBg, "rgb(37, 36, 34)");
+
+		const submitBtn = page.getByRole("button", { name: "提交人工确认" });
+		await submitBtn.waitFor();
+		assert.equal(await submitBtn.isDisabled(), false, "100 pcs tier from /configure must not be blocked by below_moq");
+
+		const logoEl = active.locator('[data-canvas-element="logoText"]');
+		await logoEl.click();
+		const toolbar = page.locator("[data-text-style-toolbar]");
+		await toolbar.waitFor();
+		const inScaledTransform = await toolbar.evaluate((el) => {
+			let cur = el.parentElement;
+			while (cur) {
+				const t = getComputedStyle(cur).transform;
+				if (t && t !== "none" && !t.startsWith("matrix(1, 0, 0, 1,")) return true;
+				cur = cur.parentElement;
+			}
+			return false;
+		});
+		assert.equal(inScaledTransform, false, "text style toolbar must render outside CSS scale transform");
+
+		const styleSaved = page.waitForResponse((res) =>
+			res.request().method() === "PATCH" && res.url().includes("/content") &&
+			res.request().postDataJSON().content.textStyles?.logoText?.color?.toLowerCase() === "#fbfaf6");
+		await toolbar.locator('button[title="纸白"]').click();
+		assert.equal((await styleSaved).status(), 200);
+
+		const textAdded = page.waitForResponse((res) =>
+			res.request().method() === "PATCH" && res.url().includes("/content") &&
+			Array.isArray(res.request().postDataJSON().content.textSlotIds) &&
+			res.request().postDataJSON().content.textSlotIds.length >= 2);
+		await page.getByRole("button", { name: "添加文字", exact: true }).click();
+		const addedPayload = (await textAdded).request().postDataJSON().content;
+		const newSlotId = addedPayload.textSlotIds.find((id) => id !== "subtitle");
+		assert.ok(newSlotId);
+		assert.equal(addedPayload.canvasElements[`text:${newSlotId}`].fitText, true);
+
+		const freeEl = active.locator(`[data-canvas-element="text:${newSlotId}"]`);
+		const freeBox = await freeEl.boundingBox();
+		assert.ok(freeBox && freeBox.height >= 15, `expected free text slot >= 15px tall, got ${freeBox?.height}`);
+
+		const textEdited = page.waitForResponse((res) =>
+			res.request().method() === "PATCH" && res.url().includes("/content") &&
+			res.request().postDataJSON().content.textSlotText?.[newSlotId] === "100% ORGANIC");
+		await freeEl.dblclick();
+		await freeEl.locator("input").fill("100% ORGANIC");
+		await freeEl.locator("input").press("Escape");
+		assert.equal((await textEdited).status(), 200);
+
+		const uploadRes = page.waitForResponse((res) =>
+			res.request().method() === "POST" && res.url().includes("/param-images/"));
+		await page.locator('input[aria-label="上传主 Logo 图片"]').setInputFiles({
+			name: "brand-logo.png", mimeType: "image/png", buffer: png1x1,
+		});
+		assert.equal((await uploadRes).status(), 200);
+		await active.locator('[data-canvas-element="logoImage"] img').waitFor();
+
+		const colorSaved = page.waitForResponse((res) =>
+			res.request().method() === "PATCH" && res.url().includes("/content") &&
+			res.request().postDataJSON().content.canvasVisual?.baseColor?.toLowerCase() === "#536457");
+		await page.getByRole("button", { name: /^底色：.*苔绿/ }).click();
+		assert.equal((await colorSaved).status(), 200);
+
+		await page.reload({ waitUntil: "domcontentloaded" });
+		await active.locator('[data-canvas-element="logoImage"] img').waitFor();
+		assert.match(await active.textContent(), /CANVAS AUDIT/);
+		assert.match(await active.textContent(), /EST\. 2026/);
+		assert.match(await active.textContent(), /100% ORGANIC/);
+		assert.equal(await active.evaluate((el) => getComputedStyle(el).backgroundColor), "rgb(83, 100, 87)");
+
+		const submitRes = page.waitForResponse((res) =>
+			res.request().method() === "POST" && res.url().endsWith(`/projects/${projectId}/submit`));
+		await page.getByRole("button", { name: "提交人工确认" }).click();
+		assert.equal((await submitRes).status(), 200);
+		await page.getByText("已锁定报价", { exact: false }).first().waitFor();
+
+		const bundleRes = await worker.dispatchFetch(`${origin}/api/projects/${projectId}`);
+		assert.equal(bundleRes.status, 200);
+		const bundle = await bundleRes.json();
+		const itemId = bundle.items[0].id;
+		const svgRes = await worker.dispatchFetch(`${origin}/api/projects/${projectId}/items/${itemId}/artwork.svg`);
+		assert.equal(svgRes.status, 200);
+		const svg = await svgRes.text();
+		assert.match(svg, /width="50mm" height="20mm"/);
+		assert.match(svg, /CANVAS AUDIT/);
+		assert.match(svg, /EST\. 2026/);
+		assert.match(svg, /100% ORGANIC/);
+		assert.match(svg, /data:image\/png;base64,/);
+		assert.match(svg, /#536457/i);
+
+		const exportRes = await worker.dispatchFetch(`${origin}/api/projects/${projectId}/export`);
+		assert.equal(exportRes.status, 200);
+		const exported = await exportRes.json();
+		assert.equal(exported.quote.status, "locked");
+		assert.equal(exported.items[0].content.textSlotText[newSlotId], "100% ORGANIC");
+		assert.ok(exported.workOrders.materials[0].contentSummary.some((s) => s.includes("100% ORGANIC")));
+		assert.ok(exported.workOrders.materials[0].contentSummary.some((s) => s.includes("brand-logo.png")));
+
+		await page.goto(`${origin}/proof/${projectId}`);
+		await page.getByText("待确认", { exact: true }).first().waitFor();
+		await page.locator("article img").first().waitFor();
+		const proofText = await page.locator("article").first().textContent();
+		assert.match(proofText, /CANVAS AUDIT/);
+		assert.match(proofText, /EST\. 2026/);
+		assert.match(proofText, /100% ORGANIC/);
+		assert.deepEqual(pageErrors, []);
+	} finally {
+		await page.close();
+	}
+});
+
+test("套装与洗标场景：竖标比例、三件套比例、确认单对齐与复购保留", { timeout: 45_000 }, async () => {
+	const page = await newPage();
+	try {
+		await page.goto(`${origin}/configure`);
+		await page.getByRole("button", { name: "洗水标 / 侧缝" }).click();
+		await page.getByRole("button", { name: /^100 pcs/ }).click();
+		await page.getByRole("button", { name: "保存并进入设计稿确认 →" }).click();
+		await page.waitForURL(/\/canvas\?projectId=/);
+		const careProjectId = new URL(page.url()).searchParams.get("projectId");
+		const careItem = page.locator("[data-canvas-active]");
+		await careItem.waitFor();
+		const careBox = await careItem.boundingBox();
+		assert.ok(careBox && careBox.height > careBox.width * 2, `expected portrait care label, got ${careBox?.width}x${careBox?.height}`);
+		const careSubmit = page.getByRole("button", { name: "提交人工确认" });
+		assert.equal(await careSubmit.isDisabled(), false);
+		await careSubmit.click();
+		await page.getByText("已锁定报价", { exact: false }).first().waitFor();
+		await page.goto(`${origin}/proof/${careProjectId}`);
+		const careProof = await page.locator("article").first().textContent();
+		assert.match(careProof, /100% 棉/);
+		assert.doesNotMatch(careProof, /YOUR BRAND/);
+
+		await page.goto(`${origin}/products/street-three-piece?kind=suite&brand=RATIO%20SUITE`);
+		await page.getByRole("button", { name: "用此套装进入多物料画板" }).click();
+		await page.waitForURL(/\/canvas\?projectId=/);
+		const suiteId = new URL(page.url()).searchParams.get("projectId");
+		const surface = page.getByRole("application", { name: "毫米画板" });
+		await surface.locator("[data-canvas-item]").nth(2).waitFor();
+		const suiteBundle = await (await worker.dispatchFetch(`${origin}/api/projects/${suiteId}`)).json();
+		const items = await surface.locator("[data-canvas-item]").all();
+		assert.equal(items.length, suiteBundle.items.length);
+		for (let i = 0; i < items.length; i += 1) {
+			const box = await items[i].boundingBox();
+			const expectedRatio = suiteBundle.items[i].params.finishedWidthMm / suiteBundle.items[i].params.finishedHeightMm;
+			const actualRatio = box.width / box.height;
+			assert.ok(Math.abs(actualRatio - expectedRatio) < 0.05,
+				`item ${suiteBundle.items[i].name} ratio mismatch: actual=${actualRatio.toFixed(3)} expected=${expectedRatio.toFixed(3)}`);
+		}
+
+		await page.getByRole("button", { name: /^洗水标/ }).click();
+		const careSaved = page.waitForResponse((res) =>
+			res.request().method() === "PATCH" && res.url().includes("/content") &&
+			res.request().postDataJSON().content.composition?.includes("100% 棉"));
+		await page.getByRole("button", { name: "纯棉", exact: true }).click();
+		assert.equal((await careSaved).status(), 200);
+
+		await page.getByRole("button", { name: /^码标/ }).click();
+		const sizeEl = surface.locator('[data-canvas-active] [data-canvas-element="sizeLabel"]');
+		const sizeSaved = page.waitForResponse((res) =>
+			res.request().method() === "PATCH" && res.url().includes("/content") &&
+			res.request().postDataJSON().content.sizeLabel === "XL");
+		await sizeEl.dblclick();
+		await sizeEl.locator("input").fill("XL");
+		await sizeEl.locator("input").press("Escape");
+		assert.equal((await sizeSaved).status(), 200);
+
+		const suiteSubmit = page.getByRole("button", { name: "提交人工确认" });
+		assert.equal(await suiteSubmit.isDisabled(), false);
+		const submitDone = page.waitForResponse((res) =>
+			res.request().method() === "POST" && res.url().endsWith(`/projects/${suiteId}/submit`));
+		await suiteSubmit.click();
+		assert.equal((await submitDone).status(), 200);
+
+		await page.goto(`${origin}/proof/${suiteId}`);
+		await page.locator("article").nth(2).waitFor();
+		const allProof = await page.locator("main").textContent();
+		assert.match(allProof, /RATIO SUITE/);
+		assert.match(allProof, /XL/);
+		assert.match(allProof, /面料：100% 棉/);
+		assert.doesNotMatch(allProof, /YOUR BRAND/);
+
+		await page.goto(`${origin}/projects`);
+		await page.getByText("街头三件套", { exact: false }).first().waitFor();
+		const copyRes = page.waitForResponse((res) =>
+			res.request().method() === "POST" && res.url().endsWith(`/projects/${suiteId}/copy`));
+		await page.locator("li", { hasText: "街头三件套" }).first()
+			.getByRole("button", { name: /复制/ }).click();
+		const copied = await (await copyRes).json();
+		const copiedCare = copied.items.find((i) => i.materialType === "single_end_care_label");
+		assert.equal(copiedCare.content.composition, "面料：100% 棉");
+		const copiedSize = copied.items.find((i) => i.materialType === "single_end_size_label");
+		assert.equal(copiedSize.content.sizeLabel, "XL");
+		assert.deepEqual(pageErrors, []);
+	} finally {
+		await page.close();
+	}
+});
+

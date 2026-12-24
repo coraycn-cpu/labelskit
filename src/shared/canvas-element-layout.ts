@@ -262,7 +262,7 @@ export function defaultCanvasElements(
 	regionW: number,
 	regionH: number,
 	policy: CanvasContentPolicy,
-	opts: { hasLogoImage: boolean; logoRequired?: boolean },
+	opts: { hasLogoImage: boolean; logoRequired?: boolean; logoTextDismissed?: boolean },
 ): CanvasElementsMap {
 	const pad = Math.min(0.8, regionW * 0.04, regionH * 0.08);
 	const map: CanvasElementsMap = {};
@@ -320,7 +320,9 @@ export function defaultCanvasElements(
 		return map;
 	}
 
-	const logoH = regionH * (opts.hasLogoImage ? 0.58 : 0.45);
+	const logoH = opts.logoTextDismissed
+		? Math.max(MIN_H, regionH - pad * 2)
+		: regionH * (opts.hasLogoImage ? 0.58 : 0.45);
 	const textH = Math.max(MIN_H, regionH - logoH - pad * 2);
 
 	if (policy.logoImage && (opts.hasLogoImage || opts.logoRequired)) {
@@ -462,7 +464,13 @@ export function resolveCanvasElements(
 		regionW,
 		regionH,
 		policy,
-		{ hasLogoImage, logoRequired },
+		{
+			hasLogoImage,
+			logoRequired,
+			logoTextDismissed: Boolean(
+				content.dismissedCanvasElementKeys?.includes("logoText"),
+			),
+		},
 	);
 	const stored = content.canvasElements ?? {};
 	const keys = new Set<string>([
@@ -535,10 +543,15 @@ function defaultTextSlotRect(
 ): CanvasElementRect {
 	const pad = 0.8;
 	const w = regionW - pad * 2;
-	const h = Math.max(MIN_H, regionH * 0.12);
+	const h = Math.min(
+		Math.max(MIN_H, regionH - pad * 2),
+		Math.max(3.5, regionH * 0.24),
+	);
+	const rawY = pad + index * (h + pad * 0.5);
+	const yMm = Math.max(0, Math.min(rawY, Math.max(0, regionH - h)));
 	return {
 		xMm: pad,
-		yMm: pad + index * (h + pad * 0.5),
+		yMm,
 		widthMm: w,
 		heightMm: h,
 		zIndex,
@@ -610,10 +623,8 @@ export function buildAddTextSlotPatch(
 	);
 	const maxZ = Math.max(0, ...Object.values(elements).map((r) => r.zIndex));
 	const rect = defaultTextSlotRect(regionW, regionH, slots.length, maxZ + 1);
-	if (initialText) {
-		rect.fitText = true;
-		rect.yMm = Math.max(0, Math.min(rect.yMm, regionH - rect.heightMm));
-	}
+	rect.fitText = true;
+	rect.yMm = Math.max(0, Math.min(rect.yMm, Math.max(0, regionH - rect.heightMm)));
 
 	return {
 		textSlotIds: [...slots, id],

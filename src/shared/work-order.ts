@@ -100,6 +100,12 @@ const MATERIAL_TITLES: Record<MaterialType, string> = {
 function contentSummary(content: ItemContent): string[] {
 	const lines: string[] = [];
 	if (content.brandName) lines.push(`品牌：${content.brandName}`);
+	if (
+		content.logoText?.trim() &&
+		content.logoText.trim() !== content.brandName?.trim()
+	) {
+		lines.push(`主文字：${content.logoText.trim()}`);
+	}
 	if (content.careSymbols?.length) {
 		lines.push(`护理符号：${content.careSymbols.join(" ")}`);
 	}
@@ -108,6 +114,21 @@ function contentSummary(content: ItemContent): string[] {
 		lines.push(`中文护理：${content.careTextZh.trim()}`);
 	}
 	if (content.sizeLabel) lines.push(`尺码：${content.sizeLabel}`);
+	const extraTexts = Object.values(content.textSlotText ?? {})
+		.map((s) => s.trim())
+		.filter(Boolean);
+	if (extraTexts.length) {
+		lines.push(`附加文字：${extraTexts.join(" / ")}`);
+	}
+	const uploadedFiles = (content.paramImages ?? [])
+		.map((img) => img.fileName)
+		.filter(Boolean);
+	if (uploadedFiles.length) {
+		lines.push(`上传图片：${uploadedFiles.join("、")}`);
+	}
+	if (content.canvasVisual?.baseColor) {
+		lines.push(`标面底色：${content.canvasVisual.baseColor}`);
+	}
 	const styledFields = content.textStyles
 		? Object.keys(content.textStyles).filter(
 				(k) => content.textStyles?.[k as keyof typeof content.textStyles],

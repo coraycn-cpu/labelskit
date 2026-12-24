@@ -521,7 +521,7 @@ export function EditableRegionContent({
 								</span>
 							)
 						) : (
-							<span style={fitStyle} className="block h-full w-full truncate text-center">
+							<span style={fitStyle} className="flex h-full w-full items-center justify-center truncate px-0.5 text-center">
 								{value || "文字"}
 							</span>
 						),
@@ -572,13 +572,13 @@ export function EditableRegionContent({
 							)
 						) : (
 							<span
-								className="block h-full w-full truncate text-center tracking-wide"
+								className="flex h-full w-full items-center justify-center truncate px-0.5 text-center tracking-wide"
 								style={fieldCss(field)}
 							>
 								{displayLogoText || "文字"}
 							</span>
 						),
-						{ missing: !c.logoText.trim() },
+						{ missing: missing.has("logo_text") },
 					);
 				}
 
@@ -614,7 +614,7 @@ export function EditableRegionContent({
 							)
 						) : (
 							<span
-								className="block h-full w-full truncate text-center"
+								className="flex h-full w-full items-center justify-center truncate px-0.5 text-center"
 								style={fieldCss(field)}
 							>
 								{displayBrand}
@@ -671,10 +671,12 @@ export function EditableRegionContent({
 							)
 						) : (
 							<span
-								className="line-clamp-6 block break-words text-[9px] leading-snug"
+								className="flex h-full w-full items-center justify-center px-0.5 text-center text-[9px] leading-snug"
 								style={fieldCss(field)}
 							>
-								{displayComposition}
+								<span className="line-clamp-6 break-words">
+									{displayComposition}
+								</span>
 							</span>
 						),
 						{ missing: missing.has("composition") },
@@ -716,10 +718,12 @@ export function EditableRegionContent({
 							)
 						) : (
 							<span
-								className="line-clamp-8 block whitespace-pre-wrap break-words text-[8px] leading-snug"
+								className="flex h-full w-full items-center justify-center px-0.5 text-center text-[8px] leading-snug whitespace-pre-wrap"
 								style={fieldCss(field)}
 							>
-								{displayCareTextZh}
+								<span className="line-clamp-8 break-words">
+									{displayCareTextZh}
+								</span>
 							</span>
 						),
 						{ missing: false },
@@ -758,7 +762,7 @@ export function EditableRegionContent({
 							)
 						) : (
 							<span
-								className="block h-full w-full truncate text-center"
+								className="flex h-full w-full items-center justify-center truncate px-0.5 text-center"
 								style={fieldCss(field)}
 							>
 								{displaySize}

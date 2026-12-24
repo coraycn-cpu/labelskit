@@ -106,10 +106,20 @@ export function primaryLogoImageParamKey(
 	return undefined;
 }
 
+export function hasUploadedLogoImage(
+	content: ItemContent,
+	spec: ProductTypeSpec,
+): boolean {
+	if (content.dismissedCanvasElementKeys?.includes("logoImage")) return false;
+	const key = primaryLogoImageParamKey(spec);
+	return Boolean(key && findParamImage(content, key));
+}
+
 export function customerProvidedLogoImage(
 	content: ItemContent,
 	spec: ProductTypeSpec,
 ): boolean {
+	if (content.dismissedCanvasElementKeys?.includes("logoImage")) return false;
 	const keys = requiredLogoImageParamKeys(spec);
 	if (keys.length === 0) return true;
 	return keys.every((key) => Boolean(findParamImage(content, key)));
@@ -153,7 +163,9 @@ function customerContentGaps(
 
 	const isMainLabel =
 		mt === "double_end_main_label" || mt === "single_end_main_label";
-	const hasLogoImage = customerProvidedLogoImage(content, spec);
+	const hasLogoImage = isMainLabel
+		? hasUploadedLogoImage(content, spec)
+		: customerProvidedLogoImage(content, spec);
 	const hasLogoText = customerProvidedText(content, "logoText");
 
 	if (!isMainLabel && !hasLogoImage) {

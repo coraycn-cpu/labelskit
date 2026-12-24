@@ -11,12 +11,20 @@ import {
 } from "../../../shared/factory-artwork-contract";
 import { downloadFactoryArtwork, explainProjectError } from "../../lib/projects-api";
 
+import type { MaterialType } from "../../../shared/catalog";
+import type { ProductTypeSpec } from "../../../shared/product-types";
+
 interface WorkOrderPreviewProps {
 	bundle: ProjectBundleResponse;
+	productSpecs?: Partial<Record<MaterialType, ProductTypeSpec>>;
 	canDownloadArtwork?: (itemId: string) => boolean;
 }
 
-export function WorkOrderPreview({ bundle, canDownloadArtwork }: WorkOrderPreviewProps) {
+export function WorkOrderPreview({
+	bundle,
+	productSpecs,
+	canDownloadArtwork,
+}: WorkOrderPreviewProps) {
 	const [open, setOpen] = useState(false);
 	const [downloadState, setDownloadState] = useState<
 		| { itemId: string; downloading: true }
@@ -26,6 +34,7 @@ export function WorkOrderPreview({ bundle, canDownloadArtwork }: WorkOrderPrevie
 	const workOrders = useMemo(() => {
 		const payload = buildProjectQuotePayload(bundle.items, {
 			projectConfirmed: bundle.project.status === "pending_confirm",
+			productSpecs,
 		});
 		return buildWorkOrderBundle(
 			bundle.project,
@@ -33,7 +42,7 @@ export function WorkOrderPreview({ bundle, canDownloadArtwork }: WorkOrderPrevie
 			payload.quote,
 			payload.checks,
 		);
-	}, [bundle]);
+	}, [bundle, productSpecs]);
 
 	async function handleArtworkDownload(itemId: string) {
 		if (canDownloadArtwork && !canDownloadArtwork(itemId)) {

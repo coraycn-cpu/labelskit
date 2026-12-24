@@ -310,9 +310,34 @@ export function MmCanvasViewport({
 		}
 	};
 
-	const worldW = 280;
-	const worldH = 220;
 	const handCursor = isPanning ? "cursor-grabbing" : panMode || spaceHeld ? "cursor-grab" : "";
+
+	const selectedItem = items.find((item) => item.id === selectedItemId) ?? null;
+	const selectedEditableRegion = selectedItem
+		? deriveEditableRegionMm(selectedItem.materialType, selectedItem.params)
+		: null;
+	const selectedCanEditText = Boolean(
+		selectedItem &&
+			selectedEditableRegion &&
+			hasPrintableEditableRegion(
+				selectedEditableRegion,
+				selectedItem.params.finishedWidthMm,
+				selectedItem.params.finishedHeightMm,
+			) &&
+			(liteMode || (!liteMode && editableGuides)),
+	);
+	const dockedTextField =
+		selectedCanEditText && selectedCanvasElement
+			? (CANVAS_TEXT_FIELDS[selectedCanvasElement] ?? null)
+			: null;
+	const dockedTextStyle =
+		selectedItem && dockedTextField
+			? resolveTextStyle(
+					selectedItem.content.textStyles,
+					selectedItem.content.companyPresetContent?.textStyles,
+					dockedTextField,
+				)
+			: null;
 
 	const gridStyle = showGrid
 		? {
@@ -345,14 +370,14 @@ export function MmCanvasViewport({
 				style={{ left: CANVAS_RULER_PX, height: CANVAS_RULER_PX }}
 				aria-hidden
 			>
-				<HorizontalRuler zoom={zoom} panX={panX} widthMm={worldW} />
+				<HorizontalRuler zoom={zoom} panX={panX} />
 			</div>
 			<div
 				className="pointer-events-none absolute bottom-0 left-0 z-20 border-r border-line bg-linen/95"
 				style={{ top: CANVAS_RULER_PX, width: CANVAS_RULER_PX }}
 				aria-hidden
 			>
-				<VerticalRuler zoom={zoom} panY={panY} heightMm={worldH} />
+				<VerticalRuler zoom={zoom} panY={panY} />
 			</div>
 			<div
 				ref={surfaceRef}
@@ -467,6 +492,30 @@ export function MmCanvasViewport({
 						);
 					})}
 				</div>
+				{selectedItem && dockedTextField && dockedTextStyle ? (
+					<div
+						data-canvas-chrome="text-style"
+						data-text-style-toolbar
+						className="pointer-events-auto absolute left-2 top-2 z-40 max-w-[calc(100%-1rem)] rounded-[var(--radius-sm)] border border-line bg-paper/95 p-2 shadow-sm"
+						onClick={(e) => e.stopPropagation()}
+						onPointerDown={(e) => e.stopPropagation()}
+						onPointerDownCapture={(e) => e.stopPropagation()}
+					>
+						<TextStyleControls
+							field={dockedTextField}
+							style={dockedTextStyle}
+							onChange={(patch: TextStyle) =>
+								onItemContentChange(selectedItem.id, {
+									textStyles: {
+										[dockedTextField]: patch,
+									},
+								})
+							}
+							compact
+							showFieldLabel
+						/>
+					</div>
+				) : null}
 			</div>
 		</div>
 	);
@@ -475,44 +524,39 @@ export function MmCanvasViewport({
 function HorizontalRuler({
 	zoom,
 	panX,
-	widthMm,
 }: {
 	zoom: number;
 	panX: number;
-	widthMm: number;
 }) {
-	const ticks: number[] = [];
-	for (let mm = 0; mm <= widthMm; mm += 5) ticks.push(mm);
+	const step = zoom >= 0.6 ? 5 : 10;
+	const major = zoom >= 0.45 ? 25 : 50;
+	const ticks: { mm: number; px: number }[] = [];
+	for (let mm = -100; mm <= 600; mm += step) {
+		const px = panX + mmToPx(mm) * zoom;
+		if (px < -40 || px > 2400) continue;
+		ticks.push({ mm, px });
+	}
 	return (
 		<div
-			className="relative h-full w-full overflow-hidden text-[10px] text-brown/65"
+			className="relative h-full w-full overflow-hidden text-[10px] tabular-nums text-brown/65"
 			aria-hidden
 		>
-			<div
-				className="absolute top-0 h-full"
-				style={{
-					transform: `translateX(${panX}px) scaleX(${zoom})`,
-					transformOrigin: "0 0",
-					width: mmToPx(widthMm),
-				}}
-			>
-				{ticks.map((mm) => (
-					<div
-						key={mm}
-						className="absolute bottom-0 border-l border-line/55"
-						style={{
-							left: mmToPx(mm),
-							height: mm % 25 === 0 ? 14 : 7,
-						}}
-					>
-						{mm % 25 === 0 ? (
-							<span className="absolute top-0.5 left-0.5 whitespace-nowrap">
-								{mm}
-							</span>
-						) : null}
-					</div>
-				))}
-			</div>
+			{ticks.map(({ mm, px }) => (
+				<div
+					key={mm}
+					className="absolute bottom-0 border-l border-line/55"
+					style={{
+						left: px,
+						height: mm % major === 0 ? 14 : 7,
+					}}
+				>
+					{mm % major === 0 ? (
+						<span className="absolute bottom-3.5 left-0.5 whitespace-nowrap leading-none">
+							{mm}
+						</span>
+					) : null}
+				</div>
+			))}
 		</div>
 	);
 }
@@ -520,47 +564,39 @@ function HorizontalRuler({
 function VerticalRuler({
 	zoom,
 	panY,
-	heightMm,
 }: {
 	zoom: number;
 	panY: number;
-	heightMm: number;
 }) {
-	const ticks: number[] = [];
-	for (let mm = 0; mm <= heightMm; mm += 5) ticks.push(mm);
+	const step = zoom >= 0.6 ? 5 : 10;
+	const major = zoom >= 0.45 ? 25 : 50;
+	const ticks: { mm: number; px: number }[] = [];
+	for (let mm = -100; mm <= 600; mm += step) {
+		const px = panY + mmToPx(mm) * zoom;
+		if (px < -40 || px > 2400) continue;
+		ticks.push({ mm, px });
+	}
 	return (
 		<div
-			className="relative h-full w-full overflow-hidden text-[10px] text-brown/65"
+			className="relative h-full w-full overflow-hidden text-[10px] tabular-nums text-brown/65"
 			aria-hidden
 		>
-			<div
-				className="absolute left-0 top-0 w-full"
-				style={{
-					transform: `translateY(${panY}px) scaleY(${zoom})`,
-					transformOrigin: "0 0",
-					height: mmToPx(heightMm),
-				}}
-			>
-				{ticks.map((mm) => (
-					<div
-						key={mm}
-						className="absolute left-0 border-t border-line/55"
-						style={{
-							top: mmToPx(mm),
-							width: mm % 25 === 0 ? 14 : 7,
-						}}
-					>
-						{mm % 25 === 0 ? (
-							<span
-								className="absolute top-0.5 whitespace-nowrap"
-								style={{ left: 16 }}
-							>
-								{mm}
-							</span>
-						) : null}
-					</div>
-				))}
-			</div>
+			{ticks.map(({ mm, px }) => (
+				<div
+					key={mm}
+					className="absolute right-0 border-t border-line/55"
+					style={{
+						top: px,
+						width: mm % major === 0 ? 14 : 7,
+					}}
+				>
+					{mm % major === 0 ? (
+						<span className="absolute right-4 -top-1.5 whitespace-nowrap leading-none">
+							{mm}
+						</span>
+					) : null}
+				</div>
+			))}
 		</div>
 	);
 }
@@ -967,23 +1003,6 @@ function CanvasLabelItem({
 	const handleClass =
 		"absolute z-30 box-border h-2.5 w-2.5 border border-line/70 bg-paper";
 
-	const activeTextStyle =
-		selectedTextField != null
-			? resolveTextStyle(
-					item.content.textStyles,
-					item.content.companyPresetContent?.textStyles,
-					selectedTextField,
-				)
-			: null;
-
-	function patchTextStyle(field: TextStyleField, patch: TextStyle) {
-		onContentChange({
-			textStyles: {
-				[field]: patch,
-			},
-		});
-	}
-
 	const dimLabel = `${Number(w.toFixed(1))}×${Number(h.toFixed(1))} mm`;
 
 	return (
@@ -1000,25 +1019,6 @@ function CanvasLabelItem({
 					<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor">
 						<path d="M3 5.5h10M3 8h10M3 10.5h10" strokeLinecap="round" />
 					</svg>
-				</div>
-			) : null}
-			{allowContentEdit && selectedTextField && activeTextStyle ? (
-				<div
-					data-canvas-chrome="text-style"
-					data-text-style-toolbar
-					className="pointer-events-none absolute bottom-full left-0 z-40 mb-1 min-w-[min(260px,90vw)] rounded-[var(--radius-sm)] border border-line bg-paper p-2 shadow-sm [&_button]:pointer-events-auto [&_input]:pointer-events-auto [&_label]:pointer-events-auto [&_select]:pointer-events-auto"
-					onClick={(e) => e.stopPropagation()}
-					onPointerDown={(e) => e.stopPropagation()}
-				>
-					<TextStyleControls
-						field={selectedTextField}
-						style={activeTextStyle}
-						onChange={(patch) =>
-							patchTextStyle(selectedTextField, patch)
-						}
-						compact
-						showFieldLabel
-					/>
 				</div>
 			) : null}
 		<div

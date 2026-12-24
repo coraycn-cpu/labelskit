@@ -299,7 +299,7 @@ export async function buildFactoryArtwork(
 					const { xMm: x, yMm: y, widthMm: width, heightMm: height } = rect;
 					const vertical = presetId === "line_vertical";
 					const d = vertical ? `M${x + width / 2} ${y}v${height}` : `M${x} ${y + height / 2}h${width}`;
-					layer = `<path d="${d}" fill="none" stroke="#252422" stroke-width="${1 / CANVAS_PX_PER_MM}"${presetId === "line_dotted" ? ' stroke-dasharray="0.6 0.4"' : ""}/>`;
+					layer = `<path d="${d}" fill="none" stroke="currentColor" stroke-width="${1 / CANVAS_PX_PER_MM}"${presetId === "line_dotted" ? ' stroke-dasharray="0.6 0.4"' : ""}/>`;
 				} else {
 					const shapes = def?.category === "registered"
 						? REGISTERED_MARK_VECTORS
