@@ -10,6 +10,7 @@ import {
 	findCareSymbolDefinition,
 } from "../../shared/care-symbols";
 import { PRODUCT_TYPE_LABELS } from "../../shared/catalog";
+import { detectCanvasConflicts } from "../../shared/canvas-conflicts";
 import { canvasContentPolicy } from "../../shared/customer-canvas-policy";
 import type { DesignItemRecord, DesignProjectRecord } from "../../shared/design";
 import {
@@ -622,6 +623,46 @@ export function ProofPage() {
 				<h2 className="font-display text-[length:var(--text-module)] text-ink">
 					03 · 客户确认
 				</h2>
+				{(() => {
+					const itemConflicts = items
+						.map((it) => ({
+							item: it,
+							conflicts: detectCanvasConflicts(it),
+						}))
+						.filter((entry) => entry.conflicts.length > 0);
+					if (itemConflicts.length === 0) return null;
+					return (
+						<div
+							data-proof-conflicts-summary
+							role="status"
+							className="space-y-2 rounded-[var(--radius-sm)] border border-brick/35 bg-brick/5 p-3 text-[length:var(--text-mark)] text-brick"
+						>
+							<div className="flex flex-wrap items-center justify-between gap-2">
+								<p className="font-medium">
+									⚠ 提交前风险提示（不影响保存，建议先核对避免打样返工）：
+								</p>
+								<Link
+									to={`/canvas?projectId=${encodeURIComponent(project.id)}`}
+									className="shrink-0 rounded-[var(--radius-sm)] border border-brick bg-paper px-2 py-0.5 text-brick no-underline hover:bg-brick hover:text-paper"
+								>
+									返回画板修改
+								</Link>
+							</div>
+							<ul className="list-disc space-y-1 pl-4">
+								{itemConflicts.flatMap(({ item: it, conflicts }) =>
+									conflicts.map((c) => (
+										<li key={`${it.id}-${c.code}`}>
+											<span className="font-medium">
+												{PRODUCT_TYPE_LABELS[it.materialType]}
+											</span>
+											：{c.message}
+										</li>
+									)),
+								)}
+							</ul>
+						</div>
+					);
+				})()}
 				{alreadySubmitted ? (
 					<div className="space-y-3">
 						<p className="text-[length:var(--text-body)] text-moss">
