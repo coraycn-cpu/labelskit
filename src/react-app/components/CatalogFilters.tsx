@@ -70,14 +70,16 @@ export function CatalogFilters({ meta, filters, onChange }: CatalogFiltersProps)
 		filters.garment !== null;
 
 	function handleCategoryClick(categoryId: string) {
+		const matched = meta.categories.find((c) => c.id === categoryId);
+		const nextLabelKind =
+			matched?.labelKind ??
+			(categoryId === "main" || categoryId === "size" || categoryId === "care"
+				? categoryId
+				: null);
 		onChange({
 			...filters,
 			category: categoryId,
-			labelKind:
-				meta.categories.find((c) => c.id === categoryId)?.labelKind ??
-				(categoryId === "main" || categoryId === "size" || categoryId === "care"
-					? categoryId
-					: filters.labelKind),
+			labelKind: nextLabelKind,
 		});
 	}
 

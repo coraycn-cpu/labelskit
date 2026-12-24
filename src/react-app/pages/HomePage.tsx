@@ -1,342 +1,334 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import { useNavigate, useSearchParams } from "react-router-dom";
-import {
-	SUITE_ROLE_LABELS,
-	SUITE_ROLE_ORDER,
-	type SuiteRole,
-} from "../../shared/suite-roles";
-import {
-	CatalogFilters,
-	type ActiveFilters,
-} from "../components/CatalogFilters";
-import { HomeHeroPoster } from "../components/HomeHeroPoster";
+import { useEffect, useMemo, useState, type ChangeEvent } from "react";
+import { Link } from "react-router-dom";
+import type { StylePreview, SuiteCard as SuiteCardData } from "../../shared/catalog";
 import { ProcessSteps } from "../components/ProcessSteps";
-import { StyleCard } from "../components/StyleCard";
-import { SuiteCard } from "../components/SuiteCard";
-import { TemplatePicker } from "../components/TemplatePicker";
 import {
 	explainCatalogError,
 	fetchCatalog,
+	formatMoq,
+	formatReferencePrice,
 	type CatalogListResponse,
-	type CatalogMeta,
-	type StyleCard as StyleCardData,
 } from "../lib/catalog-api";
-import {
-	createProjectFromSelection,
-	explainProjectError,
-} from "../lib/projects-api";
 
-function filtersFromParams(params: URLSearchParams): ActiveFilters {
-	return {
-		category: params.get("category") || "all",
-		style: params.get("style"),
-		materialType: params.get("materialType"),
-		labelKind: params.get("labelKind"),
-		foldMethod: params.get("foldMethod"),
-		fixMethod: params.get("fixMethod"),
-		installPlacement: params.get("installPlacement"),
-		materialId: params.get("materialId"),
-		garment: params.get("garment"),
-	};
-}
+const suiteToneBackdrop: Record<StylePreview["tone"], string> = {
+	paper: "bg-linen",
+	ink: "bg-ink/90",
+	linen: "bg-ai/50",
+	moss: "bg-moss/20",
+	ochre: "bg-ochre/20",
+};
 
-function paramsFromFilters(filters: ActiveFilters): URLSearchParams {
-	const next = new URLSearchParams();
-	if (filters.category && filters.category !== "all") {
-		next.set("category", filters.category);
-	}
-	if (filters.style) next.set("style", filters.style);
-	if (filters.materialType) next.set("materialType", filters.materialType);
-	if (filters.labelKind) next.set("labelKind", filters.labelKind);
-	if (filters.foldMethod) next.set("foldMethod", filters.foldMethod);
-	if (filters.fixMethod) next.set("fixMethod", filters.fixMethod);
-	if (filters.installPlacement) {
-		next.set("installPlacement", filters.installPlacement);
-	}
-	if (filters.materialId) next.set("materialId", filters.materialId);
-	if (filters.garment) next.set("garment", filters.garment);
-	return next;
-}
+const suiteToneLabel: Record<StylePreview["tone"], string> = {
+	paper: "border-brown/60 bg-paper text-ink",
+	ink: "border-paper/35 bg-ink text-paper",
+	linen: "border-brown/50 bg-linen text-brown",
+	moss: "border-paper/35 bg-moss text-paper",
+	ochre: "border-paper/35 bg-ochre text-paper",
+};
 
-interface CatalogFetchState {
-	key: string | null;
-	data: CatalogListResponse | null;
-	error: string | null;
-}
-
-function CustomSuiteBuilder() {
-	const navigate = useNavigate();
-	const [role, setRole] = useState<SuiteRole | null>(null);
-	const [selection, setSelection] =
-		useState<Partial<Record<SuiteRole, StyleCardData>>>({});
-	const [submitting, setSubmitting] = useState(false);
-	const pending = useRef(false);
-	const [error, setError] = useState<string | null>(null);
-	const items = SUITE_ROLE_ORDER.flatMap((slot) => {
-		const style = selection[slot];
-		return style ? [{ styleId: style.id }] : [];
-	});
-	const complete = items.length === SUITE_ROLE_ORDER.length;
-	const sourceRole = SUITE_ROLE_ORDER.find((slot) => slot !== role && selection[slot]);
-
-	async function createSuite() {
-		if (!complete || pending.current) return;
-		pending.current = true;
-		setSubmitting(true);
-		setError(null);
-		try {
-			const { project } = await createProjectFromSelection({ items });
-			navigate(`/canvas?projectId=${encodeURIComponent(project.id)}`);
-		} catch (err) {
-			setError(err instanceof Error ? explainProjectError(err.message) : "请重试");
-		} finally {
-			pending.current = false;
-			setSubmitting(false);
-		}
-	}
+function BrandSuitePreviewCard({
+	suite,
+	brandName,
+	logoDataUrl,
+	materialLabels,
+	styleLabels,
+}: {
+	suite: SuiteCardData;
+	brandName: string;
+	logoDataUrl: string | null;
+	materialLabels: Record<string, string>;
+	styleLabels: Record<string, string>;
+}) {
+	const displayBrand = brandName.trim() || suite.preview.brandMark;
+	const materialText = suite.materials
+		.map((m) => materialLabels[m] ?? m)
+		.join(" + ");
+	const surface = suiteToneLabel[suite.preview.tone];
+	const backdrop = suiteToneBackdrop[suite.preview.tone];
 
 	return (
-		<section className="rounded-[var(--radius-sm)] border border-line bg-paper p-4">
-			<div className="flex flex-wrap items-center justify-between gap-3">
-				<div>
-					<h2 className="font-display text-[length:var(--text-module)]">
-						自选三件套
-					</h2>
-					<p className="text-[length:var(--text-meta)] text-brown">
-						主唛、码标、洗标各选一款，在同一个画板中定制。
-					</p>
-				</div>
-				<button
-					type="button"
-					aria-expanded={role !== null}
-					aria-controls="custom-suite-picker"
-					disabled={submitting}
-					onClick={() => setRole(role ? null : SUITE_ROLE_ORDER[0])}
-					className="rounded-[var(--radius-sm)] border border-brown px-3 py-2 text-[length:var(--text-meta)] text-ink hover:border-brick hover:text-brick disabled:opacity-50"
-				>
-					{role ? "收起自选" : "自选模板"}
-				</button>
-			</div>
-			<div id="custom-suite-picker">
-				{role ? (
-					<fieldset
-						disabled={submitting}
-						className="mt-4 min-w-0 space-y-4 border-t border-line pt-4"
+		<article className="flex flex-col overflow-hidden rounded-[var(--radius-sm)] border border-line bg-paper transition-colors hover:border-ink">
+			<div
+				className={`relative flex h-44 flex-col items-center justify-center gap-3 border-b border-line p-4 ${backdrop}`}
+			>
+				<span className="absolute left-2.5 top-2.5 rounded-[var(--radius-sm)] border border-line bg-paper px-1.5 py-0.5 text-[length:var(--text-mark)] text-brown">
+					实时换标预览
+				</span>
+
+				<div className="flex items-center justify-center">
+					<div className={`-mr-3 -rotate-3 border px-2.5 py-4 opacity-85 ${surface}`}>
+						<span className="block text-[length:var(--text-mark)] opacity-80">
+							CARE
+						</span>
+						<span className="mt-1.5 block h-px w-7 border-t border-dashed border-brick/70" />
+					</div>
+					<div
+						className={`relative z-10 min-w-[10.5rem] max-w-[13rem] border px-4 py-3 text-center shadow-sm ${surface}`}
 					>
-						<legend className="sr-only">选择三件套模板</legend>
-						<div className="grid gap-2 sm:grid-cols-3">
-							{SUITE_ROLE_ORDER.map((slot) => (
-								<button
-									key={slot}
-									type="button"
-									aria-pressed={role === slot}
-									onClick={() => setRole(slot)}
-									className={`min-w-0 rounded-[var(--radius-sm)] border px-3 py-2 text-left text-[length:var(--text-meta)] ${role === slot ? "border-moss bg-moss/10" : "border-line hover:border-brown"}`}
-								>
-									<span className="font-medium text-ink">
-										{SUITE_ROLE_LABELS[slot]}
-									</span>
-									<span className="block wrap-break-word text-brown">
-										{selection[slot]?.name ?? "未选择"}
-									</span>
-								</button>
-							))}
-						</div>
-						<TemplatePicker
-							role={role}
-							sourceStyleId={sourceRole ? selection[sourceRole]?.id : undefined}
-							selectedStyleId={selection[role]?.id}
-							onSelect={(style) => {
-								setSelection((current) => ({ ...current, [role]: style }));
-								setError(null);
-							}}
-						/>
-						{error ? (
-							<p role="alert" className="text-brick">创建套装失败：{error}。</p>
+						<span className="block border-t border-dashed border-brick/70 pb-1.5" />
+						{logoDataUrl ? (
+							<img
+								src={logoDataUrl}
+								alt={displayBrand}
+								className="mx-auto h-7 max-w-[7.5rem] object-contain"
+							/>
+						) : (
+							<span className="block truncate font-display text-sm tracking-[0.12em] uppercase">
+								{displayBrand}
+							</span>
+						)}
+						{suite.preview.subtitle ? (
+							<span className="mt-1 block truncate text-[length:var(--text-mark)] opacity-80">
+								{suite.preview.subtitle}
+							</span>
 						) : null}
-						<button
-							type="button"
-							disabled={!complete}
-							onClick={createSuite}
-							className="rounded-[var(--radius-sm)] bg-brick px-4 py-2 text-[length:var(--text-meta)] text-paper hover:opacity-90 disabled:opacity-50"
-						>
-							{submitting ? "正在创建…" : "确认并进入画板"}
-						</button>
-					</fieldset>
-				) : null}
+					</div>
+					<div className={`-ml-2.5 rotate-3 border px-2 py-2.5 text-center opacity-90 ${surface}`}>
+						<span className="block text-[length:var(--text-mark)] font-medium">
+							M
+						</span>
+					</div>
+				</div>
 			</div>
-		</section>
+
+			<div className="flex flex-1 flex-col gap-2 p-4">
+				<div className="flex flex-wrap items-center gap-1.5">
+					{suite.styleTags.map((tag) => (
+						<span
+							key={tag}
+							className="rounded-[var(--radius-sm)] border border-line px-1.5 py-0.5 text-[length:var(--text-mark)] text-brown"
+						>
+							{styleLabels[tag] ?? tag}
+						</span>
+					))}
+					<span className="rounded-[var(--radius-sm)] border border-ochre/50 bg-ai px-1.5 py-0.5 text-[length:var(--text-mark)] text-brown">
+						含 {suite.materials.length} 项物料
+					</span>
+				</div>
+
+				<h3 className="font-display text-[length:var(--text-module)] leading-snug text-ink">
+					{suite.name}
+				</h3>
+				<p className="text-[length:var(--text-meta)] text-brown">{materialText}</p>
+
+				<div className="mt-auto flex items-baseline justify-between gap-2 border-t border-line pt-3">
+					<span className="text-[length:var(--text-meta)] text-brown">
+						{formatMoq(suite.moq)}
+					</span>
+					<span className="font-display text-base text-ink">
+						{suite.referencePriceLabel}{" "}
+						{formatReferencePrice(suite.referencePriceCents)}
+					</span>
+				</div>
+
+				<Link
+					to={`/products/${suite.slug}?kind=suite`}
+					className="mt-1 inline-flex w-full items-center justify-center rounded-[var(--radius-sm)] bg-brick px-3 py-2 text-[length:var(--text-meta)] text-paper no-underline transition-opacity hover:text-paper hover:opacity-90"
+				>
+					用此套装定制
+				</Link>
+			</div>
+		</article>
 	);
 }
 
 export function HomePage() {
-	const [searchParams, setSearchParams] = useSearchParams();
-	const queryKey = searchParams.toString();
-	const filters = useMemo(
-		() => filtersFromParams(new URLSearchParams(queryKey)),
-		[queryKey],
-	);
-
-	const [fetchState, setFetchState] = useState<CatalogFetchState>({
-		key: null,
-		data: null,
-		error: null,
-	});
-	const [cachedMeta, setCachedMeta] = useState<CatalogMeta | null>(null);
+	const [brandName, setBrandName] = useState("STUDIO K");
+	const [logoDataUrl, setLogoDataUrl] = useState<string | null>(null);
+	const [data, setData] = useState<CatalogListResponse | null>(null);
+	const [loading, setLoading] = useState(true);
+	const [error, setError] = useState<string | null>(null);
 
 	useEffect(() => {
 		let cancelled = false;
-
-		fetchCatalog(filters)
+		fetchCatalog({ category: "all" })
 			.then((res) => {
 				if (!cancelled) {
-					setFetchState({ key: queryKey, data: res, error: null });
-					setCachedMeta(res.meta);
+					setData(res);
+					setLoading(false);
 				}
 			})
 			.catch((err: unknown) => {
 				if (!cancelled) {
-					setFetchState({
-						key: queryKey,
-						data: null,
-						error: err instanceof Error ? err.message : "load_failed",
-					});
+					setError(err instanceof Error ? err.message : "load_failed");
+					setLoading(false);
 				}
 			});
-
 		return () => {
 			cancelled = true;
 		};
-	}, [filters, queryKey]);
-
-	const loading = fetchState.key !== queryKey;
-	const data = fetchState.data;
-	const error = fetchState.key === queryKey ? fetchState.error : null;
-	const meta = data?.meta ?? cachedMeta;
+	}, []);
 
 	const styleLabels = useMemo(() => {
 		const map: Record<string, string> = {};
-		for (const tag of meta?.styleTags ?? []) map[tag.id] = tag.label;
+		for (const tag of data?.meta.styleTags ?? []) map[tag.id] = tag.label;
 		return map;
-	}, [meta]);
+	}, [data]);
 
 	const materialLabels = useMemo(() => {
 		const map: Record<string, string> = {};
-		for (const m of meta?.labelKinds ?? meta?.materialTypes ?? []) {
-			map[m.id] = m.label;
-		}
+		for (const m of data?.meta.materialTypes ?? []) map[m.id] = m.label;
+		for (const k of data?.meta.labelKinds ?? []) map[k.id] = k.label;
 		return map;
-	}, [meta]);
+	}, [data]);
 
-	const showStyles = filters.category !== "suite";
-	const showSuites =
-		filters.category === "all" || filters.category === "suite";
-
-	function handleFilterChange(next: ActiveFilters) {
-		setSearchParams(paramsFromFilters(next), { replace: true });
+	function handleLogoUpload(event: ChangeEvent<HTMLInputElement>) {
+		const file = event.target.files?.[0];
+		if (!file) return;
+		const reader = new FileReader();
+		reader.onload = () => {
+			if (typeof reader.result === "string") {
+				setLogoDataUrl(reader.result);
+			}
+		};
+		reader.readAsDataURL(file);
 	}
 
+	const featuredSuites = data?.suites ?? [];
+
 	return (
-		<div className="space-y-8">
-			<HomeHeroPoster />
+		<div className="space-y-10">
+			{/* Hero: live brand-name preview */}
+			<section className="rounded-[var(--radius-sm)] border border-line bg-paper p-6 sm:p-10">
+				<div className="max-w-3xl space-y-4">
+					<p className="text-[length:var(--text-mark)] uppercase tracking-[0.14em] text-brick">
+						LabelsKit · 先看实物感，再下单
+					</p>
+					<h1 className="font-display text-3xl leading-tight text-ink sm:text-4xl">
+						输入你的品牌名，样标<span className="text-brick">立刻换上你的标</span>
+					</h1>
+					<p className="text-[length:var(--text-body)] leading-relaxed text-brown">
+						无需先懂折叠方式或车缝术语。输入品牌名或上传 Logo，实时预览主唛、码标、洗水标套装效果与参考起价；选定后即可进入画板生成标准设计稿。
+					</p>
 
-			<section id="style-library" className="scroll-mt-6 space-y-5">
-				<CustomSuiteBuilder />
+					<div className="flex flex-col gap-2.5 pt-2 sm:flex-row">
+						<label className="flex h-12 flex-1 items-center rounded-[var(--radius-sm)] border border-ink/30 bg-white px-3 focus-within:border-brick">
+							<span className="mr-2.5 shrink-0 text-[length:var(--text-meta)] text-brown">
+								品牌名
+							</span>
+							<input
+								type="text"
+								value={brandName}
+								maxLength={24}
+								onChange={(e) => setBrandName(e.target.value)}
+								placeholder="输入英文或中文品牌名"
+								className="w-full bg-transparent text-base font-medium tracking-wide text-ink outline-none"
+							/>
+						</label>
 
-				{meta ? (
-					<CatalogFilters
-						meta={meta}
-						filters={filters}
-						onChange={handleFilterChange}
-					/>
-				) : null}
+						<label className="inline-flex h-12 cursor-pointer items-center justify-center rounded-[var(--radius-sm)] border border-line bg-linen px-4 text-[length:var(--text-meta)] text-ink transition-colors hover:border-brown whitespace-nowrap">
+							<span>{logoDataUrl ? "更换 Logo 图片" : "上传 Logo 预览"}</span>
+							<input
+								type="file"
+								accept="image/png,image/jpeg,image/svg+xml"
+								onChange={handleLogoUpload}
+								className="hidden"
+							/>
+						</label>
 
-				<div className="flex flex-wrap items-end justify-between gap-2">
-					<h2 className="font-display text-[length:var(--text-module)]">
-						{filters.category === "suite" ? "品牌套装" : "样式样卡"}
-					</h2>
-					{data ? (
+						{logoDataUrl ? (
+							<button
+								type="button"
+								onClick={() => setLogoDataUrl(null)}
+								className="h-12 cursor-pointer rounded-[var(--radius-sm)] border border-line bg-paper px-3 text-[length:var(--text-meta)] text-brick hover:border-brick whitespace-nowrap"
+							>
+								恢复文字
+							</button>
+						) : null}
+					</div>
+				</div>
+
+				{/* Two crisp customer entry paths */}
+				<div className="mt-8 grid gap-3 border-t border-line pt-6 sm:grid-cols-2">
+					<Link
+						to="/styles?builder=1#custom-suite-picker"
+						className="flex items-center justify-between gap-3 rounded-[var(--radius-sm)] bg-ink p-4 text-paper no-underline transition-opacity hover:text-paper hover:opacity-90"
+					>
+						<div>
+							<p className="text-[length:var(--text-body)] font-medium">
+								在线套版做三件套
+							</p>
+							<p className="mt-0.5 text-[length:var(--text-mark)] text-paper/80">
+								自选主唛、码标、洗水标模板，同画板确认设计与报价
+							</p>
+						</div>
+						<span aria-hidden="true" className="text-lg">
+							→
+						</span>
+					</Link>
+					<Link
+						to="/custom"
+						className="flex items-center justify-between gap-3 rounded-[var(--radius-sm)] border border-line bg-linen p-4 text-ink no-underline transition-colors hover:border-brown hover:text-ink"
+					>
+						<div>
+							<p className="text-[length:var(--text-body)] font-medium">
+								已有 Logo / 旧标直接定制
+							</p>
+							<p className="mt-0.5 text-[length:var(--text-mark)] text-brown">
+								按参数或上传文件快速开单，减少反复沟通确认
+							</p>
+						</div>
+						<span aria-hidden="true" className="text-lg text-brown">
+							→
+						</span>
+					</Link>
+				</div>
+			</section>
+
+			{/* Featured Suites with Live Brand Preview */}
+			<section className="space-y-4">
+				<div className="flex flex-wrap items-end justify-between gap-3">
+					<div>
+						<h2 className="font-display text-[length:var(--text-module)] text-ink">
+							精选品牌套装 · 实时预览
+						</h2>
 						<p className="text-[length:var(--text-meta)] text-brown">
-							{showStyles ? `${data.styles.length} 个样式` : null}
-							{showStyles && showSuites ? " · " : null}
-							{showSuites ? `${data.suites.length} 个套装` : null}
+							数据实时来自目录接口 `/api/catalog`，点击任意套装即可开始定制。
 						</p>
-					) : null}
+					</div>
+					<Link
+						to="/styles"
+						className="rounded-[var(--radius-sm)] border border-brown px-3 py-1.5 text-[length:var(--text-meta)] text-ink no-underline transition-colors hover:border-brick hover:text-brick"
+					>
+						按工艺 / 标种浏览全部样式 →
+					</Link>
 				</div>
 
 				{loading ? (
 					<p className="border border-dashed border-line bg-paper p-6 text-[length:var(--text-body)] text-brown">
-						正在加载样式库…
+						正在加载精选套装…
 					</p>
 				) : null}
 
 				{error ? (
 					<p className="border border-brick/40 bg-paper p-6 text-[length:var(--text-body)] text-brick">
-						样式库加载失败：{explainCatalogError(error)}。请确认 API{" "}
-						`/api/catalog` 可用。
+						套装加载失败：{explainCatalogError(error)}。
 					</p>
 				) : null}
 
-				{!loading && !error && data ? (
-					<>
-						{showStyles ? (
-							<div className="space-y-3">
-								{filters.category === "all" ? (
-									<p className="text-[length:var(--text-meta)] text-ochre">
-										01 单物料样式
-									</p>
-								) : null}
-								{data.styles.length === 0 ? (
-									<p className="border border-dashed border-line bg-paper p-6 text-[length:var(--text-body)] text-brown">
-										{filters.garment === "bag"
-											? "MVP 暂无适用于「包袋」的样式样卡；包袋辅料将在后续版本补充。可重置筛选浏览服装类样式。"
-											: "当前筛选下没有样式，试试重置或切换风格。"}
-									</p>
-								) : (
-									<div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-										{data.styles.map((style) => (
-											<StyleCard
-												key={style.id}
-												style={style}
-												materialLabel={
-													materialLabels[style.wovenTaxonomy.labelKind] ??
-													style.wovenTaxonomy.labelKind
-												}
-												styleLabels={styleLabels}
-												materialLabels={materialLabels}
-											/>
-										))}
-									</div>
-								)}
-							</div>
-						) : null}
-
-						{showSuites ? (
-							<div className="space-y-3">
-								{filters.category === "all" ? (
-									<p className="pt-2 text-[length:var(--text-meta)] text-ochre">
-										02 品牌套装
-									</p>
-								) : null}
-								{data.suites.length === 0 ? (
-									<p className="border border-dashed border-line bg-paper p-6 text-[length:var(--text-body)] text-brown">
-										当前筛选下没有匹配的品牌套装。
-									</p>
-								) : (
-									<div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-										{data.suites.map((suite) => (
-											<SuiteCard
-												key={suite.id}
-												suite={suite}
-												materialLabels={materialLabels}
-												styleLabels={styleLabels}
-											/>
-										))}
-									</div>
-								)}
-							</div>
-						) : null}
-					</>
+				{!loading && !error ? (
+					featuredSuites.length > 0 ? (
+						<div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+							{featuredSuites.map((suite) => (
+								<BrandSuitePreviewCard
+									key={suite.id}
+									suite={suite}
+									brandName={brandName}
+									logoDataUrl={logoDataUrl}
+									materialLabels={materialLabels}
+									styleLabels={styleLabels}
+								/>
+							))}
+						</div>
+					) : (
+						<p className="border border-dashed border-line bg-paper p-6 text-[length:var(--text-body)] text-brown">
+							暂无已发布套装，可前往{" "}
+							<Link to="/styles" className="underline">
+								全部样式库
+							</Link>{" "}
+							挑选单物料模板。
+						</p>
+					)
 				) : null}
 			</section>
 

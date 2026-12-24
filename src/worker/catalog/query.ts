@@ -23,12 +23,17 @@ export interface CatalogQuery {
 	garment?: string | null;
 }
 
+function materialTypeToLabelKind(mt: MaterialType): LabelKind {
+	if (mt === "single_end_size_label") return "size";
+	if (mt === "single_end_care_label") return "care";
+	return "main";
+}
+
 function resolveLabelKindFilter(
 	query: CatalogQuery,
 ): LabelKind | MaterialType | null {
 	if (query.labelKind) return query.labelKind as LabelKind;
 	if (query.materialType) {
-		const mt = migrateLegacyMaterialType(query.materialType);
 		const fromLegacy = query.materialType;
 		if (
 			fromLegacy === "main" ||
@@ -37,7 +42,7 @@ function resolveLabelKindFilter(
 		) {
 			return fromLegacy;
 		}
-		return mt;
+		return migrateLegacyMaterialType(fromLegacy);
 	}
 	return null;
 }
@@ -103,24 +108,41 @@ function matchStyle(item: StyleCard, query: CatalogQuery): boolean {
 
 function matchSuite(
 	item: SuiteCard,
-	{ category, style, materialType, garment }: CatalogQuery,
+	query: CatalogQuery,
 ): boolean {
-	const cat = category ?? "all";
+	const cat = query.category ?? "all";
 
 	if (cat !== "all" && cat !== "suite") return false;
 
+	// Single-label craft facets only exist on individual styles, not suite rows.
 	if (
-		materialType &&
-		!item.materials.includes(materialType as MaterialType)
+		query.foldMethod ||
+		query.fixMethod ||
+		query.installPlacement ||
+		query.materialId
 	) {
 		return false;
 	}
 
-	if (style && !item.styleTags.includes(style as StyleTag)) {
+	if (query.labelKind) {
+		const targetKind = query.labelKind as LabelKind;
+		if (!item.materials.some((mt) => materialTypeToLabelKind(mt) === targetKind)) {
+			return false;
+		}
+	}
+
+	if (
+		query.materialType &&
+		!item.materials.includes(query.materialType as MaterialType)
+	) {
 		return false;
 	}
 
-	if (garment && !item.garmentTypes.includes(garment as GarmentType)) {
+	if (query.style && !item.styleTags.includes(query.style as StyleTag)) {
+		return false;
+	}
+
+	if (query.garment && !item.garmentTypes.includes(query.garment as GarmentType)) {
 		return false;
 	}
 
@@ -154,7 +176,7 @@ export function filterCatalog(
 		garment,
 	};
 
-	const filteredStyles = styles.filter((item) => matchStyle(item, query));
+	const filteredStyles = styles.filter((item) => matchStyle(item, filters));
 	const filteredSuites = suites.filter((item) => matchSuite(item, filters));
 
 	return {
