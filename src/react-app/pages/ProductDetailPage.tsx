@@ -11,7 +11,12 @@ import { RecommendedMaterials } from "../components/RecommendedMaterials";
 import { StyleDetailPreview } from "../components/StyleDetailPreview";
 import { SwatchPreview } from "../components/SwatchPreview";
 import {
+	resolveMaterialTextureUrl,
+	type MaterialRecord,
+} from "../../shared/materials";
+import {
 	explainCatalogError,
+	fetchCatalogMaterials,
 	fetchStyle,
 	fetchSuiteDetail,
 	formatMoq,
@@ -68,6 +73,21 @@ export function ProductDetailPage() {
 	const [activePresetId, setActivePresetId] = useState<string | null>(null);
 	const [submitting, setSubmitting] = useState(false);
 	const [submitError, setSubmitError] = useState<string | null>(null);
+	const [materials, setMaterials] = useState<MaterialRecord[]>([]);
+
+	useEffect(() => {
+		let cancelled = false;
+		void fetchCatalogMaterials()
+			.then((res) => {
+				if (!cancelled) setMaterials(res.materials);
+			})
+			.catch(() => {
+				/* 无后台材料图时回退纯色 */
+			});
+		return () => {
+			cancelled = true;
+		};
+	}, []);
 
 	useEffect(() => {
 		let cancelled = false;
@@ -333,6 +353,10 @@ export function ProductDetailPage() {
 									styleItem.materialType
 								}
 								detail={styleDetail}
+								materialTextureUrl={resolveMaterialTextureUrl(materials, {
+									materialId: styleItem.materialId,
+									materialName: styleDetail.itemDefaults.material,
+								})}
 							/>
 							{styleItem.physicalCaseAssetKey ? (
 								<PhysicalCasePhoto assetKey={styleItem.physicalCaseAssetKey} />
@@ -491,6 +515,14 @@ export function ProductDetailPage() {
 							}
 							kind="suite"
 							badge="品牌套装"
+							materialTextureUrl={resolveMaterialTextureUrl(materials, {
+								materialId: "mat-damask-woven",
+								materialName: "织唛",
+							})}
+							secondaryTextureUrl={resolveMaterialTextureUrl(materials, {
+								materialId: "mat-satin-label",
+								materialName: "缎面标签",
+							})}
 						/>
 					</div>
 					<div className="space-y-4 border border-line bg-paper p-6">

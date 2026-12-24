@@ -18,6 +18,7 @@ import {
 /** 画布视觉选项（product-parameters 画布项；非全部进工单硬字段） */
 export interface ItemCanvasVisual {
 	baseColor?: string;
+	borderFrame?: boolean;
 	surfaceFinish?: string;
 	cornerRadiusMm?: number;
 	holeEdgeMm?: number;
@@ -133,6 +134,7 @@ export function mergeItemContent(
 	patch: ItemContentMergePatch,
 ): ItemContent {
 	const {
+		canvasVisual: canvasVisualPatch,
 		textStyles: textStylesPatch,
 		textSlotStyles: textSlotStylesPatch,
 		canvasElements: canvasElementsPatch,
@@ -144,6 +146,12 @@ export function mergeItemContent(
 		...customerPatch,
 		companyPresetContent: current.companyPresetContent,
 	};
+	if (canvasVisualPatch !== undefined) {
+		next.canvasVisual = {
+			...(current.canvasVisual ?? {}),
+			...canvasVisualPatch,
+		};
+	}
 	if (textStylesPatch !== undefined) {
 		next.textStyles = mergeTextStylesMap(current.textStyles, textStylesPatch);
 	}

@@ -236,3 +236,73 @@ test("materialImageUrl and resolveMaterialTextureUrl resolve static, R2, id, nam
 	expect(resolveMaterialTextureUrl(materials, { materialName: "纯棉洗标" })).toBe("/materials/cotton-weave.jpg");
 	expect(resolveMaterialTextureUrl(materials, { materialName: "再生聚酯" })).toBe("/materials/recycled-poly.jpg");
 });
+
+test("mergeItemContent deep-merges canvasVisual and buildFactoryArtwork emits borderFrame", async () => {
+	const { mergeItemContent } = await import("../src/shared/item-content");
+	const { buildFactoryArtwork } = await import("../src/shared/factory-artwork");
+	const { buildCustomItemParams } = await import("../src/shared/custom-defaults");
+	const { getCodeProductTypeSpec } = await import("../src/shared/product-types");
+
+	const base = templateItemContent("double_end_main_label", "FRAME", []);
+	const withBg = mergeItemContent(base, {
+		canvasVisual: { baseColor: "#a24f3f" },
+	});
+	const withBorder = mergeItemContent(withBg, {
+		canvasVisual: { borderFrame: true },
+	});
+	expect(withBorder.canvasVisual).toEqual({
+		baseColor: "#a24f3f",
+		borderFrame: true,
+	});
+	const withBorderOff = mergeItemContent(withBorder, {
+		canvasVisual: { borderFrame: false },
+	});
+	expect(withBorderOff.canvasVisual).toEqual({
+		baseColor: "#a24f3f",
+		borderFrame: false,
+	});
+
+	const params = buildCustomItemParams("double_end_main_label", {
+		finishedWidthMm: 50,
+		finishedHeightMm: 20,
+		foldBackMm: 5,
+		seamAllowanceMm: 3,
+	});
+	const spec = getCodeProductTypeSpec("double_end_main_label");
+	const readImage = async () => ({ warning: "asset_missing" as const });
+	const onArt = await buildFactoryArtwork(
+		{
+			id: "item-1",
+			projectId: "proj-1",
+			templateId: null,
+			source: "custom",
+			materialType: "double_end_main_label",
+			name: "主唛",
+			params,
+			content: withBorder,
+			status: "draft",
+			sortOrder: 0,
+		},
+		spec,
+		readImage,
+	);
+	expect(onArt?.svg).toContain('data-element="borderFrame"');
+
+	const offArt = await buildFactoryArtwork(
+		{
+			id: "item-1",
+			projectId: "proj-1",
+			templateId: null,
+			source: "custom",
+			materialType: "double_end_main_label",
+			name: "主唛",
+			params,
+			content: withBorderOff,
+			status: "draft",
+			sortOrder: 0,
+		},
+		spec,
+		readImage,
+	);
+	expect(offArt?.svg).not.toContain('data-element="borderFrame"');
+});

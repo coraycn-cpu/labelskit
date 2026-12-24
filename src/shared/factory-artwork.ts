@@ -380,6 +380,20 @@ export async function buildFactoryArtwork(
 			artwork.push(`<g data-element="${xml(key)}"${clip}>${layer}</g>`);
 		}
 	}
+	if (Boolean(content.canvasVisual?.borderFrame) && regionFits && region.width > 2 && region.height > 2) {
+		artwork.unshift(
+			`<g data-element="borderFrame"><rect ${attrs({
+				x: 0.8,
+				y: 0.8,
+				width: Math.max(0.2, region.width - 1.6),
+				height: Math.max(0.2, region.height - 1.6),
+				fill: "none",
+				stroke: "currentColor",
+				"stroke-width": 0.25,
+				opacity: 0.7,
+			})}/></g>`,
+		);
+	}
 	if (regionFits && (region.left < 0 || region.top < 0 ||
 		region.left + region.width > w || region.top + region.height > h)) {
 		warn("artwork_clipped");

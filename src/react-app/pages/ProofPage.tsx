@@ -60,11 +60,17 @@ function ItemProofCard({
 	const isDark = isDarkBaseColor(baseColor);
 	const defaultTextColor = isDark ? "#fbfaf6" : "#252422";
 
+	const isCare = item.materialType === "single_end_care_label";
+	const isSize = item.materialType === "single_end_size_label";
+	const hasBorderFrame = Boolean(content.canvasVisual?.borderFrame);
+
 	const w = Math.max(1, params.finishedWidthMm);
 	const h = Math.max(1, params.finishedHeightMm);
-	const scale = Math.min(220 / w, 170 / h);
-	const boxW = Math.max(72, Math.round(w * scale));
-	const boxH = Math.max(54, Math.round(h * scale));
+	const scale = isCare
+		? Math.min(240 / w, 250 / h)
+		: Math.min(240 / w, 180 / h);
+	const boxW = Math.max(isCare ? 136 : 84, Math.round(w * scale));
+	const boxH = Math.max(isCare ? 220 : 60, Math.round(h * scale));
 
 	const policy = canvasContentPolicy(item.materialType);
 	const spec = getCodeProductTypeSpec(item.materialType);
@@ -82,6 +88,12 @@ function ItemProofCard({
 	const extraTextEntries = (content.textSlotIds ?? [])
 		.map((id) => ({ id, text: content.textSlotText?.[id]?.trim() ?? "" }))
 		.filter((entry) => Boolean(entry.text));
+	const careHeaderEntries = extraTextEntries.filter(
+		(entry) => entry.id === "brand" || entry.id === "subtitle",
+	);
+	const otherExtraEntries = extraTextEntries.filter(
+		(entry) => entry.id !== "brand" && entry.id !== "subtitle",
+	);
 
 	const slotTextStyle = (slotId: string) => {
 		const s = content.textSlotStyles?.[slotId];
@@ -106,7 +118,9 @@ function ItemProofCard({
 			Boolean(content.companyPresetContent?.textStyles?.[field]?.color);
 		return {
 			...css,
-			fontSize: Math.max(10, css.fontSize),
+			fontSize: isCare
+				? Math.max(10, Math.min(13, css.fontSize))
+				: Math.max(10, css.fontSize),
 			color: hasOwnColor ? css.color : defaultTextColor,
 		};
 	};
@@ -116,14 +130,14 @@ function ItemProofCard({
 	const composition = effectiveContentText(content, "composition");
 	const careTextZh = effectiveContentText(content, "careTextZh");
 	const careSymbols = effectiveCareSymbols(content);
-	const isCare = item.materialType === "single_end_care_label";
-	const isSize = item.materialType === "single_end_size_label";
 
 	return (
 		<article className="grid gap-4 rounded-[var(--radius-sm)] border border-line bg-paper p-5 sm:grid-cols-12">
 			<div className="flex flex-col items-center justify-center rounded-[var(--radius-sm)] border border-line bg-linen/70 p-4 sm:col-span-5">
 				<div
-					className="relative isolate flex flex-col items-center justify-center overflow-hidden border px-3 py-2 text-center shadow-xs"
+					className={`relative isolate flex flex-col items-center justify-center overflow-hidden border text-center shadow-xs ${
+						isCare ? "px-2 py-2.5" : "px-3 py-2"
+					}`}
 					style={{
 						backgroundColor: baseColor,
 						color: defaultTextColor,
@@ -147,7 +161,12 @@ function ItemProofCard({
 							}}
 						/>
 					) : null}
-					<div className="relative z-10 flex w-full flex-col items-center justify-center gap-1">
+					<div
+						data-proof-border-frame={hasBorderFrame ? "" : undefined}
+						className={`relative z-10 flex w-full flex-col items-center justify-center gap-1 ${
+							hasBorderFrame ? "border border-current/55 px-1.5 py-1.5" : ""
+						}`}
+					>
 					{isSize ? (
 						<>
 							<span
@@ -167,13 +186,30 @@ function ItemProofCard({
 							))}
 						</>
 					) : isCare ? (
-						<div className="flex w-full flex-col items-center gap-1 text-[length:var(--text-mark)]">
+						<div className="flex w-full flex-col items-center gap-1 text-[10px]">
+							{careHeaderEntries.length > 0 ? (
+								<div className="w-full space-y-0.5 border-b border-dashed border-current/35 pb-1.5">
+									{careHeaderEntries.map((entry) => (
+										<span
+											key={entry.id}
+											className={
+												entry.id === "brand"
+													? "block max-w-full break-words text-[12px] leading-tight tracking-[0.06em] uppercase"
+													: "block max-w-full break-words text-[10px] leading-tight opacity-80"
+											}
+											style={slotTextStyle(entry.id)}
+										>
+											{entry.text}
+										</span>
+									))}
+								</div>
+							) : null}
 							{!dismissed.has("sizeLabel") && sizeText ? (
 								<span style={fieldStyle("sizeLabel")}>{sizeText}</span>
 							) : null}
 							{!dismissed.has("composition") && composition ? (
 								<p
-									className="font-medium leading-snug"
+									className="text-[11px] font-medium leading-snug"
 									style={fieldStyle("composition")}
 								>
 									{composition}
@@ -181,21 +217,24 @@ function ItemProofCard({
 							) : null}
 							{!dismissed.has("careTextZh") && careTextZh ? (
 								<p
-									className="whitespace-pre-line leading-snug opacity-85"
+									className="whitespace-pre-line text-[10px] leading-snug opacity-85"
 									style={fieldStyle("careTextZh")}
 								>
 									{careTextZh}
 								</p>
 							) : null}
 							{!dismissed.has("careSymbols") && careSymbols.length > 0 ? (
-								<div className="flex flex-wrap items-center justify-center gap-1 pt-0.5">
+								<div
+									data-proof-care-symbols
+									className="flex flex-nowrap items-center justify-center gap-1.5 pt-1"
+								>
 									{careSymbols.map((id) => {
 										const presetId = presetIconIdForCareSymbol(id);
 										return presetId ? (
 											<span
 												key={id}
 												title={CARE_SYMBOL_LABELS[id] ?? id}
-												className="inline-flex h-4 w-4 items-center justify-center"
+												className="inline-flex h-4 w-4 shrink-0 items-center justify-center"
 											>
 												<PresetIconGlyph
 													presetIconId={presetId}
@@ -203,7 +242,7 @@ function ItemProofCard({
 												/>
 											</span>
 										) : (
-											<span key={id} className="opacity-85">
+											<span key={id} className="shrink-0 opacity-85">
 												{findCareSymbolDefinition(id)?.glyph ??
 													CARE_SYMBOL_LABELS[id] ??
 													id}
@@ -212,7 +251,7 @@ function ItemProofCard({
 									})}
 								</div>
 							) : null}
-							{extraTextEntries.map((entry) => (
+							{otherExtraEntries.map((entry) => (
 								<span key={entry.id} style={slotTextStyle(entry.id)}>
 									{entry.text}
 								</span>

@@ -579,21 +579,108 @@ export function ConfigurePage() {
 
 				if (isCare) {
 					const careFontSpec = fontStyleToCanvasSpec(fontStyleId);
+					const rawBrand = brandName.trim();
+					const hasSub = Boolean(cleanSubtitle);
+					const careSlotIds: string[] = [];
+					const careSlotText: Record<string, string> = {};
+					const careSlotStyles: Record<string, TextStyle> = {};
+					const careElements: CanvasElementsMap = {};
+					const gap = 1.0;
+					let curY = pad;
+
+					if (rawBrand) {
+						const brandH = Math.max(2.6, usableH * 0.13);
+						careSlotIds.push("brand");
+						careSlotText.brand = rawBrand;
+						careSlotStyles.brand = {
+							...careFontSpec,
+							bold: fontStyleId === "bold" || true,
+							color: activeTheme.fg,
+						};
+						careElements["text:brand"] = {
+							xMm: pad,
+							yMm: curY,
+							widthMm: usableW,
+							heightMm: brandH,
+							zIndex: 1,
+							fitText: true,
+						};
+						curY += brandH + gap;
+					}
+					if (hasSub) {
+						const subH = Math.max(2.0, usableH * 0.08);
+						careSlotIds.push("subtitle");
+						careSlotText.subtitle = cleanSubtitle;
+						careSlotStyles.subtitle = {
+							fontFamily: careFontSpec.fontFamily,
+							bold: false,
+							color: activeTheme.fg,
+						};
+						careElements["text:subtitle"] = {
+							xMm: pad,
+							yMm: curY,
+							widthMm: usableW,
+							heightMm: subH,
+							zIndex: 2,
+							fitText: true,
+						};
+						curY += subH + gap;
+					}
+
+					const restH = Math.max(12, pad + usableH - curY);
+					const compH = Math.max(3.5, restH * 0.2);
+					const careTextH = Math.max(7.0, restH * 0.48);
+					const symH = Math.max(4.5, restH - compH - careTextH - gap * 2);
+
+					careElements.composition = {
+						xMm: pad,
+						yMm: curY,
+						widthMm: usableW,
+						heightMm: compH,
+						zIndex: 3,
+					};
+					curY += compH + gap;
+					careElements.careTextZh = {
+						xMm: pad,
+						yMm: curY,
+						widthMm: usableW,
+						heightMm: careTextH,
+						zIndex: 4,
+					};
+					curY += careTextH + gap;
+					careElements.careSymbols = {
+						xMm: pad,
+						yMm: curY,
+						widthMm: usableW,
+						heightMm: symH,
+						zIndex: 5,
+					};
+
 					await patchDesignItemContent(result.project.id, firstItemId, {
-						logoText: cleanBrand,
+						logoText: rawBrand || cleanBrand,
 						brandName: cleanBrand,
-						logoNote: "",
-						canvasVisual: { baseColor: activeTheme.bg },
+						logoNote: cleanSubtitle,
+						sizeLabel: "",
+						dismissedCanvasElementKeys: ["sizeLabel"],
+						canvasVisual: { baseColor: activeTheme.bg, borderFrame: showFrame },
 						composition: activeComp.label,
 						careTextZh: activeComp.careTextZh,
 						careSymbols: [...activeComp.careSymbols],
 						careCompositionEntered: true,
 						careRecommendationMode: "selected",
 						textStyles: {
-							composition: { ...careFontSpec, color: activeTheme.fg },
-							careTextZh: { ...careFontSpec, color: activeTheme.fg },
+							composition: { ...careFontSpec, fontSizeMm: 1.9, color: activeTheme.fg },
+							careTextZh: { ...careFontSpec, fontSizeMm: 1.6, color: activeTheme.fg },
 							sizeLabel: { ...careFontSpec, color: activeTheme.fg },
 						},
+						...(careSlotIds.length > 0
+							? {
+									textSlotIds: careSlotIds,
+									textSlotText: careSlotText,
+									textSlotStyles: careSlotStyles,
+								}
+							: {}),
+						canvasElements: careElements,
 					});
 				} else {
 					const isImageOnly = logoMode === "image" && Boolean(logoDataUrl);
@@ -644,7 +731,7 @@ export function ConfigurePage() {
 						logoText: isImageOnly ? "" : cleanBrand,
 						brandName: cleanBrand,
 						logoNote: cleanSubtitle,
-						canvasVisual: { baseColor: activeTheme.bg },
+						canvasVisual: { baseColor: activeTheme.bg, borderFrame: showFrame },
 						textStyles: {
 							logoText: logoStyle,
 							logoNote: defaultTextStyleForField("logoNote"),

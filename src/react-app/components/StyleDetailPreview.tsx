@@ -16,6 +16,7 @@ interface StyleDetailPreviewProps {
 	materialType: MaterialType;
 	badge?: string;
 	detail: StyleDetailPayload;
+	materialTextureUrl?: string;
 }
 
 export function StyleDetailPreview({
@@ -24,6 +25,7 @@ export function StyleDetailPreview({
 	materialType,
 	badge,
 	detail,
+	materialTextureUrl,
 }: StyleDetailPreviewProps) {
 	const [mode, setMode] = useState<DetailPreviewMode>("flat");
 	const { itemDefaults, extras } = detail;
@@ -81,18 +83,33 @@ export function StyleDetailPreview({
 				) : (
 					<div className="flex h-full min-h-[360px] flex-col items-center justify-center gap-10 pb-8 pt-4">
 						<div
-							className="relative shrink-0 border-2 border-brown/70 bg-paper shadow-sm"
+							className="relative isolate shrink-0 overflow-hidden border-2 border-brown/70 bg-paper shadow-sm"
 							style={{ width: w, height: h }}
 						>
+							{materialTextureUrl ? (
+								<div
+									data-detail-material-texture
+									data-texture-url={materialTextureUrl}
+									aria-hidden
+									className="pointer-events-none absolute inset-0"
+									style={{
+										backgroundImage: `url(${materialTextureUrl})`,
+										backgroundSize: "cover",
+										backgroundPosition: "center",
+										mixBlendMode: "multiply",
+										opacity: 0.55,
+									}}
+								/>
+							) : null}
 							{mode === "fold" && foldLineY != null ? (
 								<div
-									className="absolute inset-x-0 border-t-2 border-dashed border-brick/80"
+									className="absolute inset-x-0 z-10 border-t-2 border-dashed border-brick/80"
 									style={{ top: foldLineY }}
 									aria-hidden
 								/>
 							) : null}
 							<div
-								className="absolute border border-dashed border-ochre/90"
+								className="absolute z-10 border border-dashed border-ochre/90"
 								style={{
 									left: Math.max(8, w * 0.08),
 									top: Math.max(8, h * 0.06),
@@ -101,7 +118,7 @@ export function StyleDetailPreview({
 								}}
 								aria-label="安全区"
 							/>
-							<div className="flex h-full flex-col items-center justify-center gap-1 px-2 text-center">
+							<div className="relative z-10 flex h-full flex-col items-center justify-center gap-1 px-2 text-center">
 								<LabelFacePreviewDisplay
 									materialType={materialType}
 									face={facePreview}
@@ -138,6 +155,7 @@ export function StyleDetailPreview({
 					face={facePreview}
 					kind={materialType}
 					badge={badge}
+					materialTextureUrl={materialTextureUrl}
 				/>
 			</div>
 		</div>

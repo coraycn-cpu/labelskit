@@ -1280,6 +1280,25 @@ function CanvasLabelItem({
 					}}
 				/>
 			) : null}
+			{Boolean(visual.borderFrame) &&
+			printableRegion &&
+			editableRegion.width > 2 &&
+			editableRegion.height > 2 ? (
+				<div
+					data-canvas-border-frame
+					aria-hidden
+					className="pointer-events-none absolute border"
+					style={{
+						left: mmToPx(editableRegion.left + 0.8),
+						top: mmToPx(editableRegion.top + 0.8),
+						width: mmToPx(Math.max(0, editableRegion.width - 1.6)),
+						height: mmToPx(Math.max(0, editableRegion.height - 1.6)),
+						borderColor: darkLabel
+							? "rgba(251,250,246,0.58)"
+							: "rgba(37,36,34,0.45)",
+					}}
+				/>
+			) : null}
 			<SpecAnnotationOverlay
 				params={item.params}
 				visible={showGuides && previewMode === "spec"}

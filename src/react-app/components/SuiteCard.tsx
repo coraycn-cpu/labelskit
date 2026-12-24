@@ -10,12 +10,16 @@ interface SuiteCardProps {
 	suite: SuiteCardData;
 	materialLabels: Record<string, string>;
 	styleLabels: Record<string, string>;
+	materialTextureUrl?: string;
+	secondaryTextureUrl?: string;
 }
 
 export function SuiteCard({
 	suite,
 	materialLabels,
 	styleLabels,
+	materialTextureUrl,
+	secondaryTextureUrl,
 }: SuiteCardProps) {
 	const materialText = suite.materials
 		.map((m) => materialLabels[m] ?? m)
@@ -23,7 +27,13 @@ export function SuiteCard({
 
 	return (
 		<article className="flex flex-col rounded-[var(--radius-sm)] border border-brown/50 bg-paper">
-			<SwatchPreview preview={suite.preview} kind="suite" badge="品牌套装" />
+			<SwatchPreview
+				preview={suite.preview}
+				kind="suite"
+				badge="品牌套装"
+				materialTextureUrl={materialTextureUrl}
+				secondaryTextureUrl={secondaryTextureUrl}
+			/>
 			<div className="flex flex-1 flex-col gap-2 p-4">
 				<div className="flex flex-wrap items-center gap-1.5">
 					{suite.styleTags.map((tag) => (
