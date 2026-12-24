@@ -201,6 +201,20 @@ export function ProjectsHistoryPage() {
 									timeZone: "Asia/Shanghai",
 								})}
 							</p>
+							{p.orderMode || p.customerNote ? (
+								<div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[length:var(--text-mark)]">
+									{p.orderMode ? (
+										<span className="rounded-[var(--radius-sm)] border border-line bg-linen/60 px-2 py-0.5 text-ink">
+											{p.orderMode === "bulk_direct" ? "直接大货" : "先打样"}
+										</span>
+									) : null}
+									{p.customerNote ? (
+										<span className="rounded-[var(--radius-sm)] border border-line bg-paper px-2 py-0.5 text-brown">
+											备注：{p.customerNote}
+										</span>
+									) : null}
+								</div>
+							) : null}
 						</div>
 						<Link
 							to={`/proof/${encodeURIComponent(p.id)}`}

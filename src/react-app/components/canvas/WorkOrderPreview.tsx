@@ -94,6 +94,17 @@ export function WorkOrderPreview({
 					{workOrders.overview.itemTitles.join(" / ")}
 				</p>
 				<p>报价 {workOrders.overview.quoteStatus}</p>
+				{bundle.project.context.orderMode ? (
+					<p>
+						下单意向：
+						{bundle.project.context.orderMode === "bulk_direct"
+							? "确认稿件直接大货"
+							: "先打样看实物"}
+					</p>
+				) : null}
+				{bundle.project.context.customerNote?.trim() ? (
+					<p>客户备注：{bundle.project.context.customerNote.trim()}</p>
+				) : null}
 				<p className="text-brown">
 					SVG 按已保存物料的成品正面尺寸导出，请以 100% 原尺寸打开，并与工单一起交付。折叠标的展开版位和未转曲文字需由工厂确认。
 				</p>

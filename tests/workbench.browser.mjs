@@ -1066,4 +1066,82 @@ test("browser: standalone size label, opt-in suite companions, canvas undo/redo/
 	}
 });
 
+test("browser: quick scene links, care logo upload, history/work-order sync, and 390px mobile overflow checks", { timeout: 45_000 }, async () => {
+	const page = await newPage();
+	const pageErrors = [];
+	page.on("pageerror", (err) => pageErrors.push(err.message));
+	try {
+		// 1. HomePage quick link -> /configure?scene=size
+		await page.goto(`${origin}/`);
+		await page.getByRole("link", { name: "只要码标" }).click();
+		await page.waitForURL(/\/configure\?scene=size/);
+		await page.locator("[data-configure-size-picker]").waitFor();
+		assert.equal((await page.locator("[data-configure-size-preview]").textContent())?.trim(), "M");
+
+		// 2. /configure?scene=care with uploaded PNG logo persists logoImage into canvas
+		await page.goto(`${origin}/configure?scene=care`);
+		await page.getByRole("button", { name: "上传图片" }).click();
+		const tinyPng = Buffer.from(
+			"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
+			"base64",
+		);
+		await page.locator('input[type="file"]').setInputFiles({
+			name: "care-logo.png",
+			mimeType: "image/png",
+			buffer: tinyPng,
+		});
+		await page.getByText("已选图片将随项目自动上传至画板").waitFor();
+		await page.getByRole("button", { name: "保存并进入设计稿确认 →" }).click();
+		await page.waitForURL(/\/canvas\?projectId=/);
+		const careProjectId = new URL(page.url()).searchParams.get("projectId");
+		await page.locator("[data-canvas-active]").waitFor();
+		const careBundle = await (await worker.dispatchFetch(`${origin}/api/projects/${careProjectId}`)).json();
+		assert.equal(careBundle.items[0].materialType, "single_end_care_label");
+		assert.ok(careBundle.items[0].content.logoAssetKey || careBundle.items[0].content.canvasElements?.logoImage,
+			"expected care label uploaded logo to persist into project");
+
+		// 3. Submit via /proof/:id with orderMode + customerNote -> verify in /projects and WorkOrderPreview
+		await page.goto(`${origin}/proof/${careProjectId}`);
+		await page.locator("article").first().waitFor();
+		await page.getByText("确认稿件直接大货", { exact: true }).click();
+		await page.locator("textarea").fill("洗标耐水洗油墨");
+		await page.locator("input[type=checkbox]").last().check();
+		const submitDone = page.waitForResponse((res) =>
+			res.request().method() === "POST" && res.url().endsWith(`/projects/${careProjectId}/submit`));
+		await page.getByRole("button", { name: "确认无误，提交设计稿" }).click();
+		assert.equal((await submitDone).status(), 200);
+
+		await page.goto(`${origin}/projects`);
+		await page.getByText("洗标耐水洗油墨").first().waitFor();
+		const histText = (await page.locator("main").textContent()) ?? "";
+		assert.match(histText, /直接大货/);
+		assert.match(histText, /备注：洗标耐水洗油墨/);
+
+		await page.goto(`${origin}/canvas?projectId=${careProjectId}`);
+		await page.locator("[data-canvas-active]").waitFor();
+		await page.getByRole("button", { name: "预览生产工单" }).click();
+		await page.getByText("下单意向：确认稿件直接大货").waitFor();
+		await page.getByText("客户备注：洗标耐水洗油墨").waitFor();
+
+		// 4. 390px mobile horizontal overflow check across core Phase 1 routes
+		await page.setViewportSize({ width: 390, height: 844 });
+		for (const route of ["/", "/configure", "/configure?scene=size", "/configure?scene=care", `/proof/${careProjectId}`, "/projects"]) {
+			await page.goto(`${origin}${route}`);
+			await page.waitForLoadState("networkidle");
+			const metrics = await page.evaluate(() => ({
+				scrollWidth: document.documentElement.scrollWidth,
+				innerWidth: window.innerWidth,
+			}));
+			assert.ok(
+				metrics.scrollWidth <= metrics.innerWidth + 1,
+				`horizontal overflow on ${route} at 390px: scrollWidth=${metrics.scrollWidth}, innerWidth=${metrics.innerWidth}`,
+			);
+		}
+		assert.deepEqual(pageErrors, []);
+	} finally {
+		await page.close();
+	}
+});
+
+
 

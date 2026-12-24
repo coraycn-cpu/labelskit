@@ -291,9 +291,21 @@ export function ConfigurePage() {
 	const initialDraft = useMemo(() => loadBrandDraft(), []);
 	const initialBrand = searchParams.get("brand") ?? initialDraft.brandName;
 
-	const [sceneId, setSceneId] = useState<string>("tee");
-	const [materialType, setMaterialType] =
-		useState<MaterialType>("double_end_main_label");
+	const initialSceneParam = searchParams.get("scene")?.trim().toLowerCase() ?? "";
+	const initialScene =
+		SCENES.find((s) => s.id === initialSceneParam) ??
+		(initialSceneParam === "main"
+			? SCENES[0]
+			: initialSceneParam === "size"
+				? SCENES.find((s) => s.id === "size") ?? SCENES[0]
+				: initialSceneParam === "care"
+					? SCENES.find((s) => s.id === "care") ?? SCENES[0]
+					: SCENES[0]);
+
+	const [sceneId, setSceneId] = useState<string>(initialScene.id);
+	const [materialType, setMaterialType] = useState<MaterialType>(
+		initialScene.materialType,
+	);
 
 	const [logoMode, setLogoMode] = useState<LogoMode>(
 		initialDraft.logoDataUrl ? "image" : "text",
@@ -315,22 +327,27 @@ export function ConfigurePage() {
 	}, [brandName, logoDataUrl, logoFileName]);
 
 	const [compId, setCompId] = useState<string>("cotton100");
-	const [materialId, setMaterialId] = useState<string>("mat-damask-woven");
+	const [materialId, setMaterialId] = useState<string>(
+		initialScene.id === "care" ? "mat-satin-print" : "mat-damask-woven",
+	);
 	const [backendMaterials, setBackendMaterials] = useState<MaterialRecord[]>([]);
 	const [productTypeSpecs, setProductTypeSpecs] = useState<
 		Partial<Record<MaterialType, ProductTypeSpec>>
 	>({});
 	const [themeId, setThemeId] = useState<string>("paper");
-	const [orientation, setOrientation] = useState<Orientation>("landscape");
+	const [orientation, setOrientation] = useState<Orientation>(
+		initialScene.h > initialScene.w ? "portrait" : "landscape",
+	);
 
-	const [widthMm, setWidthMm] = useState(50);
-	const [heightMm, setHeightMm] = useState(20);
-	const [foldMethod, setFoldMethod] = useState<WovenFoldMethod>("end_fold");
-	const [fixMethod, setFixMethod] = useState<FixMethod>("double_end_sew");
-	const [installPlacement, setInstallPlacement] =
-		useState<InstallPlacement>("back_neck");
-	const [foldBackMm, setFoldBackMm] = useState(5);
-	const [seamAllowanceMm, setSeamAllowanceMm] = useState(3);
+	const [widthMm, setWidthMm] = useState<number>(initialScene.w);
+	const [heightMm, setHeightMm] = useState<number>(initialScene.h);
+	const [foldMethod, setFoldMethod] = useState<WovenFoldMethod>(initialScene.fold);
+	const [fixMethod, setFixMethod] = useState<FixMethod>(initialScene.fix);
+	const [installPlacement, setInstallPlacement] = useState<InstallPlacement>(
+		initialScene.placement,
+	);
+	const [foldBackMm, setFoldBackMm] = useState<number>(initialScene.foldBackMm);
+	const [seamAllowanceMm, setSeamAllowanceMm] = useState<number>(initialScene.seamAllowanceMm);
 	const [showAdvanced, setShowAdvanced] = useState(false);
 
 	const [qty, setQty] = useState<number>(500);
@@ -602,6 +619,7 @@ export function ConfigurePage() {
 				const usableH = Math.max(2, region.height - pad * 2);
 
 				if (isCare) {
+					const isCareImage = logoMode === "image" && Boolean(logoDataUrl);
 					const careFontSpec = fontStyleToCanvasSpec(fontStyleId);
 					const rawBrand = brandName.trim();
 					const hasSub = Boolean(cleanSubtitle);
@@ -612,7 +630,17 @@ export function ConfigurePage() {
 					const gap = 1.0;
 					let curY = pad;
 
-					if (rawBrand) {
+					if (isCareImage) {
+						const imgH = Math.max(5.5, usableH * 0.16);
+						careElements.logoImage = {
+							xMm: pad,
+							yMm: curY,
+							widthMm: usableW,
+							heightMm: imgH,
+							zIndex: 1,
+						};
+						curY += imgH + gap;
+					} else if (rawBrand) {
 						const brandH = Math.max(2.6, usableH * 0.13);
 						careSlotIds.push("brand");
 						careSlotText.brand = rawBrand;
@@ -681,11 +709,13 @@ export function ConfigurePage() {
 					};
 
 					await patchDesignItemContent(result.project.id, firstItemId, {
-						logoText: rawBrand || cleanBrand,
+						logoText: isCareImage ? "" : rawBrand || cleanBrand,
 						brandName: cleanBrand,
 						logoNote: cleanSubtitle,
 						sizeLabel: "",
-						dismissedCanvasElementKeys: ["sizeLabel"],
+						dismissedCanvasElementKeys: isCareImage
+							? ["sizeLabel", "logoText"]
+							: ["sizeLabel"],
 						canvasVisual: { baseColor: activeTheme.bg, borderFrame: showFrame },
 						composition: activeComp.label,
 						careTextZh: activeComp.careTextZh,
@@ -706,6 +736,15 @@ export function ConfigurePage() {
 							: {}),
 						canvasElements: careElements,
 					});
+					if (isCareImage && logoDataUrl) {
+						await applyBrandDraftToProject(result.project.id, [result.firstItem], {
+							brandName: cleanBrand,
+							logoDataUrl,
+							logoFileName,
+							includeText: false,
+							includeImage: true,
+						});
+					}
 				} else if (isSize) {
 					const sizeFontSpec = fontStyleToCanvasSpec(fontStyleId);
 					await patchDesignItemContent(result.project.id, firstItemId, {
@@ -1152,7 +1191,9 @@ export function ConfigurePage() {
 									</button>
 								) : null}
 								<p className="text-[length:var(--text-mark)] text-brown/80">
-									当前仅作即时预览；进入画板后可正式上传保存原图。
+									{isSize
+										? "码标以尺码展示为主；如需 Logo 图请切换到主唛或洗水标。"
+										: "已选图片将随项目自动上传至画板；进入后可继续微调位置与大小。"}
 								</p>
 							</div>
 						)}
