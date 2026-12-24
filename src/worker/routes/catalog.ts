@@ -9,11 +9,21 @@ import {
 	listPublishedStyles,
 	listPublishedSuites,
 } from "../catalog/store";
+import { listMaterials } from "../catalog/materials-store";
 import { createDb } from "../db";
 
 export const catalogRoutes = new Hono<{ Bindings: Env }>();
 
 catalogRoutes.get("/meta", (c) => c.json(catalogMeta));
+
+catalogRoutes.get("/materials", async (c) => {
+	const db = createDb(c.env.DB);
+	await ensureCatalogReady(db);
+	const all = await listMaterials(db);
+	return c.json({
+		materials: all.filter((m) => m.status === "published"),
+	});
+});
 
 catalogRoutes.get("/", async (c) => {
 	const db = createDb(c.env.DB);

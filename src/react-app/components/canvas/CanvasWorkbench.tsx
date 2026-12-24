@@ -23,6 +23,8 @@ import {
 	ALL_PRODUCT_TYPES,
 	getProductTypeSpec,
 } from "../../../shared/product-types";
+import type { MaterialRecord } from "../../../shared/materials";
+import { fetchCatalogMaterials } from "../../lib/catalog-api";
 import { fetchProductTypes } from "../../lib/product-types-api";
 import type {
 	DesignItemParams,
@@ -108,6 +110,7 @@ export function CanvasWorkbench({
 	const [careNotice, setCareNotice] = useState<{ itemId: string; issues: CareIssue[] } | null>(null);
 	const [selectedCanvasElement, setSelectedCanvasElement] =
 		useState<CanvasElementKey | null>(null);
+	const [catalogMaterials, setCatalogMaterials] = useState<MaterialRecord[]>([]);
 	const [productTypeSpecs, setProductTypeSpecs] = useState<
 		Record<MaterialType, ProductTypeSpec>
 	>(() =>
@@ -127,6 +130,14 @@ export function CanvasWorkbench({
 			})
 			.catch(() => {
 				/* 回退代码默认 */
+			});
+		void fetchCatalogMaterials()
+			.then((payload) => {
+				if (cancelled) return;
+				setCatalogMaterials(payload.materials);
+			})
+			.catch(() => {
+				/* 无后台材料图时回退织纹填充 */
 			});
 		return () => {
 			cancelled = true;
@@ -587,6 +598,7 @@ export function CanvasWorkbench({
 						previewMode={ui.previewMode}
 						itemPositions={ui.itemPositions ?? {}}
 						resolveProductTypeSpec={(mt) => productTypeSpecs[mt]}
+						materials={catalogMaterials}
 						onViewportChange={(next) => setUi((current) => ({
 							...current, viewport: { ...current.viewport, ...next },
 						}))}

@@ -29,6 +29,10 @@ import {
 	inferBaseColorFromMaterial,
 	isDarkBaseColor,
 } from "../../../shared/canvas-color-swatches";
+import {
+	resolveMaterialTextureUrl,
+	type MaterialRecord,
+} from "../../../shared/materials";
 import { resolveCanvasPreviewImages } from "../../../shared/param-images";
 import type { ProductTypeSpec } from "../../../shared/product-types";
 import { getProductTypeSpec } from "../../../shared/product-types";
@@ -95,6 +99,7 @@ interface ViewportProps {
 	selectedCanvasElement?: CanvasElementKey | null;
 	onSelectCanvasElement?: (key: CanvasElementKey | null) => void;
 	resolveProductTypeSpec?: (materialType: DesignItemRecord["materialType"]) => ProductTypeSpec;
+	materials?: readonly MaterialRecord[];
 }
 
 type ResizeEdge = "n" | "s" | "e" | "w" | "ne" | "nw" | "se" | "sw";
@@ -167,6 +172,7 @@ export function MmCanvasViewport({
 	selectedCanvasElement: controlledCanvasElement,
 	onSelectCanvasElement,
 	resolveProductTypeSpec,
+	materials,
 }: ViewportProps) {
 	const specFor = (materialType: DesignItemRecord["materialType"]) =>
 		resolveProductTypeSpec?.(materialType) ??
@@ -678,6 +684,7 @@ export function MmCanvasViewport({
 										zoom={zoom}
 										originMm={pos}
 										productSpec={specFor(item.materialType)}
+										materials={materials}
 										selected={selected}
 										showGuides={showGuides}
 										guidesEditable={cadEditable}
@@ -996,6 +1003,7 @@ function CanvasLabelItem({
 	zoom,
 	originMm,
 	productSpec,
+	materials,
 	selected,
 	showGuides,
 	guidesEditable,
@@ -1017,6 +1025,7 @@ function CanvasLabelItem({
 	zoom: number;
 	originMm: CanvasItemPosition;
 	productSpec: ProductTypeSpec;
+	materials?: readonly MaterialRecord[];
 	selected: boolean;
 	showGuides: boolean;
 	guidesEditable: boolean;
@@ -1050,14 +1059,22 @@ function CanvasLabelItem({
 		material: p.material,
 		baseColorHex: visual.baseColor,
 	});
+	const effectiveMaterialTextureUrl =
+		previewImages.materialTextureUrl ??
+		(materials
+			? resolveMaterialTextureUrl(materials, {
+					materialId: p.materialId,
+					materialName: p.material,
+				})
+			: undefined);
 	const labelBg =
 		visual.baseColor ??
 		inferBaseColorFromMaterial(p.material) ??
 		(item.materialType === "single_end_care_label" ? "#fafafa" : "#f5f2eb");
 	const darkLabel = isDarkBaseColor(labelBg);
-	/** 实缝预览：材料色 + 织纹示意填充（无上传图时也有观感） */
+	/** 实缝预览：材料色 + 织纹示意填充（无上传/后台材料图时回退） */
 	const weaveFill =
-		previewMode === "sewn"
+		previewMode === "sewn" && !effectiveMaterialTextureUrl
 			? [
 					`repeating-linear-gradient(90deg, color-mix(in srgb, ${labelBg} 88%, #000) 0 1px, transparent 1px 3px)`,
 					`repeating-linear-gradient(0deg, color-mix(in srgb, ${labelBg} 92%, #fff) 0 1px, transparent 1px 4px)`,
@@ -1066,32 +1083,18 @@ function CanvasLabelItem({
 	const labelBgStyle: CSSProperties = {
 		backgroundColor: labelBg,
 	};
-	if (previewImages.materialTextureUrl) {
-		labelBgStyle.backgroundImage = [
-			weaveFill,
-			`url(${previewImages.materialTextureUrl})`,
-		]
-			.filter(Boolean)
-			.join(", ");
-		labelBgStyle.backgroundSize = "auto, cover";
-		labelBgStyle.backgroundPosition = "center";
-	} else if (weaveFill) {
+	if (weaveFill) {
 		labelBgStyle.backgroundImage = weaveFill;
 	}
 	if (previewImages.colorSwatchUrl) {
 		labelBgStyle.boxShadow = `inset 0 0 0 9999px color-mix(in srgb, ${labelBg} 55%, transparent)`;
 		labelBgStyle.backgroundImage = [
 			weaveFill,
-			previewImages.materialTextureUrl
-				? `url(${previewImages.materialTextureUrl})`
-				: null,
 			`url(${previewImages.colorSwatchUrl})`,
 		]
 			.filter(Boolean)
 			.join(", ");
-		labelBgStyle.backgroundSize = previewImages.materialTextureUrl
-			? "auto, cover, cover"
-			: "auto, cover";
+		labelBgStyle.backgroundSize = weaveFill ? "auto, cover" : "cover";
 	}
 
 	const pxPerMm = CANVAS_PX_PER_MM * Math.max(zoom, 0.01);
@@ -1253,7 +1256,7 @@ function CanvasLabelItem({
 					if (!selected) onSelect();
 				}
 			}}
-			className={`relative block border p-0 text-left ${selected ? "border-line/80 ring-1 ring-brick/20" : "cursor-pointer border-line/55 hover:border-line/75"} ${dimmed ? "opacity-40" : ""} ${visual.surfaceFinish === "哑膜" ? "shadow-inner" : ""} ${darkLabel ? "text-paper" : "text-ink"}`}
+			className={`relative isolate block border p-0 text-left ${selected ? "border-line/80 ring-1 ring-brick/20" : "cursor-pointer border-line/55 hover:border-line/75"} ${dimmed ? "opacity-40" : ""} ${visual.surfaceFinish === "哑膜" ? "shadow-inner" : ""} ${darkLabel ? "text-paper" : "text-ink"}`}
 			style={{
 				width: mmToPx(w),
 				height: mmToPx(h),
@@ -1262,6 +1265,21 @@ function CanvasLabelItem({
 				color: darkLabel ? "#f5f2eb" : undefined,
 			}}
 		>
+			{previewMode === "sewn" && effectiveMaterialTextureUrl ? (
+				<div
+					data-canvas-material-texture
+					data-texture-url={effectiveMaterialTextureUrl}
+					aria-hidden
+					className="pointer-events-none absolute inset-0"
+					style={{
+						backgroundImage: `url(${effectiveMaterialTextureUrl})`,
+						backgroundSize: "cover",
+						backgroundPosition: "center",
+						mixBlendMode: darkLabel ? "soft-light" : "multiply",
+						opacity: darkLabel ? 0.42 : 0.72,
+					}}
+				/>
+			) : null}
 			<SpecAnnotationOverlay
 				params={item.params}
 				visible={showGuides && previewMode === "spec"}

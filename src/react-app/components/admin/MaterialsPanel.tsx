@@ -1,19 +1,21 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, type ChangeEvent } from "react";
 import {
 	PRODUCT_TYPE_IDS,
 	PRODUCT_TYPE_LABELS,
 	type MaterialType,
 } from "../../../shared/catalog";
-import type {
-	MaterialColorOption,
-	MaterialRecord,
-	MaterialWritableBody,
+import {
+	materialImageUrl,
+	type MaterialColorOption,
+	type MaterialRecord,
+	type MaterialWritableBody,
 } from "../../../shared/materials";
 import {
 	createAdminMaterial,
 	deleteAdminMaterial,
 	listAdminMaterials,
 	updateAdminMaterial,
+	uploadAdminMaterialImage,
 } from "../../lib/admin-api";
 
 const emptyDraft = (): MaterialWritableBody => ({
@@ -33,6 +35,7 @@ export function MaterialsPanel() {
 	const [draft, setDraft] = useState<MaterialWritableBody>(emptyDraft());
 	const [loading, setLoading] = useState(true);
 	const [saving, setSaving] = useState(false);
+	const [uploadingImage, setUploadingImage] = useState(false);
 	const [message, setMessage] = useState<string | null>(null);
 	const [error, setError] = useState<string | null>(null);
 	const [creating, setCreating] = useState(false);
@@ -140,6 +143,25 @@ export function MaterialsPanel() {
 		}
 	}
 
+	async function handleImageUpload(e: ChangeEvent<HTMLInputElement>) {
+		if (!selectedId || creating) return;
+		const file = e.target.files?.[0];
+		if (!file) return;
+		setUploadingImage(true);
+		setMessage(null);
+		try {
+			const { material } = await uploadAdminMaterialImage(selectedId, file);
+			setDraft((prev) => ({ ...prev, imageAssetKey: material.imageAssetKey }));
+			await refresh();
+			setMessage("已上传材料底图");
+		} catch (err: unknown) {
+			setMessage(err instanceof Error ? err.message : "upload_failed");
+		} finally {
+			e.target.value = "";
+			setUploadingImage(false);
+		}
+	}
+
 	function toggleType(id: MaterialType) {
 		const cur = draft.compatibleProductTypes ?? [];
 		const next = cur.includes(id)
@@ -197,25 +219,42 @@ export function MaterialsPanel() {
 						</button>
 					</div>
 					<ul className="space-y-1">
-						{materials.map((m) => (
-							<li key={m.id}>
-								<button
-									type="button"
-									className={
-										selected?.id === m.id && !creating
-											? "w-full rounded-[var(--radius-sm)] bg-moss/20 px-2 py-1.5 text-left text-ink"
-											: "w-full rounded-[var(--radius-sm)] px-2 py-1.5 text-left text-brown hover:bg-ai"
-									}
-									onClick={() => selectMaterial(m)}
-								>
-									{m.name}
-									<span className="mt-0.5 block text-[length:var(--text-mark)]">
-										{m.status === "published" ? "已发布" : "草稿"} ·{" "}
-										{m.compatibleProductTypes.length} 类
-									</span>
-								</button>
-							</li>
-						))}
+						{materials.map((m) => {
+							const thumbUrl = materialImageUrl(m.imageAssetKey);
+							return (
+								<li key={m.id}>
+									<button
+										type="button"
+										className={
+											selected?.id === m.id && !creating
+												? "flex w-full items-center gap-2 rounded-[var(--radius-sm)] bg-moss/20 px-2 py-1.5 text-left text-ink"
+												: "flex w-full items-center gap-2 rounded-[var(--radius-sm)] px-2 py-1.5 text-left text-brown hover:bg-ai"
+										}
+										onClick={() => selectMaterial(m)}
+									>
+										{thumbUrl ? (
+											<img
+												src={thumbUrl}
+												alt={m.name}
+												className="h-7 w-7 shrink-0 rounded-[var(--radius-sm)] border border-line object-cover"
+											/>
+										) : (
+											<span
+												className="h-7 w-7 shrink-0 rounded-[var(--radius-sm)] border border-dashed border-line bg-linen/60"
+												aria-hidden
+											/>
+										)}
+										<span className="min-w-0 flex-1 truncate">
+											<span className="block truncate">{m.name}</span>
+											<span className="mt-0.5 block text-[length:var(--text-mark)]">
+												{m.status === "published" ? "已发布" : "草稿"} ·{" "}
+												{m.compatibleProductTypes.length} 类
+											</span>
+										</span>
+									</button>
+								</li>
+							);
+						})}
 					</ul>
 				</aside>
 				<div className="space-y-3 border border-line bg-paper p-4">
@@ -260,21 +299,60 @@ export function MaterialsPanel() {
 							}
 						/>
 					</label>
-					<label className="block">
-						<span className="text-[length:var(--text-mark)] text-brown">
-							图片 asset key（R2，可空）
+					<div className="space-y-2">
+						<span className="block text-[length:var(--text-mark)] text-brown">
+							材料底图（前端预览纹理）
 						</span>
-						<input
-							className="mt-1 w-full border border-line bg-linen/30 px-2 py-1.5 text-ink"
-							value={draft.imageAssetKey ?? ""}
-							onChange={(e) =>
-								setDraft({
-									...draft,
-									imageAssetKey: e.target.value.trim() || null,
-								})
-							}
-						/>
-					</label>
+						<div className="flex flex-wrap items-center gap-3">
+							{materialImageUrl(draft.imageAssetKey) ? (
+								<img
+									src={materialImageUrl(draft.imageAssetKey)}
+									alt={draft.name || "材料底图"}
+									className="h-20 w-20 rounded-[var(--radius-sm)] border border-line object-cover"
+								/>
+							) : (
+								<div className="flex h-20 w-20 items-center justify-center rounded-[var(--radius-sm)] border border-dashed border-line bg-linen/40 text-[length:var(--text-mark)] text-brown">
+									暂无底图
+								</div>
+							)}
+							<div className="space-y-1.5">
+								{!creating && selectedId ? (
+									<label className="inline-flex cursor-pointer items-center rounded-[var(--radius-sm)] border border-line bg-linen px-3 py-1.5 text-[length:var(--text-meta)] text-ink hover:border-brown">
+										<span>{uploadingImage ? "上传中…" : "上传实拍底图"}</span>
+										<input
+											type="file"
+											accept="image/*"
+											disabled={uploadingImage || saving}
+											onChange={(e) => void handleImageUpload(e)}
+											className="hidden"
+										/>
+									</label>
+								) : (
+									<p className="text-[length:var(--text-mark)] text-brown/80">
+										保存新建材料后可上传实拍底图
+									</p>
+								)}
+								<p className="text-[length:var(--text-mark)] text-brown/75">
+									支持静态路径 `/materials/*.jpg` 或 R2 上传 key
+								</p>
+							</div>
+						</div>
+						<label className="block">
+							<span className="text-[length:var(--text-mark)] text-brown">
+								图片 asset key（R2 / 静态路径，可空）
+							</span>
+							<input
+								className="mt-1 w-full border border-line bg-linen/30 px-2 py-1.5 text-ink"
+								value={draft.imageAssetKey ?? ""}
+								onChange={(e) =>
+									setDraft({
+										...draft,
+										imageAssetKey: e.target.value.trim() || null,
+									})
+								}
+							/>
+						</label>
+					</div>
 					<div>
 						<p className="mb-1 text-[length:var(--text-mark)] text-brown">
 							可配套产品类型
