@@ -302,18 +302,24 @@ export async function buildFactoryArtwork(
 				warn("raster_image", key, asset.mimeType);
 				layer = `<image ${attrs(rectAttrs(rect))} preserveAspectRatio="xMidYMid meet" xlink:href="${href}"/>`;
 			} else if (isPresetIconElementKey(key)) {
-				const presetId = content.presetIconBySlot?.[presetIconSlotIdFromElementKey(key)] ?? "";
+				const slotId = presetIconSlotIdFromElementKey(key);
+				const presetId = content.presetIconBySlot?.[slotId] ?? "";
+				const iconColor = content.presetIconColors?.[slotId];
+				const safeColor = iconColor && /^#[0-9a-fA-F]{3,8}$/.test(iconColor) ? iconColor : undefined;
 				const def = findPresetIconDefinition(presetId);
 				if (def?.category === "line") {
 					const { xMm: x, yMm: y, widthMm: width, heightMm: height } = rect;
 					const vertical = presetId === "line_vertical";
 					const d = vertical ? `M${x + width / 2} ${y}v${height}` : `M${x} ${y + height / 2}h${width}`;
-					layer = `<path d="${d}" fill="none" stroke="currentColor" stroke-width="${1 / CANVAS_PX_PER_MM}"${presetId === "line_dotted" ? ' stroke-dasharray="0.6 0.4"' : ""}/>`;
+					layer = `<path d="${d}" fill="none" stroke="${safeColor ?? "currentColor"}" stroke-width="${1 / CANVAS_PX_PER_MM}"${presetId === "line_dotted" ? ' stroke-dasharray="0.6 0.4"' : ""}/>`;
 				} else {
 					const shapes = def?.category === "registered"
 						? REGISTERED_MARK_VECTORS
 						: def?.category === "care" ? careSymbolVectors(presetId.slice("care_".length)) : undefined;
-					if (shapes) layer = vectorGlyph(shapes, rect);
+					if (shapes) {
+						const glyphSvg = vectorGlyph(shapes, rect);
+						layer = safeColor ? `<g color="${safeColor}">${glyphSvg}</g>` : glyphSvg;
+					}
 					else warn("unsupported_symbol", key, presetId);
 				}
 			} else if (key === "careSymbols") {

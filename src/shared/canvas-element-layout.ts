@@ -905,6 +905,9 @@ export function buildRemoveCanvasElementPatch(
 			content.presetIconBySlot ?? {};
 		patch.presetIconSlotIds = ids;
 		patch.presetIconBySlot = restPreset;
+		if (content.presetIconColors?.[slotId]) {
+			patch.presetIconColors = { [slotId]: "" };
+		}
 		return patch;
 	}
 

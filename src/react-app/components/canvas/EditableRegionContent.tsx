@@ -563,7 +563,10 @@ export function EditableRegionContent({
 					return elementBox(
 						key,
 						rect,
-						<PresetIconGlyph presetIconId={presetId} />,
+						<PresetIconGlyph
+							presetIconId={presetId}
+							color={c.presetIconColors?.[slotId]}
+						/>,
 					);
 				}
 

@@ -55,6 +55,8 @@ export interface ItemContent {
 	/** 预设图标槽（`presetIcon:{id}` → catalog id） */
 	presetIconSlotIds?: string[];
 	presetIconBySlot?: Record<string, string>;
+	/** 预设图标独立颜色（`slotId` → #RRGGBB；缺省随标面文字色） */
+	presetIconColors?: Record<string, string>;
 	/** Phase 8：上传识别与确认状态（非可生产源文件） */
 	uploadSource?: ItemUploadSource;
 	/** 按产品参数键存 R2 参考图 / 必传图 */
@@ -137,6 +139,7 @@ export function mergeItemContent(
 		canvasVisual: canvasVisualPatch,
 		textStyles: textStylesPatch,
 		textSlotStyles: textSlotStylesPatch,
+		presetIconColors: presetIconColorsPatch,
 		canvasElements: canvasElementsPatch,
 		removeCanvasElementKeys,
 		...customerPatch
@@ -178,6 +181,31 @@ export function mergeItemContent(
 			next.textSlotStyles = merged;
 		} else {
 			delete next.textSlotStyles;
+		}
+	}
+	const removedPresetSlots = (removeCanvasElementKeys ?? []).filter((k) =>
+		k.startsWith("presetIcon:"),
+	);
+	if (presetIconColorsPatch !== undefined || removedPresetSlots.length > 0) {
+		const mergedColors: Record<string, string> = {
+			...(current.presetIconColors ?? {}),
+		};
+		for (const [slotId, colorVal] of Object.entries(
+			presetIconColorsPatch ?? {},
+		)) {
+			if (!colorVal) {
+				delete mergedColors[slotId];
+			} else {
+				mergedColors[slotId] = colorVal;
+			}
+		}
+		for (const k of removedPresetSlots) {
+			delete mergedColors[k.slice("presetIcon:".length)];
+		}
+		if (Object.keys(mergedColors).length > 0) {
+			next.presetIconColors = mergedColors;
+		} else {
+			delete next.presetIconColors;
 		}
 	}
 	if (
@@ -239,6 +267,7 @@ const CONTENT_SNAPSHOT_OPTIONAL_KEYS = [
 	"textSlotStyles",
 	"presetIconSlotIds",
 	"presetIconBySlot",
+	"presetIconColors",
 ] as const satisfies readonly (keyof ItemContent)[];
 
 export function applyItemContentSnapshot(
