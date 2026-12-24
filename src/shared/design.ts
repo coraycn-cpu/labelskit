@@ -25,6 +25,10 @@ export interface DesignProjectContext {
 	sourceSuiteName?: string;
 	/** 项目创建来源，影响多物料 companion 解析 */
 	entryOrigin?: ProjectEntryOrigin;
+	/** 客户提交意向：先打样看实物 / 确认直接大货 */
+	orderMode?: "sample_first" | "bulk_direct";
+	/** 客户提交时的工艺/颜色/交期备注 */
+	customerNote?: string;
 }
 
 /** Per-item production parameters (PDR §7.4, §8.3). */
@@ -269,6 +273,10 @@ export type ProjectOrderStatus =
 export interface SubmitProjectBody {
 	/** 用户已在界面确认全部报价（仍受生产检查门禁） */
 	confirmQuote?: boolean;
+	/** 客户提交意向：先打样看实物 / 确认直接大货 */
+	orderMode?: "sample_first" | "bulk_direct";
+	/** 客户备注（工艺/颜色/交期说明） */
+	customerNote?: string;
 }
 
 export interface SubmitProjectResponse {

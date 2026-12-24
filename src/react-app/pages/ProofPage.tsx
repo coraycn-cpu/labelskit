@@ -370,6 +370,8 @@ export function ProofPage() {
 	const [error, setError] = useState<string | null>(null);
 	const [copied, setCopied] = useState(false);
 	const [confirmed, setConfirmed] = useState(false);
+	const [orderMode, setOrderMode] = useState<"sample_first" | "bulk_direct">("sample_first");
+	const [customerNote, setCustomerNote] = useState("");
 	const [submitting, setSubmitting] = useState(false);
 	const [submitMessage, setSubmitMessage] = useState<string | null>(null);
 
@@ -427,7 +429,11 @@ export function ProofPage() {
 		setSubmitting(true);
 		setSubmitMessage(null);
 		try {
-			const res = await submitProject(projectId, { confirmQuote: true });
+			const res = await submitProject(projectId, {
+				confirmQuote: true,
+				orderMode,
+				customerNote: customerNote.trim(),
+			});
 			setProject(res.project);
 			setQuoteRes(res.quote);
 			setSubmitMessage("已提交确认，我们会尽快为您安排核对与打样。");
@@ -617,11 +623,86 @@ export function ProofPage() {
 					03 · 客户确认
 				</h2>
 				{alreadySubmitted ? (
-					<p className="text-[length:var(--text-body)] text-moss">
-						本确认单当前状态为「{projectStatusLabel(project.status)}」，无需重复提交。如需修改内容，请返回画板或复制新版本。
-					</p>
-				) : (
 					<div className="space-y-3">
+						<p className="text-[length:var(--text-body)] text-moss">
+							本确认单当前状态为「{projectStatusLabel(project.status)}」，无需重复提交。如需修改内容，请返回画板或复制新版本。
+						</p>
+						<div className="flex flex-wrap gap-2 text-[length:var(--text-mark)] text-brown">
+							<span className="rounded-[var(--radius-sm)] border border-line bg-linen px-2 py-0.5 text-ink">
+								下单意向：
+								{project.context.orderMode === "bulk_direct"
+									? "确认稿件直接大货"
+									: "先打样看实物"}
+							</span>
+							{project.context.customerNote ? (
+								<span
+									data-proof-customer-note
+									className="rounded-[var(--radius-sm)] border border-line bg-white px-2 py-0.5 text-ink"
+								>
+									备注：{project.context.customerNote}
+								</span>
+							) : null}
+						</div>
+						<div className="flex flex-wrap gap-2 pt-1">
+							<button
+								type="button"
+								onClick={copyShareLink}
+								className="cursor-pointer rounded-[var(--radius-sm)] border border-line bg-linen px-3 py-1.5 text-[length:var(--text-mark)] text-ink hover:border-ink"
+							>
+								{copied ? "已复制确认单链接" : "复制确认单链接"}
+							</button>
+							<Link
+								to="/configure"
+								className="rounded-[var(--radius-sm)] border border-line bg-white px-3 py-1.5 text-[length:var(--text-mark)] text-brown no-underline hover:border-ink hover:text-ink"
+							>
+								+ 新建下一款
+							</Link>
+						</div>
+					</div>
+				) : (
+					<div className="space-y-4">
+						<div className="space-y-1.5">
+							<p className="text-[length:var(--text-mark)] text-brown">
+								本次意向（可选，便于跟单快速安排）
+							</p>
+							<div className="flex flex-wrap gap-2">
+								{(
+									[
+										["sample_first", "先打样看实物"],
+										["bulk_direct", "确认稿件直接大货"],
+									] as const
+								).map(([id, label]) => (
+									<button
+										key={id}
+										type="button"
+										aria-pressed={orderMode === id}
+										onClick={() => setOrderMode(id)}
+										className={`cursor-pointer rounded-[var(--radius-sm)] border px-3 py-1.5 text-[length:var(--text-mark)] ${
+											orderMode === id
+												? "border-ink bg-ink text-paper"
+												: "border-line bg-white text-brown hover:border-ink"
+										}`}
+									>
+										{label}
+									</button>
+								))}
+							</div>
+						</div>
+
+						<label className="block space-y-1">
+							<span className="text-[length:var(--text-mark)] text-brown">
+								工艺 / 颜色 / 交期备注（可选）
+							</span>
+							<textarea
+								rows={2}
+								maxLength={300}
+								value={customerNote}
+								onChange={(e) => setCustomerNote(e.target.value)}
+								placeholder="例如：织唛底色偏暖米白，希望 7 天内先出产前样。"
+								className="w-full rounded-[var(--radius-sm)] border border-line bg-white px-3 py-2 text-[length:var(--text-meta)] text-ink outline-none focus:border-brick"
+							/>
+						</label>
+
 						<label className="flex cursor-pointer items-center gap-2 text-[length:var(--text-meta)] text-ink">
 							<input
 								type="checkbox"
