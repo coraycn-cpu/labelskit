@@ -33,13 +33,27 @@ import { resolveCanvasPreviewImages } from "../../../shared/param-images";
 import type { ProductTypeSpec } from "../../../shared/product-types";
 import { getProductTypeSpec } from "../../../shared/product-types";
 import {
+	DEFAULT_TEXT_STYLE,
 	resolveTextStyle,
 	type TextStyle,
 	type TextStyleField,
 } from "../../../shared/text-styles";
 import {
+	buildRemoveCanvasElementPatch,
+	canvasElementIsDeletable,
+	clampElementRect,
+	freeTextSlotFontSizeMm,
+	isPresetIconElementKey,
+	isTextSlotElementKey,
+	resolveCanvasElements,
+	textSlotIdFromElementKey,
 	type CanvasElementKey,
 } from "../../../shared/canvas-element-layout";
+import { canvasContentPolicy } from "../../../shared/customer-canvas-policy";
+import {
+	missingCustomerFieldCodes,
+	primaryLogoImageParamKey,
+} from "../../../shared/item-definition";
 import { deriveEditableRegionMm, hasPrintableEditableRegion } from "../../../shared/canvas-editable-region";
 import { sewGuideEdgeForFix } from "../../../shared/woven-taxonomy";
 import { suiteLayoutOffsetMm } from "../../lib/canvas-ui-storage";
@@ -330,6 +344,54 @@ export function MmCanvasViewport({
 			) &&
 			(liteMode || (!liteMode && editableGuides)),
 	);
+	const selectedPolicy = selectedItem
+		? canvasContentPolicy(selectedItem.materialType)
+		: null;
+	const selectedSpec = selectedItem
+		? specFor(selectedItem.materialType)
+		: null;
+	const selectedBaseColor = selectedItem
+		? (selectedItem.content.canvasVisual?.baseColor ??
+			inferBaseColorFromMaterial(selectedItem.params.material) ??
+			(selectedItem.materialType === "single_end_care_label"
+				? "#fafafa"
+				: "#f5f2eb"))
+		: "#f5f2eb";
+	const selectedDarkSurface = isDarkBaseColor(selectedBaseColor);
+	const selectedMissing =
+		selectedItem && selectedSpec
+			? missingCustomerFieldCodes(
+					selectedItem.params,
+					selectedItem.content,
+					selectedSpec,
+				)
+			: null;
+	const selectedHasLogoImage = Boolean(
+		selectedItem &&
+			selectedSpec &&
+			resolveCanvasPreviewImages(selectedItem.content, selectedSpec, {
+				material: selectedItem.params.material,
+				baseColorHex: selectedItem.content.canvasVisual?.baseColor,
+			}).logoUrl,
+	);
+	const selectedFreeTextSlotId =
+		selectedCanEditText &&
+		selectedCanvasElement &&
+		isTextSlotElementKey(selectedCanvasElement)
+			? textSlotIdFromElementKey(selectedCanvasElement)
+			: null;
+	const selectedResolvedElements =
+		selectedItem && selectedEditableRegion && selectedPolicy && selectedMissing
+			? resolveCanvasElements(
+					selectedItem.content,
+					selectedItem.materialType,
+					selectedEditableRegion.width,
+					selectedEditableRegion.height,
+					selectedPolicy,
+					selectedHasLogoImage,
+					selectedMissing.has("logo_image"),
+				)
+			: null;
 	const dockedTextField =
 		selectedCanEditText && selectedCanvasElement
 			? (CANVAS_TEXT_FIELDS[selectedCanvasElement] ?? null)
@@ -342,6 +404,111 @@ export function MmCanvasViewport({
 					dockedTextField,
 				)
 			: null;
+	const dockedFreeTextStyle: Required<TextStyle> | null = (() => {
+		if (!selectedItem || !selectedFreeTextSlotId || !selectedCanvasElement) {
+			return null;
+		}
+		const rect = selectedResolvedElements?.[selectedCanvasElement];
+		const slotStyle = selectedItem.content.textSlotStyles?.[selectedFreeTextSlotId];
+		const slotText =
+			selectedItem.content.textSlotText?.[selectedFreeTextSlotId] ?? "";
+		return {
+			fontFamily: slotStyle?.fontFamily ?? DEFAULT_TEXT_STYLE.fontFamily,
+			fontSizeMm:
+				slotStyle?.fontSizeMm ??
+				(rect
+					? freeTextSlotFontSizeMm(rect, slotText)
+					: DEFAULT_TEXT_STYLE.fontSizeMm),
+			bold: slotStyle?.bold ?? false,
+			color:
+				slotStyle?.color ??
+				(selectedDarkSurface ? "#f5f2eb" : DEFAULT_TEXT_STYLE.color),
+		};
+	})();
+
+	useEffect(() => {
+		if (
+			!selectedItem ||
+			!selectedCanvasElement ||
+			!selectedCanEditText ||
+			!selectedEditableRegion ||
+			!selectedPolicy ||
+			!selectedMissing ||
+			!selectedSpec ||
+			!selectedResolvedElements
+		) {
+			return;
+		}
+		const item = selectedItem;
+		const elementKey = selectedCanvasElement;
+		const region = selectedEditableRegion;
+		const policy = selectedPolicy;
+		const missing = selectedMissing;
+		const spec = selectedSpec;
+		const elements = selectedResolvedElements;
+		const hasLogoImage = selectedHasLogoImage;
+
+		const onKeyDown = (e: KeyboardEvent) => {
+			if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey) return;
+			if (
+				e.target instanceof Element &&
+				e.target.closest(`${TEXT_CONTROL_SELECTOR}, header, nav, footer`)
+			) {
+				return;
+			}
+			if (e.key === "Escape") {
+				e.preventDefault();
+				selectCanvasElement(null);
+				return;
+			}
+			if (
+				e.key === "ArrowUp" ||
+				e.key === "ArrowDown" ||
+				e.key === "ArrowLeft" ||
+				e.key === "ArrowRight"
+			) {
+				const rect = elements[elementKey];
+				if (!rect) return;
+				const stepMm = e.shiftKey ? 2 : 0.5;
+				const dx =
+					e.key === "ArrowLeft" ? -stepMm : e.key === "ArrowRight" ? stepMm : 0;
+				const dy =
+					e.key === "ArrowUp" ? -stepMm : e.key === "ArrowDown" ? stepMm : 0;
+				const clamped = clampElementRect(
+					{ ...rect, xMm: rect.xMm + dx, yMm: rect.yMm + dy },
+					region.width,
+					region.height,
+					{ presetGlyph: isPresetIconElementKey(elementKey) },
+				);
+				e.preventDefault();
+				onItemContentChange(item.id, {
+					canvasElements: { [elementKey]: clamped },
+				});
+				return;
+			}
+			if (e.key === "Delete" || e.key === "Backspace") {
+				const ctx = {
+					policy,
+					hasLogoImage,
+					logoImageRequired: missing.has("logo_image"),
+				};
+				if (!canvasElementIsDeletable(elementKey, ctx)) return;
+				const logoParamKey = primaryLogoImageParamKey(spec);
+				const patch = buildRemoveCanvasElementPatch(
+					item.content,
+					elementKey,
+					ctx,
+					logoParamKey,
+				);
+				if (Object.keys(patch).length === 0) return;
+				e.preventDefault();
+				onItemContentChange(item.id, patch);
+				selectCanvasElement(null);
+			}
+		};
+		window.addEventListener("keydown", onKeyDown);
+		return () => window.removeEventListener("keydown", onKeyDown);
+	});
 
 	const gridStyle = showGrid
 		? {
@@ -370,28 +537,46 @@ export function MmCanvasViewport({
 				onPointerDown={(e) => e.stopPropagation()}
 				onPointerDownCapture={(e) => e.stopPropagation()}
 			>
-				{selectedItem && dockedTextField && dockedTextStyle ? (
+				{selectedItem &&
+				((dockedTextField && dockedTextStyle) ||
+					(selectedFreeTextSlotId && dockedFreeTextStyle)) ? (
 					<div
 						data-text-style-toolbar
 						className="flex min-w-max items-center"
 					>
-						<TextStyleControls
-							field={dockedTextField}
-							style={dockedTextStyle}
-							onChange={(patch: TextStyle) =>
-								onItemContentChange(selectedItem.id, {
-									textStyles: {
-										[dockedTextField]: patch,
-									},
-								})
-							}
-							compact
-							showFieldLabel
-						/>
+						{dockedTextField && dockedTextStyle ? (
+							<TextStyleControls
+								field={dockedTextField}
+								style={dockedTextStyle}
+								onChange={(patch: TextStyle) =>
+									onItemContentChange(selectedItem.id, {
+										textStyles: {
+											[dockedTextField]: patch,
+										},
+									})
+								}
+								compact
+								showFieldLabel
+							/>
+						) : selectedFreeTextSlotId && dockedFreeTextStyle ? (
+							<TextStyleControls
+								fieldLabel="自由文字"
+								style={dockedFreeTextStyle}
+								onChange={(patch: TextStyle) =>
+									onItemContentChange(selectedItem.id, {
+										textSlotStyles: {
+											[selectedFreeTextSlotId]: patch,
+										},
+									})
+								}
+								compact
+								showFieldLabel
+							/>
+						) : null}
 					</div>
 				) : (
 					<span className="truncate text-[11px] text-brown/75">
-						点击画布文字可调整字体、字号、加粗与颜色；双击文字可直接编辑
+						点击画布文字可调样式；双击编辑；方向键微调，Delete 删除
 					</span>
 				)}
 			</div>

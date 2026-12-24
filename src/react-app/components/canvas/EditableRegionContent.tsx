@@ -43,6 +43,7 @@ import { CANVAS_PX_PER_MM } from "../../../shared/canvas-ui";
 import type { ProductTypeSpec } from "../../../shared/product-types";
 import {
 	fitSingleLineFontSizeMm,
+	resolveFontOption,
 	resolveTextStyle,
 	textStyleToCss,
 	type TextStyleField,
@@ -501,10 +502,22 @@ export function EditableRegionContent({
 				if (isTextSlotElementKey(key)) {
 					const slotId = textSlotIdFromElementKey(key);
 					const value = c.textSlotText?.[slotId] ?? "";
-					const fitStyle = rect.fitText === true ? {
-						fontSize: mmToPx(freeTextSlotFontSizeMm(rect, value)),
-						lineHeight: 1,
-					} : undefined;
+					const slotStyle = c.textSlotStyles?.[slotId];
+					const hasExplicitSize = slotStyle?.fontSizeMm != null;
+					const textSlotCss: CSSProperties = {
+						fontFamily: slotStyle?.fontFamily
+							? resolveFontOption(slotStyle.fontFamily).cssFamily
+							: undefined,
+						fontSize: hasExplicitSize
+							? mmToPx(Math.max(0.8, slotStyle.fontSizeMm!))
+							: rect.fitText === true
+								? mmToPx(freeTextSlotFontSizeMm(rect, value))
+								: undefined,
+						lineHeight:
+							hasExplicitSize || rect.fitText === true ? 1 : undefined,
+						fontWeight: slotStyle?.bold ? 700 : 400,
+						color: slotStyle?.color || undefined,
+					};
 					return elementBox(
 						key,
 						rect,
@@ -514,7 +527,7 @@ export function EditableRegionContent({
 									ref={captureEditingRef}
 									className="h-full w-full border-0 bg-transparent p-0 text-center outline-none"
 									value={value}
-									style={fitStyle}
+									style={textSlotCss}
 									placeholder="文字"
 									onPointerDown={(e) => e.stopPropagation()}
 									onBlur={() => setEditingKey(null)}
@@ -531,12 +544,12 @@ export function EditableRegionContent({
 									}
 								/>
 							) : (
-								<span style={fitStyle} className="pointer-events-none flex h-full w-full items-center justify-center truncate px-0.5 text-center">
+								<span style={textSlotCss} className="pointer-events-none flex h-full w-full items-center justify-center truncate px-0.5 text-center">
 									{value || "文字"}
 								</span>
 							)
 						) : (
-							<span style={fitStyle} className="flex h-full w-full items-center justify-center truncate px-0.5 text-center">
+							<span style={textSlotCss} className="flex h-full w-full items-center justify-center truncate px-0.5 text-center">
 								{value || "文字"}
 							</span>
 						),

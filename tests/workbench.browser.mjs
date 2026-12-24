@@ -671,6 +671,38 @@ test("快速配置单标（100件+暗底+副标+上传图+自由文字+改底色
 		await freeEl.locator("input").press("Escape");
 		assert.equal((await textEdited).status(), 200);
 
+		await freeEl.click();
+		assert.match(await toolbar.textContent(), /自由文字/);
+		const freeBoldSaved = page.waitForResponse((res) =>
+			res.request().method() === "PATCH" && res.url().includes("/content") &&
+			res.request().postDataJSON().content.textSlotStyles?.[newSlotId]?.bold === true);
+		await toolbar.locator('button[title="加粗"]').click();
+		assert.equal((await freeBoldSaved).status(), 200);
+		const freeColorSaved = page.waitForResponse((res) =>
+			res.request().method() === "PATCH" && res.url().includes("/content") &&
+			res.request().postDataJSON().content.textSlotStyles?.[newSlotId]?.color?.toLowerCase() === "#a24f3f");
+		await toolbar.locator('button[title="砖红"]').click();
+		const colorPayload = (await freeColorSaved).request().postDataJSON().content;
+		const beforeNudgeY = colorPayload.canvasElements[`text:${newSlotId}`].yMm;
+		const nudgedSaved = page.waitForResponse((res) =>
+			res.request().method() === "PATCH" && res.url().includes("/content") &&
+			res.request().postDataJSON().content.canvasElements?.[`text:${newSlotId}`]?.yMm === Math.round((beforeNudgeY + 0.5) * 10) / 10);
+		await page.keyboard.press("ArrowDown");
+		assert.equal((await nudgedSaved).status(), 200);
+
+		const tempAdded = page.waitForResponse((res) =>
+			res.request().method() === "PATCH" && res.url().includes("/content") &&
+			(res.request().postDataJSON().content.textSlotIds?.length ?? 0) >= 3);
+		await page.getByRole("button", { name: "添加文字", exact: true }).click();
+		const tempIds = (await tempAdded).request().postDataJSON().content.textSlotIds;
+		const tempSlotId = tempIds.find((id) => id !== "subtitle" && id !== newSlotId);
+		assert.ok(tempSlotId);
+		const tempDeleted = page.waitForResponse((res) =>
+			res.request().method() === "PATCH" && res.url().includes("/content") &&
+			!res.request().postDataJSON().content.textSlotIds?.includes(tempSlotId));
+		await page.keyboard.press("Delete");
+		assert.equal((await tempDeleted).status(), 200);
+
 		const uploadRes = page.waitForResponse((res) =>
 			res.request().method() === "POST" && res.url().includes("/param-images/"));
 		await page.locator('input[aria-label="上传主 Logo 图片"]').setInputFiles({
@@ -711,6 +743,7 @@ test("快速配置单标（100件+暗底+副标+上传图+自由文字+改底色
 		assert.match(svg, /100% ORGANIC/);
 		assert.match(svg, /data:image\/png;base64,/);
 		assert.match(svg, /#536457/i);
+		assert.match(svg, new RegExp(`data-element="text:${newSlotId}"[^>]*>[\\s\\S]*?font-weight="700"[\\s\\S]*?fill="#a24f3f"`, "i"));
 
 		const exportRes = await worker.dispatchFetch(`${origin}/api/projects/${projectId}/export`);
 		assert.equal(exportRes.status, 200);
@@ -774,7 +807,11 @@ test("套装与洗标场景：竖标比例、三件套比例、确认单对齐�
 				`item ${suiteBundle.items[i].name} ratio mismatch: actual=${actualRatio.toFixed(3)} expected=${expectedRatio.toFixed(3)}`);
 		}
 
+		const mainSurfaceBox = await surface.boundingBox();
 		await page.getByRole("button", { name: /^洗水标/ }).click();
+		const careSurfaceBox = await surface.boundingBox();
+		assert.ok(mainSurfaceBox && careSurfaceBox && careSurfaceBox.height <= mainSurfaceBox.height + 60,
+			`switching to care label must not stretch canvas (main=${mainSurfaceBox?.height}, care=${careSurfaceBox?.height})`);
 		const careSaved = page.waitForResponse((res) =>
 			res.request().method() === "PATCH" && res.url().includes("/content") &&
 			res.request().postDataJSON().content.composition?.includes("100% 棉"));

@@ -143,3 +143,26 @@ test("single small label auto-fits above 155% anchored at origin while lockOrigi
 	expect(leftPx).toBeGreaterThan(0);
 	expect(rightPx).toBeLessThan(desktop.width);
 });
+
+test("mergeItemContent and applyItemContentSnapshot manage textSlotStyles cleanly", async () => {
+	const { applyItemContentSnapshot, mergeItemContent } = await import("../src/shared/item-content");
+	const base = templateItemContent("single_end_main_label", "STYLE", []);
+	const withSlot = mergeItemContent(base, {
+		textSlotIds: ["s1", "s2"],
+		textSlotText: { s1: "EST. 2026", s2: "SHANGHAI" },
+		textSlotStyles: { s1: { fontFamily: "system-serif", color: "#a24f3f" } },
+	});
+	const merged = mergeItemContent(withSlot, {
+		textSlotStyles: { s1: { bold: true }, s2: { color: "#252422" } },
+	});
+	expect(merged.textSlotStyles).toEqual({
+		s1: { fontFamily: "system-serif", color: "#a24f3f", bold: true },
+		s2: { color: "#252422" },
+	});
+	const afterDelete = mergeItemContent(merged, {
+		removeCanvasElementKeys: ["text:s1"],
+	});
+	expect(afterDelete.textSlotStyles).toEqual({ s2: { color: "#252422" } });
+	const cleared = applyItemContentSnapshot(afterDelete, { logoText: "STYLE" });
+	expect(cleared.textSlotStyles).toBeUndefined();
+});

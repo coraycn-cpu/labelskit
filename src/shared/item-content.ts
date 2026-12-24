@@ -10,6 +10,7 @@ import {
 	defaultTextStyleForField,
 	mergeTextStylesMap,
 	TEXT_STYLE_FIELDS,
+	type TextStyle,
 	type TextStyleField,
 	type TextStylesMap,
 } from "./text-styles";
@@ -48,6 +49,8 @@ export interface ItemContent {
 	/** 自由文字槽（`text:{id}`） */
 	textSlotIds?: string[];
 	textSlotText?: Record<string, string>;
+	/** 自由文字槽排版（`slotId` → TextStyle） */
+	textSlotStyles?: Record<string, TextStyle>;
 	/** 预设图标槽（`presetIcon:{id}` → catalog id） */
 	presetIconSlotIds?: string[];
 	presetIconBySlot?: Record<string, string>;
@@ -131,6 +134,7 @@ export function mergeItemContent(
 ): ItemContent {
 	const {
 		textStyles: textStylesPatch,
+		textSlotStyles: textSlotStylesPatch,
 		canvasElements: canvasElementsPatch,
 		removeCanvasElementKeys,
 		...customerPatch
@@ -142,6 +146,31 @@ export function mergeItemContent(
 	};
 	if (textStylesPatch !== undefined) {
 		next.textStyles = mergeTextStylesMap(current.textStyles, textStylesPatch);
+	}
+	const removedTextSlots = (removeCanvasElementKeys ?? []).filter((k) =>
+		k.startsWith("text:"),
+	);
+	if (textSlotStylesPatch !== undefined || removedTextSlots.length > 0) {
+		const merged: Record<string, TextStyle> = {
+			...(current.textSlotStyles ?? {}),
+		};
+		for (const [slotId, stylePatch] of Object.entries(
+			textSlotStylesPatch ?? {},
+		)) {
+			if (stylePatch == null) {
+				delete merged[slotId];
+			} else {
+				merged[slotId] = { ...merged[slotId], ...stylePatch };
+			}
+		}
+		for (const k of removedTextSlots) {
+			delete merged[k.slice("text:".length)];
+		}
+		if (Object.keys(merged).length > 0) {
+			next.textSlotStyles = merged;
+		} else {
+			delete next.textSlotStyles;
+		}
 	}
 	if (
 		canvasElementsPatch !== undefined ||
@@ -199,6 +228,7 @@ const CONTENT_SNAPSHOT_OPTIONAL_KEYS = [
 	"extraIconSlotIds",
 	"textSlotIds",
 	"textSlotText",
+	"textSlotStyles",
 	"presetIconSlotIds",
 	"presetIconBySlot",
 ] as const satisfies readonly (keyof ItemContent)[];

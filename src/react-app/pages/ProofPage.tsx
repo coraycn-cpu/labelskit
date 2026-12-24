@@ -21,6 +21,7 @@ import { getCodeProductTypeSpec } from "../../shared/product-types";
 import { projectStatusLabel } from "../../shared/project-status";
 import type { ProjectQuoteResponse } from "../../shared/quote";
 import {
+	resolveFontOption,
 	resolveTextStyle,
 	textStyleToCss,
 	type TextStyleField,
@@ -61,9 +62,20 @@ function ItemProofCard({ item }: { item: DesignItemRecord }) {
 		baseColorHex: content.canvasVisual?.baseColor,
 	});
 	const dismissed = new Set(content.dismissedCanvasElementKeys ?? []);
-	const extraTexts = (content.textSlotIds ?? [])
-		.map((id) => content.textSlotText?.[id]?.trim())
-		.filter((v): v is string => Boolean(v));
+	const extraTextEntries = (content.textSlotIds ?? [])
+		.map((id) => ({ id, text: content.textSlotText?.[id]?.trim() ?? "" }))
+		.filter((entry) => Boolean(entry.text));
+
+	const slotTextStyle = (slotId: string) => {
+		const s = content.textSlotStyles?.[slotId];
+		return {
+			fontFamily: s?.fontFamily
+				? resolveFontOption(s.fontFamily).cssFamily
+				: undefined,
+			fontWeight: s?.bold ? 700 : 400,
+			color: s?.color || defaultTextColor,
+		};
+	};
 
 	const fieldStyle = (field: TextStyleField) => {
 		const resolved = resolveTextStyle(
@@ -111,12 +123,13 @@ function ItemProofCard({ item }: { item: DesignItemRecord }) {
 							>
 								{sizeText || "M"}
 							</span>
-							{extraTexts.map((txt, idx) => (
+							{extraTextEntries.map((entry) => (
 								<span
-									key={idx}
-									className="text-[length:var(--text-mark)] opacity-85"
+									key={entry.id}
+									className="text-[length:var(--text-mark)]"
+									style={slotTextStyle(entry.id)}
 								>
-									{txt}
+									{entry.text}
 								</span>
 							))}
 						</>
@@ -166,9 +179,9 @@ function ItemProofCard({ item }: { item: DesignItemRecord }) {
 									})}
 								</div>
 							) : null}
-							{extraTexts.map((txt, idx) => (
-								<span key={idx} className="opacity-85">
-									{txt}
+							{extraTextEntries.map((entry) => (
+								<span key={entry.id} style={slotTextStyle(entry.id)}>
+									{entry.text}
 								</span>
 							))}
 						</div>
@@ -191,13 +204,14 @@ function ItemProofCard({ item }: { item: DesignItemRecord }) {
 									{logoText}
 								</span>
 							) : null}
-							{extraTexts.length > 0
-								? extraTexts.map((txt, idx) => (
+							{extraTextEntries.length > 0
+								? extraTextEntries.map((entry) => (
 										<span
-											key={idx}
-											className="max-w-full truncate text-[length:var(--text-mark)] opacity-80"
+											key={entry.id}
+											className="max-w-full truncate text-[length:var(--text-mark)]"
+											style={slotTextStyle(entry.id)}
 										>
-											{txt}
+											{entry.text}
 										</span>
 									))
 								: content.logoNote ? (
