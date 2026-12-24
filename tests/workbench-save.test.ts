@@ -166,3 +166,73 @@ test("mergeItemContent and applyItemContentSnapshot manage textSlotStyles cleanl
 	const cleared = applyItemContentSnapshot(afterDelete, { logoText: "STYLE" });
 	expect(cleared.textSlotStyles).toBeUndefined();
 });
+
+test("materialImageUrl and resolveMaterialTextureUrl resolve static, R2, id, name, and keyword fallbacks", async () => {
+	const { materialImageUrl, resolveMaterialTextureUrl } = await import("../src/shared/materials");
+	expect(materialImageUrl("/materials/damask-woven.jpg")).toBe("/materials/damask-woven.jpg");
+	expect(materialImageUrl("materials/mat-1/foo.png")).toBe("/api/files/materials/mat-1/foo.png");
+	expect(materialImageUrl(null)).toBeUndefined();
+	expect(materialImageUrl("   ")).toBeUndefined();
+
+	const materials = [
+		{
+			id: "mat-damask-woven",
+			slug: "damask-woven",
+			name: "Damask缎纹织唛",
+			imageAssetKey: "/materials/damask-woven.jpg",
+			colors: [],
+			composition: "100% Polyester Damask",
+			description: "",
+			compatibleProductTypes: [],
+			status: "published" as const,
+			createdAt: "2026-01-01T00:00:00.000Z",
+			updatedAt: "2026-01-01T00:00:00.000Z",
+		},
+		{
+			id: "mat-satin-label",
+			slug: "satin-label",
+			name: "缎面标签",
+			imageAssetKey: "/materials/satin-ribbon.jpg",
+			colors: [],
+			composition: "100% Polyester Satin",
+			description: "",
+			compatibleProductTypes: [],
+			status: "published" as const,
+			createdAt: "2026-01-01T00:00:00.000Z",
+			updatedAt: "2026-01-01T00:00:00.000Z",
+		},
+		{
+			id: "mat-cotton-label",
+			slug: "cotton-label",
+			name: "棉质标签",
+			imageAssetKey: "/materials/cotton-weave.jpg",
+			colors: [],
+			composition: "100% Cotton",
+			description: "",
+			compatibleProductTypes: [],
+			status: "published" as const,
+			createdAt: "2026-01-01T00:00:00.000Z",
+			updatedAt: "2026-01-01T00:00:00.000Z",
+		},
+		{
+			id: "mat-recycled-poly",
+			slug: "recycled-polyester-label",
+			name: "再生聚酯标签",
+			imageAssetKey: "/materials/recycled-poly.jpg",
+			colors: [],
+			composition: "Recycled Polyester",
+			description: "",
+			compatibleProductTypes: [],
+			status: "published" as const,
+			createdAt: "2026-01-01T00:00:00.000Z",
+			updatedAt: "2026-01-01T00:00:00.000Z",
+		},
+	];
+
+	expect(resolveMaterialTextureUrl(materials, { materialId: "mat-cotton-label" })).toBe("/materials/cotton-weave.jpg");
+	expect(resolveMaterialTextureUrl(materials, { materialName: "缎面标签" })).toBe("/materials/satin-ribbon.jpg");
+	expect(resolveMaterialTextureUrl(materials, { materialName: "高密织唛" })).toBe("/materials/damask-woven.jpg");
+	expect(resolveMaterialTextureUrl(materials, { materialName: "涤棉缎面带" })).toBe("/materials/satin-ribbon.jpg");
+	expect(resolveMaterialTextureUrl(materials, { materialName: "纯棉洗标" })).toBe("/materials/cotton-weave.jpg");
+	expect(resolveMaterialTextureUrl(materials, { materialName: "再生聚酯" })).toBe("/materials/recycled-poly.jpg");
+});

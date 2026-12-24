@@ -6,7 +6,10 @@ import {
 	type SuiteCard,
 } from "./types";
 import { resolveBlankLabelFacePreview } from "../../shared/blank-label-face-preview";
-import type { MaterialRecord } from "../../shared/materials";
+import {
+	DEFAULT_MATERIAL_IMAGE_KEYS,
+	type MaterialRecord,
+} from "../../shared/materials";
 import {
 	defaultTemplateSewingSpec,
 	resolveWovenTaxonomyFromSpec,
@@ -102,7 +105,7 @@ function wovenMaterialRecord(
 		id: seed.id,
 		slug: seed.slug,
 		name: seed.name,
-		imageAssetKey: null,
+		imageAssetKey: DEFAULT_MATERIAL_IMAGE_KEYS[seed.id] ?? null,
 		colors: [{ id: "natural", label: "本白", swatch: "#f5f2eb" }],
 		composition: seed.composition,
 		description: seed.description,
@@ -120,7 +123,7 @@ export const materialSeed: MaterialRecord[] = [
 		id: "mat-poly-damask",
 		slug: "polyester-damask",
 		name: "涤纶织唛",
-		imageAssetKey: null,
+		imageAssetKey: DEFAULT_MATERIAL_IMAGE_KEYS["mat-poly-damask"] ?? null,
 		colors: [
 			{ id: "natural", label: "本白", swatch: "#f5f2eb" },
 			{ id: "black", label: "黑色", swatch: "#1a1a1a" },
@@ -141,7 +144,7 @@ export const materialSeed: MaterialRecord[] = [
 		id: "mat-high-density",
 		slug: "high-density-woven",
 		name: "高密织唛",
-		imageAssetKey: null,
+		imageAssetKey: DEFAULT_MATERIAL_IMAGE_KEYS["mat-high-density"] ?? null,
 		colors: [
 			{ id: "bleach", label: "漂白", swatch: "#fafafa" },
 			{ id: "black", label: "黑色", swatch: "#111111" },
@@ -160,7 +163,7 @@ export const materialSeed: MaterialRecord[] = [
 		id: "mat-satin-care",
 		slug: "polyester-satin-care",
 		name: "涤纶缎面洗标带",
-		imageAssetKey: null,
+		imageAssetKey: DEFAULT_MATERIAL_IMAGE_KEYS["mat-satin-care"] ?? null,
 		colors: [
 			{ id: "white", label: "白色", swatch: "#ffffff" },
 			{ id: "black", label: "黑色", swatch: "#111111" },
@@ -176,7 +179,7 @@ export const materialSeed: MaterialRecord[] = [
 		id: "mat-narrow-satin",
 		slug: "narrow-satin-size",
 		name: "缎面窄幅",
-		imageAssetKey: null,
+		imageAssetKey: DEFAULT_MATERIAL_IMAGE_KEYS["mat-narrow-satin"] ?? null,
 		colors: [{ id: "natural", label: "本白", swatch: "#f5f2eb" }],
 		composition: "100% Polyester",
 		description: "码标窄条",

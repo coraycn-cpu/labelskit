@@ -24,6 +24,7 @@ import {
 	getMaterial,
 	listMaterials,
 	updateMaterial,
+	uploadMaterialImage,
 } from "../catalog/materials-store";
 import {
 	createRetailGood,
@@ -170,6 +171,27 @@ adminRoutes.delete("/materials/:id", async (c) => {
 	const db = createDb(c.env.DB);
 	await deleteMaterial(db, c.req.param("id"));
 	return c.json({ ok: true });
+});
+
+adminRoutes.post("/materials/:id/image", async (c) => {
+	const db = createDb(c.env.DB);
+	const id = c.req.param("id");
+	const form = await c.req.parseBody();
+	const file = form.file;
+	if (!(file instanceof File)) {
+		return c.json({ error: "file_required" }, 400);
+	}
+	try {
+		await ensureCatalogReady(db);
+		const material = await uploadMaterialImage(db, c.env, id, file);
+		return c.json({ material });
+	} catch (err) {
+		const msg = err instanceof Error ? err.message : "upload_failed";
+		if (msg === "files_binding_missing") return c.json({ error: msg }, 503);
+		if (msg === "material_not_found") return c.json({ error: msg }, 404);
+		if (msg === "image_required") return c.json({ error: msg }, 400);
+		throw err;
+	}
 });
 
 adminRoutes.get("/templates", async (c) => {

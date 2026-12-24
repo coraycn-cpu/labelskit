@@ -365,6 +365,31 @@ export function deleteAdminMaterial(id: string): Promise<{ ok: boolean }> {
 	});
 }
 
+export async function uploadAdminMaterialImage(
+	id: string,
+	file: File,
+): Promise<{ material: import("../../shared/materials").MaterialRecord }> {
+	const form = new FormData();
+	form.append("file", file);
+	const token = getAdminToken();
+	const res = await fetch(
+		`/api/admin/materials/${encodeURIComponent(id)}/image`,
+		{
+			method: "POST",
+			headers: token ? { "X-Admin-Token": token } : undefined,
+			body: form,
+		},
+	);
+	const body = (await res.json().catch(() => ({}))) as {
+		material?: import("../../shared/materials").MaterialRecord;
+		error?: string;
+	};
+	if (!res.ok) {
+		throw new Error(body.error ?? `admin_request_failed:${res.status}`);
+	}
+	return { material: body.material! };
+}
+
 export function listAdminRetailGoods(): Promise<{
 	goods: import("../../shared/retail-goods").RetailGoodRecord[];
 }> {

@@ -68,7 +68,10 @@ async function newPage(beforeDispatch) {
 			});
 		}
 		// Browser serves only built assets through request interception; no preview server.
-		const file = url.pathname.startsWith("/assets/") ? url.pathname.slice(1) : "index.html";
+		const file =
+			url.pathname.startsWith("/assets/") || url.pathname.startsWith("/materials/")
+				? url.pathname.slice(1)
+				: "index.html";
 		return route.fulfill({ path: new URL(file, client).pathname });
 	});
 	return page;
@@ -771,14 +774,70 @@ test("快速配置单标（100件+暗底+副标+上传图+自由文字+改底色
 test("套装与洗标场景：竖标比例、三件套比例、确认单对齐与复购保留", { timeout: 45_000 }, async () => {
 	const page = await newPage();
 	try {
+		const matsRes = await worker.dispatchFetch(`${origin}/api/catalog/materials`);
+		assert.equal(matsRes.status, 200);
+		const matsPayload = await matsRes.json();
+		assert.ok(matsPayload.materials.length >= 4, `expected >= 4 published materials, got ${matsPayload.materials.length}`);
+		for (const m of matsPayload.materials) {
+			assert.ok(m.imageAssetKey?.startsWith("/materials/"), `expected material ${m.id} to have /materials/ key, got ${m.imageAssetKey}`);
+		}
+
 		await page.goto(`${origin}/configure`);
+		const texStatus = await page.evaluate(async (url) => (await fetch(url)).status, matsPayload.materials[0].imageAssetKey);
+		assert.equal(texStatus, 200, `expected texture ${matsPayload.materials[0].imageAssetKey} HTTP 200`);
+
 		await page.getByRole("button", { name: "洗水标 / 侧缝" }).click();
+		await page.getByLabel("品牌名").fill("STUDIO K");
+		await page.getByLabel("副标 / 产地（可选）").fill("EST. 2026");
+		await page.getByRole("button", { name: "衬线轻奢" }).click();
+		await page.getByLabel("加细边框").check();
+		await page.locator('button[title="砖红奶白"]').click();
+
+		const cfgTex = page.locator("[data-configure-material-texture]");
+		await cfgTex.waitFor();
+		assert.match((await cfgTex.getAttribute("data-texture-url")) ?? "", /^\/materials\//);
+		const physCareText = await page.locator("aside").textContent();
+		assert.doesNotMatch(physCareText ?? "", /30° ·/);
+		const physIcons = page.locator("[data-configure-care-symbols] svg");
+		assert.equal(await physIcons.count(), 3);
+		const physBoxes = await physIcons.evaluateAll((els) => els.map((el) => {
+			const r = el.getBoundingClientRect();
+			return { x: r.x, y: r.y, w: r.width, h: r.height };
+		}));
+		for (let i = 1; i < physBoxes.length; i += 1) {
+			assert.ok(Math.abs(physBoxes[i].y - physBoxes[0].y) <= 2, `care icon ${i} not horizontally aligned: ${JSON.stringify(physBoxes)}`);
+			assert.ok(physBoxes[i].x > physBoxes[i - 1].x, `care icon ${i} not ordered left-to-right: ${JSON.stringify(physBoxes)}`);
+		}
+
+		await page.getByRole("button", { name: "工艺尺寸图 (mm)" }).click();
+		const schematic = page.locator("[data-configure-schematic]");
+		await schematic.waitFor();
+		const schematicText = (await schematic.textContent()) ?? "";
+		for (const expected of ["STUDIO K", "EST. 2026", "100% 棉", "30°C 轻柔机洗", "60 mm"]) {
+			assert.ok(schematicText.includes(expected), `expected schematic SVG to include "${expected}", got "${schematicText}"`);
+		}
+		assert.equal(await schematic.locator("[data-schematic-frame]").count(), 1);
+		const schematicIcons = schematic.locator("[data-schematic-care-symbol]");
+		assert.equal(await schematicIcons.count(), 3);
+		const schBoxes = await schematicIcons.evaluateAll((els) => els.map((el) => {
+			const r = el.getBoundingClientRect();
+			return { attrY: Number(el.getAttribute("y")), x: r.x, cy: r.y + r.height / 2 };
+		}));
+		for (let i = 1; i < schBoxes.length; i += 1) {
+			assert.equal(schBoxes[i].attrY, schBoxes[0].attrY, `schematic care icon ${i} y attribute mismatch: ${JSON.stringify(schBoxes)}`);
+			assert.ok(Math.abs(schBoxes[i].cy - schBoxes[0].cy) <= 2, `schematic care icon ${i} not centered horizontally: ${JSON.stringify(schBoxes)}`);
+			assert.ok(schBoxes[i].x > schBoxes[i - 1].x, `schematic care icon ${i} not left-to-right: ${JSON.stringify(schBoxes)}`);
+		}
+
 		await page.getByRole("button", { name: /^100 pcs/ }).click();
 		await page.getByRole("button", { name: "保存并进入设计稿确认 →" }).click();
 		await page.waitForURL(/\/canvas\?projectId=/);
 		const careProjectId = new URL(page.url()).searchParams.get("projectId");
 		const careItem = page.locator("[data-canvas-active]");
 		await careItem.waitFor();
+		const canvasTex = careItem.locator("[data-canvas-material-texture]");
+		await canvasTex.waitFor();
+		assert.match((await canvasTex.getAttribute("data-texture-url")) ?? "", /^\/materials\//);
 		const careBox = await careItem.boundingBox();
 		assert.ok(careBox && careBox.height > careBox.width * 2, `expected portrait care label, got ${careBox?.width}x${careBox?.height}`);
 		const careSubmit = page.getByRole("button", { name: "提交人工确认" });
@@ -786,6 +845,7 @@ test("套装与洗标场景：竖标比例、三件套比例、确认单对齐�
 		await careSubmit.click();
 		await page.getByText("已锁定报价", { exact: false }).first().waitFor();
 		await page.goto(`${origin}/proof/${careProjectId}`);
+		await page.locator("[data-proof-material-texture]").first().waitFor();
 		const careProof = await page.locator("article").first().textContent();
 		assert.match(careProof, /100% 棉/);
 		assert.doesNotMatch(careProof, /YOUR BRAND/);

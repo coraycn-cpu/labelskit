@@ -74,6 +74,12 @@ export function fetchCatalogMeta(): Promise<CatalogMeta> {
 	return getJson("/api/catalog/meta");
 }
 
+export function fetchCatalogMaterials(): Promise<
+	import("../../shared/materials").MaterialsListResponse
+> {
+	return getJson("/api/catalog/materials");
+}
+
 export function fetchStyle(
 	idOrSlug: string,
 ): Promise<{ style: StyleCard; meta: CatalogMeta }> {

@@ -16,6 +16,10 @@ import {
 	effectiveCareSymbols,
 	effectiveContentText,
 } from "../../shared/item-definition";
+import {
+	resolveMaterialTextureUrl,
+	type MaterialRecord,
+} from "../../shared/materials";
 import { resolveCanvasPreviewImages } from "../../shared/param-images";
 import { getCodeProductTypeSpec } from "../../shared/product-types";
 import { projectStatusLabel } from "../../shared/project-status";
@@ -27,6 +31,7 @@ import {
 	type TextStyleField,
 } from "../../shared/text-styles";
 import { PresetIconGlyph } from "../components/canvas/PresetIconGlyph";
+import { fetchCatalogMaterials } from "../lib/catalog-api";
 import {
 	explainProjectError,
 	fetchProjectBundle,
@@ -38,7 +43,13 @@ function formatUsd(cents: number): string {
 	return `$${(cents / 100).toFixed(2)}`;
 }
 
-function ItemProofCard({ item }: { item: DesignItemRecord }) {
+function ItemProofCard({
+	item,
+	materials,
+}: {
+	item: DesignItemRecord;
+	materials: readonly MaterialRecord[];
+}) {
 	const typeLabel = PRODUCT_TYPE_LABELS[item.materialType] ?? item.materialType;
 	const params = item.params;
 	const content = item.content;
@@ -61,6 +72,12 @@ function ItemProofCard({ item }: { item: DesignItemRecord }) {
 		material: params.material,
 		baseColorHex: content.canvasVisual?.baseColor,
 	});
+	const effectiveMaterialTextureUrl =
+		previewImages.materialTextureUrl ??
+		resolveMaterialTextureUrl(materials, {
+			materialId: params.materialId,
+			materialName: params.material,
+		});
 	const dismissed = new Set(content.dismissedCanvasElementKeys ?? []);
 	const extraTextEntries = (content.textSlotIds ?? [])
 		.map((id) => ({ id, text: content.textSlotText?.[id]?.trim() ?? "" }))
@@ -106,7 +123,7 @@ function ItemProofCard({ item }: { item: DesignItemRecord }) {
 		<article className="grid gap-4 rounded-[var(--radius-sm)] border border-line bg-paper p-5 sm:grid-cols-12">
 			<div className="flex flex-col items-center justify-center rounded-[var(--radius-sm)] border border-line bg-linen/70 p-4 sm:col-span-5">
 				<div
-					className="flex flex-col items-center justify-center gap-1 border px-3 py-2 text-center shadow-xs"
+					className="relative isolate flex flex-col items-center justify-center overflow-hidden border px-3 py-2 text-center shadow-xs"
 					style={{
 						backgroundColor: baseColor,
 						color: defaultTextColor,
@@ -115,6 +132,22 @@ function ItemProofCard({ item }: { item: DesignItemRecord }) {
 						minHeight: boxH,
 					}}
 				>
+					{effectiveMaterialTextureUrl ? (
+						<div
+							data-proof-material-texture
+							data-texture-url={effectiveMaterialTextureUrl}
+							aria-hidden
+							className="pointer-events-none absolute inset-0"
+							style={{
+								backgroundImage: `url(${effectiveMaterialTextureUrl})`,
+								backgroundSize: "cover",
+								backgroundPosition: "center",
+								mixBlendMode: isDark ? "soft-light" : "multiply",
+								opacity: isDark ? 0.42 : 0.72,
+							}}
+						/>
+					) : null}
+					<div className="relative z-10 flex w-full flex-col items-center justify-center gap-1">
 					{isSize ? (
 						<>
 							<span
@@ -221,6 +254,7 @@ function ItemProofCard({ item }: { item: DesignItemRecord }) {
 									) : null}
 						</>
 					)}
+					</div>
 				</div>
 				<p className="mt-2 text-[length:var(--text-mark)] text-brown tabular-nums">
 					{params.finishedWidthMm} × {params.finishedHeightMm} mm
@@ -292,6 +326,7 @@ export function ProofPage() {
 	const [project, setProject] = useState<DesignProjectRecord | null>(null);
 	const [items, setItems] = useState<DesignItemRecord[]>([]);
 	const [quoteRes, setQuoteRes] = useState<ProjectQuoteResponse | null>(null);
+	const [materials, setMaterials] = useState<MaterialRecord[]>([]);
 	const [loading, setLoading] = useState(true);
 	const [error, setError] = useState<string | null>(null);
 	const [copied, setCopied] = useState(false);
@@ -309,12 +344,17 @@ export function ProofPage() {
 		setLoading(true);
 		setError(null);
 
-		Promise.all([fetchProjectBundle(projectId), fetchProjectQuote(projectId)])
-			.then(([bundle, quote]) => {
+		Promise.all([
+			fetchProjectBundle(projectId),
+			fetchProjectQuote(projectId),
+			fetchCatalogMaterials().catch(() => ({ materials: [] as MaterialRecord[] })),
+		])
+			.then(([bundle, quote, mats]) => {
 				if (cancelled) return;
 				setProject(bundle.project);
 				setItems(bundle.items);
 				setQuoteRes(quote);
+				setMaterials(mats.materials);
 			})
 			.catch((err: unknown) => {
 				if (cancelled) return;
@@ -438,7 +478,7 @@ export function ProofPage() {
 				</h2>
 				<div className="space-y-3">
 					{items.map((item) => (
-						<ItemProofCard key={item.id} item={item} />
+						<ItemProofCard key={item.id} item={item} materials={materials} />
 					))}
 				</div>
 			</section>

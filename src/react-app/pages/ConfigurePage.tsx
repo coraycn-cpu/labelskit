@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState, type ChangeEvent } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import type { MaterialType } from "../../shared/catalog";
+import { isDarkBaseColor } from "../../shared/canvas-color-swatches";
+import { presetIconIdForCareSymbol } from "../../shared/care-symbol-glyphs";
 import {
 	CARE_SYMBOL_LABELS,
 	findCareSymbolDefinition,
@@ -10,12 +12,24 @@ import type { CanvasElementsMap } from "../../shared/canvas-element-layout";
 import { buildCustomItemParams } from "../../shared/custom-defaults";
 import { DEFAULT_ITEM_CONTENT } from "../../shared/item-content";
 import {
+	DEFAULT_MATERIAL_IMAGE_KEYS,
+	materialImageUrl,
+	resolveMaterialTextureUrl,
+	type MaterialRecord,
+} from "../../shared/materials";
+import { findPresetParamImage } from "../../shared/preset-param-images";
+import {
+	getCodeProductTypeSpec,
+	type ProductTypeSpec,
+} from "../../shared/product-types";
+import {
 	computeItemQuoteLine,
 	computeProjectQuote,
 	formatUsd,
 } from "../../shared/quote";
 import {
 	defaultTextStyleForField,
+	resolveFontOption,
 	type TextStyle,
 } from "../../shared/text-styles";
 import {
@@ -23,18 +37,24 @@ import {
 	FIX_METHOD_LABELS,
 	INSTALL_PLACEMENT_IDS,
 	INSTALL_PLACEMENT_LABELS,
+	STANDARD_WOVEN_MATERIAL_SEEDS,
 	WOVEN_FOLD_IDS,
 	WOVEN_FOLD_LABELS,
 	formatWovenSpecSummary,
+	sewGuideEdgeForFix,
 	type FixMethod,
 	type InstallPlacement,
 	type WovenFoldMethod,
 } from "../../shared/woven-taxonomy";
+import { CareSymbolSvg } from "../components/canvas/CareSymbolSvg";
+import { PresetIconGlyph } from "../components/canvas/PresetIconGlyph";
 import {
 	applyBrandDraftToProject,
 	loadBrandDraft,
 	saveBrandDraft,
 } from "../lib/brand-draft";
+import { fetchCatalogMaterials } from "../lib/catalog-api";
+import { fetchProductTypes } from "../lib/product-types-api";
 import {
 	createProjectFromCustom,
 	explainProjectError,
@@ -136,11 +156,48 @@ const COMPOSITIONS = [
 	},
 ] as const;
 
-const MATERIALS = [
-	{ id: "woven", name: "高密度织唛", desc: "挺括有质感 · 经典主唛", baseCents: 28 },
-	{ id: "satin", name: "涤棉缎面带", desc: "柔滑贴肤 · 适合洗标", baseCents: 18 },
-	{ id: "cotton", name: "棉麻织带", desc: "自然复古 · 原创/手工", baseCents: 32 },
+interface MaterialOption {
+	id: string;
+	name: string;
+	desc: string;
+	baseCents: number;
+	imageAssetKey: string | null;
+}
+
+const STANDARD_MATERIAL_ORDER = [
+	"mat-damask-woven",
+	"mat-satin-label",
+	"mat-cotton-label",
+	"mat-recycled-poly",
 ] as const;
+
+function materialBaseCents(m: { id: string; name: string }): number {
+	if (
+		m.id === "mat-satin-label" ||
+		m.id === "mat-satin-care" ||
+		m.id === "mat-narrow-satin" ||
+		(/缎面|satin/i.test(m.name) && !/damask|织唛/i.test(m.name))
+	) {
+		return 18;
+	}
+	if (m.id === "mat-cotton-label" || /棉|麻|cotton|linen/i.test(m.name)) {
+		return 32;
+	}
+	if (m.id === "mat-recycled-poly" || /再生|recycled/i.test(m.name)) {
+		return 26;
+	}
+	return 28;
+}
+
+const FALLBACK_MATERIALS: MaterialOption[] = STANDARD_WOVEN_MATERIAL_SEEDS.map(
+	(seed) => ({
+		id: seed.id,
+		name: seed.name,
+		desc: seed.description,
+		baseCents: materialBaseCents(seed),
+		imageAssetKey: DEFAULT_MATERIAL_IMAGE_KEYS[seed.id] ?? null,
+	}),
+);
 
 const THEMES = [
 	{ id: "paper", name: "米白黑字", bg: "#fbfaf6", fg: "#252422", border: "#cfc8bb" },
@@ -193,6 +250,26 @@ function fontStyleToCanvasSpec(id: FontStyleId): Pick<TextStyle, "fontFamily" | 
 	}
 }
 
+function fitSvgFontSize(
+	text: string,
+	maxPx: number,
+	maxSize: number,
+	minSize = 5,
+	trackingEm = 0,
+): number {
+	const chars = Array.from(text);
+	if (chars.length === 0) return maxSize;
+	const estEm = chars.reduce((sum, ch) => {
+		const w = /[\u4e00-\u9fff\u3000-\u303f\uff00-\uffef]/.test(ch)
+			? 1.0
+			: ch === " "
+				? 0.35
+				: 0.65;
+		return sum + w + trackingEm;
+	}, 0);
+	return Math.max(minSize, Math.min(maxSize, maxPx / Math.max(estEm, 1)));
+}
+
 export function ConfigurePage() {
 	const navigate = useNavigate();
 	const [searchParams] = useSearchParams();
@@ -223,7 +300,11 @@ export function ConfigurePage() {
 	}, [brandName, logoDataUrl, logoFileName]);
 
 	const [compId, setCompId] = useState<string>("cotton100");
-	const [materialId, setMaterialId] = useState<string>("woven");
+	const [materialId, setMaterialId] = useState<string>("mat-damask-woven");
+	const [backendMaterials, setBackendMaterials] = useState<MaterialRecord[]>([]);
+	const [productTypeSpecs, setProductTypeSpecs] = useState<
+		Partial<Record<MaterialType, ProductTypeSpec>>
+	>({});
 	const [themeId, setThemeId] = useState<string>("paper");
 	const [orientation, setOrientation] = useState<Orientation>("landscape");
 
@@ -242,24 +323,84 @@ export function ConfigurePage() {
 	const [submitting, setSubmitting] = useState(false);
 	const [error, setError] = useState<string | null>(null);
 
+	useEffect(() => {
+		let cancelled = false;
+		void fetchCatalogMaterials()
+			.then((res) => {
+				if (!cancelled && res.materials.length > 0) {
+					setBackendMaterials(res.materials);
+				}
+			})
+			.catch(() => {
+				/* 回退标准种子材料 */
+			});
+		void fetchProductTypes()
+			.then((payload) => {
+				if (cancelled) return;
+				setProductTypeSpecs(
+					Object.fromEntries(payload.productTypes.map((t) => [t.id, t])),
+				);
+			})
+			.catch(() => {
+				/* 回退代码默认规格 */
+			});
+		return () => {
+			cancelled = true;
+		};
+	}, []);
+
 	const activeFont =
 		FONT_STYLES.find((f) => f.id === fontStyleId) ?? FONT_STYLES[0];
 	const activeTracking =
 		TRACKING_OPTIONS.find((t) => t.id === trackingId) ?? TRACKING_OPTIONS[1];
 	const activeComp =
 		COMPOSITIONS.find((c) => c.id === compId) ?? COMPOSITIONS[0];
+	const availableMaterials = useMemo<MaterialOption[]>(() => {
+		if (backendMaterials.length === 0) return FALLBACK_MATERIALS;
+		const filtered = backendMaterials.filter(
+			(m) =>
+				m.compatibleProductTypes.length === 0 ||
+				m.compatibleProductTypes.includes(materialType),
+		);
+		const pool = filtered.length > 0 ? filtered : backendMaterials;
+		const orderIndex = (id: string) => {
+			const idx = STANDARD_MATERIAL_ORDER.indexOf(
+				id as (typeof STANDARD_MATERIAL_ORDER)[number],
+			);
+			return idx === -1 ? 99 : idx;
+		};
+		return [...pool]
+			.sort((a, b) => orderIndex(a.id) - orderIndex(b.id))
+			.map((m) => ({
+				id: m.id,
+				name: m.name,
+				desc: m.description || m.composition || "标准标签材质",
+				baseCents: materialBaseCents(m),
+				imageAssetKey: m.imageAssetKey,
+			}));
+	}, [backendMaterials, materialType]);
 	const activeMaterial =
-		MATERIALS.find((m) => m.id === materialId) ?? MATERIALS[0];
+		availableMaterials.find((m) => m.id === materialId) ?? availableMaterials[0];
 	const activeTheme = THEMES.find((t) => t.id === themeId) ?? THEMES[0];
+	const darkTheme = isDarkBaseColor(activeTheme.bg);
+
+	const activeSpec =
+		productTypeSpecs[materialType] ?? getCodeProductTypeSpec(materialType);
+	const presetMatImg = findPresetParamImage(
+		activeSpec,
+		"material",
+		activeMaterial.name,
+	);
+	const activeMaterialTextureUrl =
+		materialImageUrl(activeMaterial.imageAssetKey) ??
+		(presetMatImg ? materialImageUrl(presetMatImg.assetKey) : undefined) ??
+		resolveMaterialTextureUrl(backendMaterials, {
+			materialId: activeMaterial.id,
+			materialName: activeMaterial.name,
+		});
 
 	const isCare = materialType === "single_end_care_label";
 	const sizePresets = orientation === "landscape" ? LANDSCAPE_SIZES : PORTRAIT_SIZES;
-
-	const horizontalDeduction =
-		foldMethod === "end_fold" ? foldBackMm * 2 : seamAllowanceMm * 2;
-	const printableW = Math.max(0, widthMm - horizontalDeduction);
-	const printableH = Math.max(0, heightMm - seamAllowanceMm * 2);
-	const regionTooSmall = printableW < 6 || printableH < 6;
 
 	const taxonomy = useMemo(
 		() => ({
@@ -273,6 +414,7 @@ export function ConfigurePage() {
 
 	const sharedItemParams = useMemo(
 		() => ({
+			materialId: activeMaterial.id,
 			material: activeMaterial.name,
 			finishedWidthMm: widthMm,
 			finishedHeightMm: heightMm,
@@ -287,6 +429,7 @@ export function ConfigurePage() {
 			wovenSpecSummary: formatWovenSpecSummary(activeMaterial.name, taxonomy),
 		}),
 		[
+			activeMaterial.id,
 			activeMaterial.name,
 			activeMaterial.baseCents,
 			widthMm,
@@ -300,6 +443,18 @@ export function ConfigurePage() {
 			taxonomy,
 		],
 	);
+
+	const schematicParams = useMemo(
+		() => buildCustomItemParams(materialType, sharedItemParams),
+		[materialType, sharedItemParams],
+	);
+	const schematicRegion = useMemo(
+		() => deriveEditableRegionMm(materialType, schematicParams),
+		[materialType, schematicParams],
+	);
+	const printableW = Math.round(schematicRegion.width * 10) / 10;
+	const printableH = Math.round(schematicRegion.height * 10) / 10;
+	const regionTooSmall = schematicRegion.width < 6 || schematicRegion.height < 6;
 
 	const liveQuote = useMemo(() => {
 		const params = buildCustomItemParams(materialType, {
@@ -359,6 +514,14 @@ export function ConfigurePage() {
 		setFoldBackMm(scene.foldBackMm);
 		setSeamAllowanceMm(scene.seamAllowanceMm);
 		setOrientation(scene.w >= scene.h ? "landscape" : "portrait");
+		if (scene.id === "care" && materialId === "mat-damask-woven") {
+			setMaterialId("mat-satin-label");
+		} else if (
+			(scene.id === "tee" || scene.id === "shirt") &&
+			materialId === "mat-satin-label"
+		) {
+			setMaterialId("mat-damask-woven");
+		}
 	}
 
 	function switchOrientation(next: Orientation) {
@@ -415,6 +578,7 @@ export function ConfigurePage() {
 				const usableH = Math.max(2, region.height - pad * 2);
 
 				if (isCare) {
+					const careFontSpec = fontStyleToCanvasSpec(fontStyleId);
 					await patchDesignItemContent(result.project.id, firstItemId, {
 						logoText: cleanBrand,
 						brandName: cleanBrand,
@@ -426,9 +590,9 @@ export function ConfigurePage() {
 						careCompositionEntered: true,
 						careRecommendationMode: "selected",
 						textStyles: {
-							composition: { color: activeTheme.fg },
-							careTextZh: { color: activeTheme.fg },
-							sizeLabel: { color: activeTheme.fg },
+							composition: { ...careFontSpec, color: activeTheme.fg },
+							careTextZh: { ...careFontSpec, color: activeTheme.fg },
+							sizeLabel: { ...careFontSpec, color: activeTheme.fg },
 						},
 					});
 				} else {
@@ -524,13 +688,99 @@ export function ConfigurePage() {
 		}
 	}
 
-	const schematicScale = Math.min(220 / Math.max(widthMm, 1), 160 / Math.max(heightMm, 1));
+	const physScale = Math.min(250 / Math.max(widthMm, 1), 240 / Math.max(heightMm, 1));
+	const physW = Math.max(isCare ? 132 : 120, Math.round(widthMm * physScale));
+	const physH = Math.max(isCare ? 220 : 68, Math.round(heightMm * physScale));
+
+	const schematicScale = Math.min(220 / Math.max(widthMm, 1), 190 / Math.max(heightMm, 1));
 	const sw = widthMm * schematicScale;
 	const sh = heightMm * schematicScale;
-	const padX = 40;
-	const padY = 34;
-	const leftDeductPx =
-		(foldMethod === "end_fold" ? foldBackMm : seamAllowanceMm) * schematicScale;
+	const padLeft = 28;
+	const padRight = 64;
+	const padTop = 28;
+	const padBottom = 26;
+	const svgW = sw + padLeft + padRight;
+	const svgH = sh + padTop + padBottom;
+	const edX = padLeft + schematicRegion.left * schematicScale;
+	const edY = padTop + schematicRegion.top * schematicScale;
+	const edW = Math.max(0, schematicRegion.width * schematicScale);
+	const edH = Math.max(0, schematicRegion.height * schematicScale);
+	const sewEdge = sewGuideEdgeForFix(fixMethod);
+	const sewInsetPx = Math.max(0, seamAllowanceMm * schematicScale);
+	const foldBackPx = Math.max(0, foldBackMm * schematicScale);
+
+	const cleanBrandText = (brandName.trim() || "YOUR BRAND").toUpperCase();
+	const cleanSubText = subtitle.trim();
+	const fontSpec = fontStyleToCanvasSpec(fontStyleId);
+	const svgFontFamily = resolveFontOption(fontSpec.fontFamily).cssFamily;
+	const svgFontWeight = fontSpec.bold ? 700 : 500;
+	const svgFontStyle = fontStyleId === "soft" ? "italic" : "normal";
+	const svgTrackingEm =
+		trackingId === "tight" ? 0.04 : trackingId === "wide" ? (isCare ? 0.1 : 0.2) : 0.1;
+	const innerW = Math.max(8, edW - (showFrame ? 10 : 6));
+	const cx = edX + edW / 2;
+
+	const careLines = activeComp.careTextZh.split("\n").filter(Boolean);
+	const careSymCount = activeComp.careSymbols.length;
+	const careIconGap = 4;
+	const careIconBaseSize = Math.max(
+		9,
+		Math.min(16, (innerW - careIconGap * Math.max(0, careSymCount - 1)) / Math.max(careSymCount, 1)),
+	);
+	const careBrandSize = fitSvgFontSize(cleanBrandText, innerW, 11, 5.5, svgTrackingEm);
+	const careSubSize = fitSvgFontSize(cleanSubText, innerW, 7.5, 4.8, 0.04);
+	const careCompSize = fitSvgFontSize(activeComp.label, innerW, 8.5, 5);
+	const careLineSize = careLines.reduce(
+		(min, line) => Math.min(min, fitSvgFontSize(line, innerW, 7.5, 4.8)),
+		7.5,
+	);
+	const availCareH = Math.max(20, edH - 12);
+	const rawBrandH =
+		logoMode === "image" && logoDataUrl ? Math.min(24, availCareH * 0.18) : careBrandSize * 1.25;
+	const rawSubH = cleanSubText ? careSubSize * 1.3 : 0;
+	const rawDividerH = 10;
+	const rawCompH = careCompSize * 1.35;
+	const rawLinesH = careLines.length * (careLineSize * 1.35);
+	const rawIconsH = careSymCount > 0 ? careIconBaseSize + 4 : 0;
+	const rawGapSum = 4 + (cleanSubText ? 2 : 0) + 5 + 4 + (careSymCount > 0 ? 6 : 0);
+	const careVScale = Math.min(
+		1,
+		availCareH / Math.max(1, rawBrandH + rawSubH + rawDividerH + rawCompH + rawLinesH + rawIconsH + rawGapSum),
+	);
+	const scaledCareBrandH = rawBrandH * careVScale;
+	const scaledCareSubH = rawSubH * careVScale;
+	const scaledCareCompH = rawCompH * careVScale;
+	const scaledCareLineStep = careLineSize * 1.35 * careVScale;
+	const scaledCareIconSize = careIconBaseSize * careVScale;
+	const scaledCareIconGap = careIconGap * careVScale;
+	const careContentTotalH =
+		scaledCareBrandH +
+		(cleanSubText ? 2 * careVScale + scaledCareSubH : 0) +
+		rawDividerH * careVScale +
+		scaledCareCompH +
+		4 * careVScale +
+		careLines.length * scaledCareLineStep +
+		(careSymCount > 0 ? 6 * careVScale + scaledCareIconSize : 0);
+	let careCursorY = edY + Math.max(6, (edH - careContentTotalH) / 2);
+	const careBrandTopY = careCursorY;
+	careCursorY += scaledCareBrandH + (cleanSubText ? 2 * careVScale : 0);
+	const careSubBaseY = careCursorY + scaledCareSubH * 0.78;
+	careCursorY += scaledCareSubH;
+	const careDividerY = careCursorY + (rawDividerH * careVScale) / 2;
+	careCursorY += rawDividerH * careVScale;
+	const careCompBaseY = careCursorY + scaledCareCompH * 0.8;
+	careCursorY += scaledCareCompH + 4 * careVScale;
+	const careFirstLineBaseY = careCursorY + scaledCareLineStep * 0.78;
+	careCursorY += careLines.length * scaledCareLineStep + 6 * careVScale;
+	const careIconsTopY = careCursorY;
+	const careIconsRowW =
+		careSymCount * scaledCareIconSize + Math.max(0, careSymCount - 1) * scaledCareIconGap;
+	const careIconsStartX = cx - careIconsRowW / 2;
+
+	const mainBrandSize = fitSvgFontSize(cleanBrandText, innerW, 13, 6, svgTrackingEm);
+	const mainSubSize = fitSvgFontSize(cleanSubText, innerW, 8.5, 5, 0.06);
+	const mainLogoImgH = Math.max(10, Math.min(edH * (cleanSubText ? 0.56 : 0.78), 40));
+	const mainLogoImgW = Math.max(12, Math.min(innerW, mainLogoImgH * 2.8));
 
 	return (
 		<div className="space-y-6">
@@ -753,26 +1003,43 @@ export function ConfigurePage() {
 							03 · 材质、方向与尺寸
 						</h2>
 
-						<div className="grid gap-2 sm:grid-cols-3">
-							{MATERIALS.map((m) => (
-								<button
-									key={m.id}
-									type="button"
-									onClick={() => setMaterialId(m.id)}
-									className={`cursor-pointer rounded-[var(--radius-sm)] border p-2.5 text-left transition-colors ${
-										materialId === m.id
-											? "border-brick bg-brick/5"
-											: "border-line bg-white hover:border-brown"
-									}`}
-								>
-									<span className="block text-[length:var(--text-meta)] font-medium text-ink">
-										{m.name}
-									</span>
-									<span className="mt-0.5 block text-[length:var(--text-mark)] text-brown">
-										{m.desc}
-									</span>
-								</button>
-							))}
+						<div className="grid gap-2 sm:grid-cols-2">
+							{availableMaterials.map((m) => {
+								const thumbUrl = materialImageUrl(m.imageAssetKey);
+								return (
+									<button
+										key={m.id}
+										type="button"
+										onClick={() => setMaterialId(m.id)}
+										className={`flex cursor-pointer items-center gap-3 rounded-[var(--radius-sm)] border p-2.5 text-left transition-colors ${
+											activeMaterial.id === m.id
+												? "border-brick bg-brick/5"
+												: "border-line bg-white hover:border-brown"
+										}`}
+									>
+										{thumbUrl ? (
+											<img
+												src={thumbUrl}
+												alt={m.name}
+												className="h-10 w-10 shrink-0 rounded-[var(--radius-sm)] border border-line object-cover"
+											/>
+										) : (
+											<span
+												className="h-10 w-10 shrink-0 rounded-[var(--radius-sm)] border border-dashed border-line bg-linen/60"
+												aria-hidden
+											/>
+										)}
+										<span className="min-w-0 flex-1">
+											<span className="block truncate text-[length:var(--text-meta)] font-medium text-ink">
+												{m.name}
+											</span>
+											<span className="mt-0.5 block truncate text-[length:var(--text-mark)] text-brown">
+												{m.desc}
+											</span>
+										</span>
+									</button>
+								);
+							})}
 						</div>
 
 						<div className="grid gap-4 sm:grid-cols-2">
@@ -1043,121 +1310,424 @@ export function ConfigurePage() {
 							{previewMode === "physical" ? (
 								<div className="flex w-full flex-col items-center gap-3">
 									<div
-										className="relative flex flex-col items-center justify-center border px-5 py-4 text-center shadow-sm"
+										className={`relative isolate flex flex-col items-center justify-center overflow-hidden border text-center shadow-sm ${
+											isCare ? "px-2 py-2.5" : "px-3.5 py-2.5"
+										}`}
 										style={{
 											backgroundColor: activeTheme.bg,
 											color: activeTheme.fg,
 											borderColor: activeTheme.border,
-											width: Math.max(96, Math.round(widthMm * schematicScale)),
-											minHeight: Math.max(56, Math.round(heightMm * schematicScale)),
+											width: physW,
+											minHeight: physH,
 										}}
 									>
+										{activeMaterialTextureUrl ? (
+											<div
+												data-configure-material-texture
+												data-texture-url={activeMaterialTextureUrl}
+												aria-hidden
+												className="pointer-events-none absolute inset-0"
+												style={{
+													backgroundImage: `url(${activeMaterialTextureUrl})`,
+													backgroundSize: "cover",
+													backgroundPosition: "center",
+													mixBlendMode: darkTheme ? "soft-light" : "multiply",
+													opacity: darkTheme ? 0.42 : 0.72,
+												}}
+											/>
+										) : null}
 										<div
-											className={`w-full px-3 py-2 ${
-												showFrame ? "border border-current/45" : ""
-											}`}
+											className={`relative z-10 w-full ${
+												isCare ? "px-1.5 py-1.5" : "px-2.5 py-1.5"
+											} ${showFrame ? "border border-current/55" : ""}`}
 										>
 											{logoMode === "image" && logoDataUrl ? (
 												<img
 													src={logoDataUrl}
 													alt={brandName}
-													className="mx-auto max-h-10 max-w-[140px] object-contain"
+													className="mx-auto max-h-10 max-w-full object-contain"
 												/>
 											) : (
 												<p
-													className={`truncate text-base uppercase ${activeFont.className} ${activeTracking.className}`}
+													className={
+														isCare
+															? `max-w-full break-words text-[12px] leading-tight uppercase ${activeFont.className} ${
+																	trackingId === "wide"
+																		? "tracking-[0.12em]"
+																		: activeTracking.className
+																}`
+															: `truncate text-base uppercase ${activeFont.className} ${activeTracking.className}`
+													}
 												>
 													{brandName.trim() || "YOUR BRAND"}
 												</p>
 											)}
 											{subtitle.trim() ? (
-												<p className="mt-1 truncate text-[length:var(--text-mark)] opacity-75">
+												<p
+													className={
+														isCare
+															? "mt-0.5 max-w-full break-words text-[10px] leading-tight opacity-80"
+															: "mt-1 truncate text-[length:var(--text-mark)] opacity-75"
+													}
+												>
 													{subtitle}
 												</p>
 											) : null}
 											{isCare ? (
-												<div className="mt-2 space-y-1 border-t border-dashed border-current/30 pt-2 text-[length:var(--text-mark)]">
+												<div className="mt-1.5 space-y-1 border-t border-dashed border-current/35 pt-1.5 text-[10px] leading-snug">
 													<p className="font-medium">{activeComp.label}</p>
-													<p className="whitespace-pre-line opacity-80">
+													<p className="whitespace-pre-line opacity-85">
 														{activeComp.careTextZh}
 													</p>
-													<p className="opacity-85">
-														{activeComp.careSymbols
-															.map((id) => findCareSymbolDefinition(id)?.glyph ?? CARE_SYMBOL_LABELS[id] ?? id)
-															.join(" · ")}
-													</p>
+													<div
+														data-configure-care-symbols
+														className="flex flex-nowrap items-center justify-center gap-1.5 pt-1"
+													>
+														{activeComp.careSymbols.map((id) => {
+															const presetId = presetIconIdForCareSymbol(id);
+															return presetId ? (
+																<span
+																	key={id}
+																	title={CARE_SYMBOL_LABELS[id] ?? id}
+																	className="inline-flex h-4 w-4 shrink-0 items-center justify-center"
+																>
+																	<PresetIconGlyph
+																		presetIconId={presetId}
+																		className="h-full w-full"
+																	/>
+																</span>
+															) : (
+																<span key={id} className="shrink-0 opacity-85">
+																	{findCareSymbolDefinition(id)?.glyph ??
+																		CARE_SYMBOL_LABELS[id] ??
+																		id}
+																</span>
+															);
+														})}
+													</div>
 												</div>
 											) : null}
 										</div>
 									</div>
-									<p className="text-[length:var(--text-mark)] text-brown">
-										{activeMaterial.name} · {WOVEN_FOLD_LABELS[foldMethod]} · {FIX_METHOD_LABELS[fixMethod]} · {widthMm}×{heightMm} mm
-									</p>
+									<div className="space-y-0.5 text-center">
+										<p className="text-[length:var(--text-mark)] text-brown">
+											{activeMaterial.name} · {WOVEN_FOLD_LABELS[foldMethod]} · {FIX_METHOD_LABELS[fixMethod]} · {widthMm}×{heightMm} mm
+										</p>
+										{activeMaterialTextureUrl ? (
+											<p className="text-[11px] text-brown/75">
+												底图来源：后台材料库实拍纹理
+											</p>
+										) : null}
+									</div>
 								</div>
 							) : (
-								<div className="flex flex-col items-center gap-2">
+								<div className="flex w-full flex-col items-center gap-2">
 									<svg
-										viewBox={`0 0 ${sw + padX * 2} ${sh + padY * 2}`}
-										className="h-auto w-full max-w-[320px]"
+										data-configure-schematic
+										viewBox={`0 0 ${svgW} ${svgH}`}
+										className="h-auto w-full max-w-[340px]"
 										role="img"
 										aria-label="工艺尺寸图"
 									>
+										<defs>
+											<clipPath id="cfg-label-clip">
+												<rect x={padLeft} y={padTop} width={sw} height={sh} />
+											</clipPath>
+											<clipPath id="cfg-editable-clip">
+												<rect x={edX} y={edY} width={edW} height={edH} />
+											</clipPath>
+										</defs>
 										<rect
-											x={padX}
-											y={padY}
+											x={padLeft}
+											y={padTop}
 											width={sw}
 											height={sh}
 											fill={activeTheme.bg}
+										/>
+										{activeMaterialTextureUrl ? (
+											<image
+												href={activeMaterialTextureUrl}
+												x={padLeft}
+												y={padTop}
+												width={sw}
+												height={sh}
+												preserveAspectRatio="xMidYMid slice"
+												clipPath="url(#cfg-label-clip)"
+												opacity={darkTheme ? 0.35 : 0.45}
+												style={{ mixBlendMode: darkTheme ? "soft-light" : "multiply" }}
+											/>
+										) : null}
+										<rect
+											x={padLeft}
+											y={padTop}
+											width={sw}
+											height={sh}
+											fill="none"
 											stroke="#252422"
 											strokeWidth={1.5}
 										/>
-										{leftDeductPx > 0 ? (
+										{edW > 0 && edH > 0 ? (
+											<rect
+												x={edX}
+												y={edY}
+												width={edW}
+												height={edH}
+												fill="none"
+												stroke="#a24f3f"
+												strokeDasharray="3 2"
+												strokeWidth={0.9}
+												opacity={0.8}
+											/>
+										) : null}
+										{foldMethod === "end_fold" && foldBackPx > 0 ? (
 											<>
 												<line
-													x1={padX + leftDeductPx}
-													y1={padY}
-													x2={padX + leftDeductPx}
-													y2={padY + sh}
+													x1={padLeft + foldBackPx}
+													y1={padTop}
+													x2={padLeft + foldBackPx}
+													y2={padTop + sh}
 													stroke="#a24f3f"
 													strokeDasharray="3 2"
-													strokeWidth={1}
+													strokeWidth={0.9}
+													opacity={0.65}
 												/>
 												<line
-													x1={padX + sw - leftDeductPx}
-													y1={padY}
-													x2={padX + sw - leftDeductPx}
-													y2={padY + sh}
+													x1={padLeft + sw - foldBackPx}
+													y1={padTop}
+													x2={padLeft + sw - foldBackPx}
+													y2={padTop + sh}
 													stroke="#a24f3f"
 													strokeDasharray="3 2"
-													strokeWidth={1}
+													strokeWidth={0.9}
+													opacity={0.65}
 												/>
 											</>
 										) : null}
+										{foldMethod === "center_fold" || foldMethod === "loop_fold" ? (
+											<line
+												x1={padLeft}
+												y1={padTop + sh / 2}
+												x2={padLeft + sw}
+												y2={padTop + sh / 2}
+												stroke="#b88a44"
+												strokeDasharray="4 2"
+												strokeWidth={0.9}
+												opacity={0.8}
+											/>
+										) : null}
+										{sewInsetPx > 0 && sewEdge === "top" ? (
+											<line
+												x1={padLeft}
+												y1={padTop + sewInsetPx}
+												x2={padLeft + sw}
+												y2={padTop + sewInsetPx}
+												stroke="#a24f3f"
+												strokeDasharray="3 2"
+												strokeWidth={0.9}
+											/>
+										) : null}
+										{sewInsetPx > 0 && sewEdge === "bottom" ? (
+											<line
+												x1={padLeft}
+												y1={padTop + sh - sewInsetPx}
+												x2={padLeft + sw}
+												y2={padTop + sh - sewInsetPx}
+												stroke="#a24f3f"
+												strokeDasharray="3 2"
+												strokeWidth={0.9}
+											/>
+										) : null}
+										{sewInsetPx > 0 && sewEdge === "left" ? (
+											<line
+												x1={padLeft + sewInsetPx}
+												y1={padTop}
+												x2={padLeft + sewInsetPx}
+												y2={padTop + sh}
+												stroke="#a24f3f"
+												strokeDasharray="3 2"
+												strokeWidth={0.9}
+											/>
+										) : null}
+										{sewInsetPx > 0 && sewEdge === "right" ? (
+											<line
+												x1={padLeft + sw - sewInsetPx}
+												y1={padTop}
+												x2={padLeft + sw - sewInsetPx}
+												y2={padTop + sh}
+												stroke="#a24f3f"
+												strokeDasharray="3 2"
+												strokeWidth={0.9}
+											/>
+										) : null}
+										{showFrame && edW > 6 && edH > 6 ? (
+											<rect
+												data-schematic-frame
+												x={edX + 2}
+												y={edY + 2}
+												width={Math.max(0, edW - 4)}
+												height={Math.max(0, edH - 4)}
+												fill="none"
+												stroke={activeTheme.fg}
+												strokeWidth={0.9}
+												opacity={0.65}
+											/>
+										) : null}
+										<g clipPath="url(#cfg-editable-clip)" color={activeTheme.fg}>
+											{isCare ? (
+												<>
+													{logoMode === "image" && logoDataUrl ? (
+														<image
+															href={logoDataUrl}
+															x={cx - innerW / 2}
+															y={careBrandTopY}
+															width={innerW}
+															height={scaledCareBrandH}
+															preserveAspectRatio="xMidYMid meet"
+														/>
+													) : (
+														<text
+															x={cx}
+															y={careBrandTopY + scaledCareBrandH * 0.78}
+															textAnchor="middle"
+															fontSize={careBrandSize * careVScale}
+															fontFamily={svgFontFamily}
+															fontWeight={svgFontWeight}
+															fontStyle={svgFontStyle}
+															letterSpacing={`${svgTrackingEm}em`}
+															fill={activeTheme.fg}
+														>
+															{cleanBrandText}
+														</text>
+													)}
+													{cleanSubText ? (
+														<text
+															x={cx}
+															y={careSubBaseY}
+															textAnchor="middle"
+															fontSize={careSubSize * careVScale}
+															fontFamily={svgFontFamily}
+															fill={activeTheme.fg}
+															opacity={0.8}
+														>
+															{cleanSubText}
+														</text>
+													) : null}
+													<line
+														x1={edX + 5}
+														y1={careDividerY}
+														x2={edX + edW - 5}
+														y2={careDividerY}
+														stroke={activeTheme.fg}
+														strokeDasharray="2 2"
+														strokeWidth={0.7}
+														opacity={0.45}
+													/>
+													<text
+														x={cx}
+														y={careCompBaseY}
+														textAnchor="middle"
+														fontSize={careCompSize * careVScale}
+														fontFamily={svgFontFamily}
+														fontWeight={600}
+														fill={activeTheme.fg}
+													>
+														{activeComp.label}
+													</text>
+													{careLines.map((line, idx) => (
+														<text
+															key={`${idx}-${line}`}
+															x={cx}
+															y={careFirstLineBaseY + idx * scaledCareLineStep}
+															textAnchor="middle"
+															fontSize={careLineSize * careVScale}
+															fontFamily={svgFontFamily}
+															fill={activeTheme.fg}
+															opacity={0.85}
+														>
+															{line}
+														</text>
+													))}
+													{activeComp.careSymbols.map((symId, idx) => (
+														<CareSymbolSvg
+															key={symId}
+															symbolId={symId}
+															label={CARE_SYMBOL_LABELS[symId] ?? symId}
+															data-schematic-care-symbol={symId}
+															x={careIconsStartX + idx * (scaledCareIconSize + scaledCareIconGap)}
+															y={careIconsTopY}
+															width={scaledCareIconSize}
+															height={scaledCareIconSize}
+														/>
+													))}
+												</>
+											) : (
+												<>
+													{logoMode === "image" && logoDataUrl ? (
+														<image
+															href={logoDataUrl}
+															x={cx - mainLogoImgW / 2}
+															y={
+																cleanSubText
+																	? edY + edH * 0.4 - mainLogoImgH / 2
+																	: edY + edH / 2 - mainLogoImgH / 2
+															}
+															width={mainLogoImgW}
+															height={mainLogoImgH}
+															preserveAspectRatio="xMidYMid meet"
+														/>
+													) : (
+														<text
+															x={cx}
+															y={
+																cleanSubText
+																	? edY + edH * 0.45 + mainBrandSize * 0.25
+																	: edY + edH / 2 + mainBrandSize * 0.35
+															}
+															textAnchor="middle"
+															fontSize={mainBrandSize}
+															fontFamily={svgFontFamily}
+															fontWeight={svgFontWeight}
+															fontStyle={svgFontStyle}
+															letterSpacing={`${svgTrackingEm}em`}
+															fill={activeTheme.fg}
+														>
+															{cleanBrandText}
+														</text>
+													)}
+													{cleanSubText ? (
+														<text
+															x={cx}
+															y={edY + edH * 0.78 + mainSubSize * 0.2}
+															textAnchor="middle"
+															fontSize={mainSubSize}
+															fontFamily={svgFontFamily}
+															letterSpacing="0.06em"
+															fill={activeTheme.fg}
+															opacity={0.8}
+														>
+															{cleanSubText}
+														</text>
+													) : null}
+												</>
+											)}
+										</g>
 										<text
-											x={padX + sw / 2}
-											y={padY - 10}
+											x={padLeft + sw / 2}
+											y={padTop - 10}
 											textAnchor="middle"
-											fontSize={12}
+											fontSize={11}
 											fill="#4b3830"
 										>
 											{widthMm} mm
 										</text>
 										<text
-											x={padX + sw + 8}
-											y={padY + sh / 2 + 4}
-											fontSize={12}
+											x={padLeft + sw + 8}
+											y={padTop + sh / 2 + 4}
+											textAnchor="start"
+											fontSize={11}
 											fill="#4b3830"
 										>
 											{heightMm} mm
-										</text>
-										<text
-											x={padX + sw / 2}
-											y={padY + sh / 2 + 4}
-											textAnchor="middle"
-											fontSize={12}
-											fill={activeTheme.fg}
-										>
-											{brandName.trim() || "BRAND"}
 										</text>
 									</svg>
 									<p className="text-[length:var(--text-mark)] text-brown">

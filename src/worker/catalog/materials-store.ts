@@ -1,13 +1,14 @@
-import { eq, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import {
 	isProductTypeId,
 	migrateLegacyMaterialType,
 	type MaterialType,
 } from "../../shared/catalog";
-import type {
-	MaterialColorOption,
-	MaterialRecord,
-	MaterialWritableBody,
+import {
+	DEFAULT_MATERIAL_IMAGE_KEYS,
+	type MaterialColorOption,
+	type MaterialRecord,
+	type MaterialWritableBody,
 } from "../../shared/materials";
 import type { Db } from "../db";
 import { schema } from "../db";
@@ -85,6 +86,9 @@ export async function ensureMaterialsTable(db: Db): Promise<void> {
 	materialsTableReady = true;
 }
 
+/** Isolate-local: skip repeated backfill UPDATEs on warm requests. */
+let materialImagesBackfilled = false;
+
 export async function ensureStandardWovenMaterials(db: Db): Promise<void> {
 	await ensureMaterialsTable(db);
 	const now = Date.now();
@@ -99,7 +103,7 @@ export async function ensureStandardWovenMaterials(db: Db): Promise<void> {
 			id: seed.id,
 			slug: seed.slug,
 			name: seed.name,
-			imageAssetKey: null,
+			imageAssetKey: DEFAULT_MATERIAL_IMAGE_KEYS[seed.id] ?? null,
 			colorsJson: JSON.stringify([
 				{ id: "natural", label: "本白", swatch: "#f5f2eb" },
 			]),
@@ -110,6 +114,23 @@ export async function ensureStandardWovenMaterials(db: Db): Promise<void> {
 			createdAt: new Date(now),
 			updatedAt: new Date(now),
 		});
+	}
+	if (!materialImagesBackfilled) {
+		for (const [id, imageAssetKey] of Object.entries(DEFAULT_MATERIAL_IMAGE_KEYS)) {
+			await db
+				.update(schema.materials)
+				.set({
+					imageAssetKey,
+					updatedAt: new Date(now),
+				})
+				.where(
+					and(
+						eq(schema.materials.id, id),
+						sql`(${schema.materials.imageAssetKey} IS NULL OR ${schema.materials.imageAssetKey} = '')`,
+					),
+				);
+		}
+		materialImagesBackfilled = true;
 	}
 }
 
@@ -134,7 +155,7 @@ export async function seedMaterialsIfEmpty(db: Db): Promise<void> {
 }
 
 export async function listMaterials(db: Db): Promise<MaterialRecord[]> {
-	await ensureMaterialsTable(db);
+	await ensureStandardWovenMaterials(db);
 	const rows = await db.select().from(schema.materials).all();
 	return rows.map(rowToMaterial);
 }
@@ -238,4 +259,31 @@ export async function updateMaterial(
 export async function deleteMaterial(db: Db, id: string): Promise<void> {
 	await ensureMaterialsTable(db);
 	await db.delete(schema.materials).where(eq(schema.materials.id, id));
+}
+
+function sanitizeFileName(name: string): string {
+	return name.replace(/[^\w.\-()+\u4e00-\u9fff]/g, "_").slice(0, 120);
+}
+
+export async function uploadMaterialImage(
+	db: Db,
+	env: Env,
+	materialId: string,
+	file: File,
+): Promise<MaterialRecord> {
+	await ensureMaterialsTable(db);
+	const existing = await getMaterial(db, materialId);
+	if (!existing) throw new Error("material_not_found");
+	if (!env.FILES) throw new Error("files_binding_missing");
+	const type = file.type || "application/octet-stream";
+	if (!type.startsWith("image/")) throw new Error("image_required");
+	const safeName = sanitizeFileName(file.name || "material.png");
+	const assetKey = `materials/${materialId}/${crypto.randomUUID()}-${safeName}`;
+	await env.FILES.put(assetKey, file.stream(), {
+		httpMetadata: { contentType: type },
+	});
+	return updateMaterial(db, materialId, {
+		...existing,
+		imageAssetKey: assetKey,
+	});
 }
