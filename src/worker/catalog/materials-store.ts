@@ -199,6 +199,10 @@ function normalizeBody(body: MaterialWritableBody): {
 	};
 }
 
+function isUniqueConstraintError(err: unknown): boolean {
+	return /UNIQUE constraint failed/i.test(String(err instanceof Error ? err.message : err));
+}
+
 export async function createMaterial(
 	db: Db,
 	body: MaterialWritableBody,
@@ -207,17 +211,22 @@ export async function createMaterial(
 	const n = normalizeBody(body);
 	if (!n.name) throw new Error("name_required");
 	const id = `mat-${crypto.randomUUID().slice(0, 8)}`;
-	await db.insert(schema.materials).values({
-		id,
-		slug: n.slug,
-		name: n.name,
-		imageAssetKey: n.imageAssetKey,
-		colorsJson: JSON.stringify(n.colors),
-		composition: n.composition,
-		description: n.description,
-		compatibleProductTypesJson: JSON.stringify(n.compatibleProductTypes),
-		status: n.status,
-	});
+	try {
+		await db.insert(schema.materials).values({
+			id,
+			slug: n.slug,
+			name: n.name,
+			imageAssetKey: n.imageAssetKey,
+			colorsJson: JSON.stringify(n.colors),
+			composition: n.composition,
+			description: n.description,
+			compatibleProductTypesJson: JSON.stringify(n.compatibleProductTypes),
+			status: n.status,
+		});
+	} catch (err) {
+		if (isUniqueConstraintError(err)) throw new Error("slug_already_exists");
+		throw err;
+	}
 	const created = await getMaterial(db, id);
 	if (!created) throw new Error("material_create_failed");
 	return created;
@@ -237,20 +246,68 @@ export async function updateMaterial(
 		name: body.name ?? existing.name,
 	});
 	if (!n.name) throw new Error("name_required");
-	await db
-		.update(schema.materials)
-		.set({
-			slug: n.slug,
-			name: n.name,
-			imageAssetKey: n.imageAssetKey,
-			colorsJson: JSON.stringify(n.colors),
-			composition: n.composition,
-			description: n.description,
-			compatibleProductTypesJson: JSON.stringify(n.compatibleProductTypes),
-			status: n.status,
-			updatedAt: new Date(),
-		})
-		.where(eq(schema.materials.id, id));
+	try {
+		await db
+			.update(schema.materials)
+			.set({
+				slug: n.slug,
+				name: n.name,
+				imageAssetKey: n.imageAssetKey,
+				colorsJson: JSON.stringify(n.colors),
+				composition: n.composition,
+				description: n.description,
+				compatibleProductTypesJson: JSON.stringify(n.compatibleProductTypes),
+				status: n.status,
+				updatedAt: new Date(),
+			})
+			.where(eq(schema.materials.id, id));
+	} catch (err) {
+		if (isUniqueConstraintError(err)) throw new Error("slug_already_exists");
+		throw err;
+	}
+	if (n.name !== existing.name) {
+		const linkedTemplates = await db
+			.select({
+				id: schema.productTemplates.id,
+				activeVersionId: schema.productTemplates.activeVersionId,
+			})
+			.from(schema.productTemplates)
+			.where(eq(schema.productTemplates.materialId, id))
+			.all();
+		if (linkedTemplates.length > 0) {
+			await db
+				.update(schema.productTemplates)
+				.set({ defaultMaterial: n.name, updatedAt: new Date() })
+				.where(eq(schema.productTemplates.materialId, id));
+			for (const tpl of linkedTemplates) {
+				if (!tpl.activeVersionId) continue;
+				const presetRows = await db
+					.select()
+					.from(schema.parameterPresets)
+					.where(
+						and(
+							eq(schema.parameterPresets.templateId, tpl.id),
+							eq(schema.parameterPresets.versionId, tpl.activeVersionId),
+							eq(schema.parameterPresets.isDefault, true),
+						),
+					)
+					.all();
+				for (const preset of presetRows) {
+					const parsed = parseJson<Record<string, unknown>>(preset.itemParamsJson, {});
+					await db
+						.update(schema.parameterPresets)
+						.set({
+							displayMaterial: n.name,
+							itemParamsJson: JSON.stringify({
+								...parsed,
+								material: n.name,
+							}),
+						})
+						.where(eq(schema.parameterPresets.id, preset.id));
+				}
+			}
+		}
+	}
 	const updated = await getMaterial(db, id);
 	if (!updated) throw new Error("material_update_failed");
 	return updated;
@@ -258,6 +315,13 @@ export async function updateMaterial(
 
 export async function deleteMaterial(db: Db, id: string): Promise<void> {
 	await ensureMaterialsTable(db);
+	const inUse = await db
+		.select({ id: schema.productTemplates.id })
+		.from(schema.productTemplates)
+		.where(eq(schema.productTemplates.materialId, id))
+		.limit(1)
+		.get();
+	if (inUse) throw new Error("material_in_use");
 	await db.delete(schema.materials).where(eq(schema.materials.id, id));
 }
 

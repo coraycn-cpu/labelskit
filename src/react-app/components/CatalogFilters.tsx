@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import type { MaterialRecord } from "../../shared/materials";
 import type { CatalogMeta } from "../lib/catalog-api";
 
 export interface ActiveFilters {
@@ -17,6 +18,7 @@ interface CatalogFiltersProps {
 	meta: CatalogMeta;
 	filters: ActiveFilters;
 	onChange: (next: ActiveFilters) => void;
+	materials?: readonly MaterialRecord[];
 }
 
 function Chip({
@@ -57,7 +59,12 @@ const emptyFilters = (): ActiveFilters => ({
 	garment: null,
 });
 
-export function CatalogFilters({ meta, filters, onChange }: CatalogFiltersProps) {
+export function CatalogFilters({
+	meta,
+	filters,
+	onChange,
+	materials,
+}: CatalogFiltersProps) {
 	const hasActiveFilters =
 		filters.category !== "all" ||
 		filters.style !== null ||
@@ -233,6 +240,29 @@ export function CatalogFilters({ meta, filters, onChange }: CatalogFiltersProps)
 						</Chip>
 					))}
 				</FacetRow>
+
+				{materials && materials.length > 0 ? (
+					<FacetRow
+						title="材质"
+						active={filters.materialId === null}
+						onClear={() => onChange({ ...filters, materialId: null })}
+					>
+						{materials.map((mat) => (
+							<Chip
+								key={mat.id}
+								active={filters.materialId === mat.id}
+								onClick={() =>
+									onChange({
+										...filters,
+										materialId: filters.materialId === mat.id ? null : mat.id,
+									})
+								}
+							>
+								{mat.name}
+							</Chip>
+						))}
+					</FacetRow>
+				) : null}
 			</div>
 		</section>
 	);

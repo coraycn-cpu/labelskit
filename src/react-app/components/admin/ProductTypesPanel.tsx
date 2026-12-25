@@ -11,6 +11,7 @@ import {
 	type ParamImageRule,
 } from "../../../shared/product-types";
 import {
+	explainAdminError,
 	listAdminProductTypes,
 	patchAdminProductType,
 	resetAdminProductTypeFromCode,
@@ -40,7 +41,11 @@ export function ProductTypesPanel() {
 			})
 			.catch((err: unknown) => {
 				if (!cancelled) {
-					setError(err instanceof Error ? err.message : "load_failed");
+					setError(
+						explainAdminError(
+							err instanceof Error ? err.message : "admin_request_failed",
+						),
+					);
 					setLoading(false);
 				}
 			});
@@ -79,7 +84,11 @@ export function ProductTypesPanel() {
 			await refresh();
 			setMessage("已保存产品类型定义");
 		} catch (err: unknown) {
-			setMessage(err instanceof Error ? err.message : "save_failed");
+			setMessage(
+				explainAdminError(
+					err instanceof Error ? err.message : "admin_request_failed",
+				),
+			);
 		} finally {
 			setSaving(false);
 		}
@@ -97,7 +106,11 @@ export function ProductTypesPanel() {
 			if (next) setDraft(editableBodyFromSpec(next));
 			setMessage("已从代码默认恢复");
 		} catch (err: unknown) {
-			setMessage(err instanceof Error ? err.message : "reset_failed");
+			setMessage(
+				explainAdminError(
+					err instanceof Error ? err.message : "admin_request_failed",
+				),
+			);
 		} finally {
 			setSaving(false);
 		}

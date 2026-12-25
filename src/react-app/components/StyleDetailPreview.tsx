@@ -5,10 +5,18 @@ import { LabelFacePreviewDisplay } from "./LabelFacePreviewDisplay";
 import { SwatchPreview } from "./SwatchPreview";
 
 const tabs: { id: DetailPreviewMode; label: string }[] = [
-	{ id: "flat", label: "平面" },
-	{ id: "fold", label: "展开参考" },
+	{ id: "flat", label: "实缝效果" },
+	{ id: "fold", label: "展开规格" },
 	{ id: "garment", label: "衣服实装" },
 ];
+
+const detailLabelTone: Record<StylePreview["tone"], string> = {
+	paper: "border-brown/60 bg-paper text-ink",
+	ink: "border-paper/35 bg-ink text-paper",
+	linen: "border-brown/50 bg-linen text-brown",
+	moss: "border-paper/35 bg-moss text-paper",
+	ochre: "border-paper/35 bg-ochre text-paper",
+};
 
 interface StyleDetailPreviewProps {
 	preview: StylePreview;
@@ -29,6 +37,10 @@ export function StyleDetailPreview({
 }: StyleDetailPreviewProps) {
 	const [mode, setMode] = useState<DetailPreviewMode>("flat");
 	const { itemDefaults, extras } = detail;
+	const dark =
+		preview.tone === "ink" ||
+		preview.tone === "moss" ||
+		preview.tone === "ochre";
 	const previewHeightMm =
 		mode === "fold"
 			? itemDefaults.expandedHeightMm
@@ -58,10 +70,11 @@ export function StyleDetailPreview({
 						<button
 							key={tab.id}
 							type="button"
+							aria-pressed={mode === tab.id}
 							onClick={() => setMode(tab.id)}
 							className={`rounded-[var(--radius-sm)] px-2.5 py-1 text-[length:var(--text-mark)] ${
 								mode === tab.id
-									? "bg-ink text-paper"
+									? "bg-brick text-paper"
 									: "text-brown hover:bg-linen"
 							}`}
 						>
@@ -83,7 +96,9 @@ export function StyleDetailPreview({
 				) : (
 					<div className="flex h-full min-h-[360px] flex-col items-center justify-center gap-10 pb-8 pt-4">
 						<div
-							className="relative isolate shrink-0 overflow-hidden border-2 border-brown/70 bg-paper shadow-sm"
+							data-detail-preview-surface=""
+							data-preview-tone={preview.tone}
+							className={`relative isolate shrink-0 overflow-hidden border-2 shadow-sm ${detailLabelTone[preview.tone]}`}
 							style={{ width: w, height: h }}
 						>
 							{materialTextureUrl ? (
@@ -96,8 +111,8 @@ export function StyleDetailPreview({
 										backgroundImage: `url(${materialTextureUrl})`,
 										backgroundSize: "cover",
 										backgroundPosition: "center",
-										mixBlendMode: "multiply",
-										opacity: 0.55,
+										mixBlendMode: dark ? "soft-light" : "multiply",
+										opacity: dark ? 0.36 : 0.6,
 									}}
 								/>
 							) : null}
@@ -108,16 +123,18 @@ export function StyleDetailPreview({
 									aria-hidden
 								/>
 							) : null}
-							<div
-								className="absolute z-10 border border-dashed border-ochre/90"
-								style={{
-									left: Math.max(8, w * 0.08),
-									top: Math.max(8, h * 0.06),
-									right: Math.max(8, w * 0.08),
-									bottom: Math.max(8, h * 0.06),
-								}}
-								aria-label="安全区"
-							/>
+							{mode === "fold" ? (
+								<div
+									className="absolute z-10 border border-dashed border-ochre/90"
+									style={{
+										left: Math.max(8, w * 0.08),
+										top: Math.max(8, h * 0.06),
+										right: Math.max(8, w * 0.08),
+										bottom: Math.max(8, h * 0.06),
+									}}
+									aria-label="安全区"
+								/>
+							) : null}
 							<div className="relative z-10 flex h-full flex-col items-center justify-center gap-1 px-2 text-center">
 								<LabelFacePreviewDisplay
 									materialType={materialType}

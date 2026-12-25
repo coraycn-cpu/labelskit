@@ -31,6 +31,16 @@ const ADMIN_ERROR_ALIASES: Record<string, string> = {
 	sample_image_unsupported: "AI 解析支持不超过 4 MB 的真实 JPG 或 PNG，仍可手工填写。",
 	sample_reference_invalid: "实样参考无法保存，请核对图片、文字长度和图标。",
 	sample_taxonomy_invalid: "请先确认草稿中的标种及固定方式。",
+	name_required: "请填写名称",
+	slug_already_exists: "Slug 已存在，请更换其他标识",
+	material_in_use: "该材质正被空白标使用，请先解除关联再删除",
+	material_not_found: "未找到该材质",
+	suite_not_found: "未找到该品牌套装",
+	suite_needs_published_members: "发布套装前至少需要选择 1 件已发布的空白标",
+	cannot_delete_published: "已发布项目不可直接删除，请先下架为草稿",
+	goods_not_found: "未找到该常规商品",
+	file_required: "请选择图片文件",
+	image_required: "仅支持上传图片文件",
 };
 
 export function explainAdminError(message: string): string {
@@ -106,6 +116,12 @@ export function createAdminTemplate(body: {
 	slug?: string;
 	materialId?: string | null;
 	defaultMaterial?: string;
+	sewingSpec?: ProductTemplateRecord["sewingSpec"];
+	preview?: ProductTemplateRecord["preview"];
+	moq?: number;
+	referencePriceCents?: number;
+	styleTags?: ProductTemplateRecord["styleTags"];
+	garmentTypes?: ProductTemplateRecord["garmentTypes"];
 }): Promise<{ template: ProductTemplateRecord }> {
 	return json("/api/admin/templates", {
 		method: "POST",
@@ -320,6 +336,24 @@ export function listAdminSuites(): Promise<{ suites: StyleSuiteRecord[] }> {
 	return json("/api/admin/suites");
 }
 
+export function createAdminSuite(body: {
+	name: string;
+	slug?: string;
+	styleTags?: StyleSuiteRecord["styleTags"];
+	garmentTypes?: StyleSuiteRecord["garmentTypes"];
+	preview?: StyleSuiteRecord["preview"];
+	memberTemplateIds?: string[];
+	moq?: number;
+	referencePriceLabel?: string;
+	referencePriceCents?: number;
+	status?: "draft" | "published";
+}): Promise<{ suite: StyleSuiteRecord }> {
+	return json("/api/admin/suites", {
+		method: "POST",
+		body: JSON.stringify(body),
+	});
+}
+
 export function updateAdminSuite(
 	id: string,
 	body: Partial<StyleSuiteRecord>,
@@ -327,6 +361,12 @@ export function updateAdminSuite(
 	return json(`/api/admin/suites/${encodeURIComponent(id)}`, {
 		method: "PATCH",
 		body: JSON.stringify(body),
+	});
+}
+
+export function deleteAdminSuite(id: string): Promise<{ ok: boolean }> {
+	return json(`/api/admin/suites/${encodeURIComponent(id)}`, {
+		method: "DELETE",
 	});
 }
 

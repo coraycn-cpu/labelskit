@@ -1,3 +1,5 @@
+import type { StylePreview } from "./catalog";
+
 /** 画布底色色块（与参数 baseColor「常见取值」对齐） */
 export const CANVAS_BASE_COLOR_SWATCHES = [
 	{ value: "#f5f2eb", label: "本白" },
@@ -7,6 +9,24 @@ export const CANVAS_BASE_COLOR_SWATCHES = [
 	{ value: "#536457", label: "苔绿" },
 	{ value: "#a24f3f", label: "砖红" },
 ] as const;
+
+export const STYLE_TONE_OPTIONS: readonly {
+	id: StylePreview["tone"];
+	label: string;
+	baseColor: string;
+	textColor: string;
+}[] = [
+	{ id: "paper", label: "本白", baseColor: "#f5f2eb", textColor: "#252422" },
+	{ id: "ink", label: "炭黑", baseColor: "#1a1a1a", textColor: "#FBFAF6" },
+	{ id: "linen", label: "亚麻浅灰", baseColor: "#ede6d6", textColor: "#252422" },
+	{ id: "moss", label: "苔绿", baseColor: "#536457", textColor: "#FBFAF6" },
+	{ id: "ochre", label: "赭金", baseColor: "#b6843c", textColor: "#FBFAF6" },
+] as const;
+
+export function baseColorForStyleTone(tone?: StylePreview["tone"]): string {
+	const hit = STYLE_TONE_OPTIONS.find((item) => item.id === tone);
+	return hit?.baseColor ?? "#f5f2eb";
+}
 
 export function baseColorLabelForHex(hex: string | undefined): string | undefined {
 	if (!hex) return undefined;
@@ -54,4 +74,8 @@ export function isDarkBaseColor(hex: string | undefined): boolean {
 	const b = Number.parseInt(hex.slice(5, 7), 16);
 	if ([r, g, b].some((n) => Number.isNaN(n))) return false;
 	return (r * 299 + g * 587 + b * 114) / 1000 < 140;
+}
+
+export function defaultTextColorForBaseColor(hex?: string): string {
+	return isDarkBaseColor(hex) ? "#FBFAF6" : "#252422";
 }

@@ -475,6 +475,7 @@ projectRoutes.post("/from-detail", async (c) => {
 		context.brandName,
 		context.targetLanguages,
 		await loadTemplateSampleReference(db, style.id),
+		style.preview.tone,
 	);
 
 	await db.insert(schema.designItems).values({
@@ -639,6 +640,7 @@ async function createTemplateProject(
 			context.brandName,
 			context.targetLanguages,
 			await loadTemplateSampleReference(db, style.id),
+			style.preview.tone,
 		),
 		status: "draft",
 		sortOrder,
@@ -769,6 +771,7 @@ projectRoutes.post("/:projectId/items", async (c) => {
 	let itemSource = "template";
 	let templateId: string | null = null;
 	let templateSampleReference: SampleReference | undefined;
+	let templatePreviewTone: StyleCard["preview"]["tone"] | undefined;
 
 	if (styleId === undefined && usesCustomItemDefaults(context)) {
 		params = buildCustomItemParams(materialType, quantityPatch);
@@ -795,6 +798,7 @@ projectRoutes.post("/:projectId/items", async (c) => {
 		// 兼容旧的快速添加行；显式选择的样式另在行级保存模板 ID。
 		if (styleId !== undefined) templateId = style.id;
 		templateSampleReference = await loadTemplateSampleReference(db, style.id);
+		templatePreviewTone = style.preview.tone;
 	}
 
 	const itemId = crypto.randomUUID();
@@ -804,6 +808,7 @@ projectRoutes.post("/:projectId/items", async (c) => {
 		context.brandName,
 		context.targetLanguages,
 		templateSampleReference,
+		templatePreviewTone,
 	);
 
 	// 判重、计算顺序和插入合成一条写入，避免并发请求占用同一个角色或顺序。

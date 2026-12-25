@@ -632,7 +632,7 @@ export function CanvasWorkbench({
 									}}
 									className="rounded-[var(--radius-sm)] border border-line px-2 py-1 text-left text-[length:var(--text-mark)] hover:border-brown disabled:opacity-50"
 								>
-									＋ {role === "care" ? "洗水标" : SUITE_ROLE_LABELS[role]}
+									＋ {SUITE_ROLE_LABELS[role]}
 								</button>
 							))}
 							{missingSuiteRoles.length === 0 ? (
@@ -669,6 +669,15 @@ export function CanvasWorkbench({
 							previewMode={ui.previewMode}
 							onPreviewModeChange={(mode) =>
 								patchUi({ previewMode: mode })
+							}
+							materialColors={
+								catalogMaterials.find(
+									(m) =>
+										(selectedItem.params.materialId &&
+											m.id === selectedItem.params.materialId) ||
+										(selectedItem.params.material &&
+											m.name.trim() === selectedItem.params.material.trim()),
+								)?.colors
 							}
 							onBaseColorChange={(baseColor) => {
 								const contrastFix = buildContrastAutoFixPatch(selectedItem, baseColor);

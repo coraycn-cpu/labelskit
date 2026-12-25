@@ -1,11 +1,15 @@
 import { useEffect, useState } from "react";
 import type { StyleCard } from "../../shared/catalog";
 import {
+	resolveMaterialTextureUrl,
+	type MaterialRecord,
+} from "../../shared/materials";
+import {
 	SUITE_ROLE_LABELS,
 	suiteRoleFor,
 	type SuiteRole,
 } from "../../shared/suite-roles";
-import { fetchCatalog } from "../lib/catalog-api";
+import { fetchCatalog, fetchCatalogMaterials } from "../lib/catalog-api";
 import { fetchStyleDetail } from "../lib/detail-api";
 import { SwatchPreview } from "./SwatchPreview";
 
@@ -23,6 +27,7 @@ export function TemplatePicker({
 	selectedStyleId,
 }: TemplatePickerProps) {
 	const [catalog, setCatalog] = useState<StyleCard[] | "error" | null>(null);
+	const [materials, setMaterials] = useState<MaterialRecord[]>([]);
 	const [recommendations, setRecommendations] = useState<{
 		sourceStyleId: string;
 		styleIds: string[];
@@ -36,6 +41,13 @@ export function TemplatePicker({
 			})
 			.catch(() => {
 				if (!cancelled) setCatalog("error");
+			});
+		void fetchCatalogMaterials()
+			.then((res) => {
+				if (!cancelled) setMaterials(res.materials);
+			})
+			.catch(() => {
+				/* 无材料图时回退纯色 */
 			});
 		return () => {
 			cancelled = true;
@@ -107,6 +119,10 @@ export function TemplatePicker({
 							face={style.facePreview}
 							kind={style.materialType}
 							badge={ranks.has(style.id) ? "同系列推荐" : undefined}
+							materialTextureUrl={resolveMaterialTextureUrl(materials, {
+								materialId: style.materialId,
+								materialName: style.defaultMaterial,
+							})}
 						/>
 						<div className="space-y-1 px-3 py-2 text-[length:var(--text-meta)] text-brown">
 							<p className="font-medium text-ink">{style.name}</p>

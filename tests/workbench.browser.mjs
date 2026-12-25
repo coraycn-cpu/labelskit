@@ -178,8 +178,8 @@ test("首页选齐后三标同屏，整标、平移和标内元素各自写入�
 		await page.getByRole("button", { name: /^选择主唛：/ }).first().click();
 		await page.getByRole("button", { name: /^码标\s*未选择/ }).click();
 		await page.getByRole("button", { name: /^选择码标：/ }).first().click();
-		await page.getByRole("button", { name: /^洗标\s*未选择/ }).click();
-		await page.getByRole("button", { name: /^选择洗标：/ }).first().click();
+		await page.getByRole("button", { name: /^洗水标\s*未选择/ }).click();
+		await page.getByRole("button", { name: /^选择洗水标：/ }).first().click();
 		await page.getByRole("button", { name: "确认并进入画板" }).click();
 		await page.waitForURL(/\/canvas\?projectId=/);
 		const projectId = new URL(page.url()).searchParams.get("projectId");
@@ -333,7 +333,7 @@ test("主唛保存未返回时在工作台补两标并刷新，仍保留原稿",
 		await page.getByRole("button", { name: "添加此标" }).click();
 		await surface.locator("[data-canvas-item]").nth(1).waitFor();
 		await page.getByRole("button", { name: "＋ 洗水标", exact: true }).click();
-		await page.getByRole("button", { name: /^选择洗标：/ }).first().click();
+		await page.getByRole("button", { name: /^选择洗水标：/ }).first().click();
 		await page.getByRole("button", { name: "添加此标" }).click();
 		await surface.locator("[data-canvas-item]").nth(2).waitFor();
 		assert.match(await logo.textContent(), /保留这份主唛末稿/);
@@ -612,7 +612,7 @@ test("快速配置单标（100件+暗底+副标+上传图+自由文字+改底色
 		assert.match(await active.textContent(), /CANVAS AUDIT/);
 		assert.match(await active.textContent(), /EST\. 2026/);
 		const initBg = await active.evaluate((el) => getComputedStyle(el).backgroundColor);
-		assert.equal(initBg, "rgb(37, 36, 34)");
+		assert.equal(initBg, "rgb(26, 26, 26)");
 		await page.getByText(configureTotalText, { exact: false }).first().waitFor();
 
 		const submitBtn = page.getByRole("button", { name: "提交人工确认" });
@@ -1311,8 +1311,123 @@ test("browser: sewn mode hides editable/fold dashed guides (keeps stitch lines),
 	}
 });
 
+test("后台新建材质/空白标/套装/常规商品与前台全链路实时一致", { timeout: 60_000 }, async () => {
+	const png1x1 = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACklEQVR4nGNgAAIAAAUAAen63NgAAAAASUVORK5CYII=", "base64");
+	const page = await newPage();
+	const pageErrors = [];
+	page.on("pageerror", (err) => pageErrors.push(err.message));
+	try {
+		await page.goto(`${origin}/admin`);
+		await page.getByLabel("管理口令").fill(adminToken);
+		await page.getByRole("button", { name: "进入后台" }).click();
+		await page.getByRole("button", { name: "材质库", exact: true }).waitFor();
 
+		// 1. 新建已发布材质「有机棉织带」并添加自定义颜色「酒红」(#6b1d2f)
+		await page.getByRole("button", { name: "材质库", exact: true }).click();
+		await page.getByRole("button", { name: "新建", exact: true }).click();
+		await page.getByRole("heading", { name: "新建材质" }).waitFor();
+		await page.getByLabel("材质名称").fill("有机棉织带");
+		await page.getByLabel("成分").fill("100% Organic Cotton");
+		await page.getByLabel("状态").selectOption("published");
+		await page.getByRole("button", { name: "＋ 加颜色" }).click();
+		const colorLabelInputs = page.locator('input[placeholder="颜色名称"]');
+		await colorLabelInputs.last().fill("酒红");
+		const hexInputs = page.locator('input[placeholder="#hex"]');
+		await hexInputs.last().fill("#6b1d2f");
+		await page.getByRole("button", { name: "创建材质", exact: true }).click();
+		await page.getByText("已创建材质", { exact: true }).waitFor();
 
+		// 2. 切换「空白标」，用行内表单创建苔绿底色主唛「森林有机主唛」并发布
+		await page.getByRole("button", { name: "空白标", exact: true }).click();
+		await page.getByRole("button", { name: "新建空白标", exact: true }).click();
+		await page.getByLabel("新空白标名称").fill("森林有机主唛");
+		await page.getByLabel("初始材质").selectOption({ label: "有机棉织带" });
+		await page.getByRole("button", { name: "确认创建", exact: true }).click();
+		await page.getByText("已创建草稿空白标", { exact: true }).waitFor();
 
+		await page.getByLabel("样卡品牌字").fill("FOREST");
+		await page.getByLabel("样卡副标").fill("ORGANIC");
+		await page.getByRole("button", { name: "苔绿", exact: true }).click();
+		await page.getByLabel("成品宽 (mm)").fill("55");
+		await page.getByLabel("成品高 (mm)").fill("22");
+		await page.getByLabel("参考单价（美分）").fill("35");
+		await page.getByLabel("上传实物案例").setInputFiles({
+			name: "forest.png",
+			mimeType: "image/png",
+			buffer: png1x1,
+		});
+		await page.getByText("已上传实物案例图", { exact: true }).waitFor();
+		await page.getByText("FOREST", { exact: true }).first().waitFor();
+		await page.getByText("ORGANIC", { exact: true }).first().waitFor();
+		await page.getByRole("button", { name: "保存", exact: true }).click();
+		await page.getByText("已保存空白标", { exact: true }).waitFor();
+		await page.getByRole("button", { name: "发布到样式库", exact: true }).click();
+		await page.getByText("已发布，前端样式库可见", { exact: true }).waitFor();
 
+		const tplHref = await page.getByRole("link", { name: "在前端查看 ↗" }).getAttribute("href");
+		assert.ok(tplHref && tplHref.startsWith("/products/"), `expected product link, got ${tplHref}`);
 
+		// 3. 切换「品牌套装」，新建套装「森林有机三件套」并发布
+		await page.getByRole("button", { name: "品牌套装", exact: true }).click();
+		await page.getByRole("button", { name: "新建套装", exact: true }).click();
+		await page.getByRole("heading", { name: "新建品牌套装" }).waitFor();
+		await page.getByLabel("套装名称").fill("森林有机三件套");
+		await page.getByLabel("预览品牌字").fill("FOREST SET");
+		await page.getByRole("button", { name: "苔绿", exact: true }).click();
+		const mainSelect = page.getByLabel("主唛");
+		const forestOptVal = await mainSelect.locator("option", { hasText: "森林有机主唛" }).getAttribute("value");
+		assert.ok(forestOptVal, "expected 森林有机主唛 in suite main selector");
+		await mainSelect.selectOption(forestOptVal);
+		await page.getByLabel("套装参考价（美分）").fill("58");
+		await page.getByLabel("状态").selectOption("published");
+		await page.getByRole("button", { name: "创建套装", exact: true }).click();
+		await page.getByText("已创建品牌套装", { exact: true }).waitFor();
+
+		// 4. 切换「常规商品」，新建已发布商品「牛皮纸吊粒」
+		await page.getByRole("button", { name: "常规商品", exact: true }).click();
+		await page.getByRole("button", { name: "新建", exact: true }).click();
+		await page.getByRole("heading", { name: "新建常规商品" }).waitFor();
+		await page.getByLabel("商品名称").fill("牛皮纸吊粒");
+		await page.getByLabel("单价（美分）").fill("25");
+		await page.getByLabel("状态").selectOption("published");
+		await page.getByRole("button", { name: "创建商品", exact: true }).click();
+		await page.getByText("已创建常规商品", { exact: true }).waitFor();
+
+		// 5. 验证前台 /styles：新材质筛选、新空白标、新套装均一致
+		await page.goto(`${origin}/styles`);
+		const matFilterBtn = page.getByRole("button", { name: "有机棉织带", exact: true });
+		await matFilterBtn.waitFor();
+		await matFilterBtn.click();
+		await page.getByText("森林有机主唛").first().waitFor();
+		await page.getByText("有机棉织带 · 55×22mm").waitFor();
+		await page.getByRole("button", { name: "重置筛选", exact: true }).click();
+		await page.getByText("森林有机三件套").first().waitFor();
+
+		// 6. 验证前台商品详情页与画板：苔绿底色 + 自定义颜色「酒红」透传
+		await page.goto(`${origin}${tplHref}`);
+		const surface = page.locator("[data-detail-preview-surface]");
+		await surface.waitFor();
+		assert.equal(await surface.getAttribute("data-preview-tone"), "moss");
+		await page.getByRole("button", { name: "实缝效果", exact: true }).waitFor();
+		await page.getByRole("button", { name: "进画板编辑内容", exact: true }).click();
+		await page.waitForURL(/\/canvas\?projectId=/);
+		const activeItem = page.locator("[data-canvas-active]");
+		await activeItem.waitFor();
+		const bg = await activeItem.evaluate((el) => getComputedStyle(el).backgroundColor);
+		assert.equal(bg, "rgb(83, 100, 87)", `expected moss #536457 canvas bg, got ${bg}`);
+		await page.getByRole("button", { name: "底色：酒红" }).waitFor();
+
+		// 7. 验证前台 /configure：显示「有机棉织带」及其自定义底色「酒红」
+		await page.goto(`${origin}/configure`);
+		await page.getByRole("button", { name: /有机棉织带/ }).click();
+		await page.getByRole("button", { name: "底色：酒红" }).waitFor();
+
+		// 8. 验证前台 /goods：显示「牛皮纸吊粒」
+		await page.goto(`${origin}/goods`);
+		await page.getByText("牛皮纸吊粒").waitFor();
+
+		assert.deepEqual(pageErrors, []);
+	} finally {
+		await page.close();
+	}
+});

@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { isMainLabelType, type MaterialType } from "../../shared/catalog";
 import {
@@ -10,6 +10,7 @@ import {
 import { DEFAULT_ITEM_CONTENT } from "../../shared/item-content";
 import { primaryLogoImageParamKey } from "../../shared/item-definition";
 import { applyItemParamPatch } from "../../shared/item-params";
+import type { MaterialRecord } from "../../shared/materials";
 import { getCodeProductTypeSpec } from "../../shared/product-types";
 import {
 	computeItemQuoteLine,
@@ -22,6 +23,7 @@ import {
 	applyBrandDraftToProject,
 	loadBrandDraft,
 } from "../lib/brand-draft";
+import { fetchCatalogMaterials } from "../lib/catalog-api";
 import {
 	createProjectFromCustom,
 	createProjectFromUpload,
@@ -43,13 +45,36 @@ export function CustomStartPage() {
 	);
 	const [styleCode, setStyleCode] = useState("CUSTOM-001");
 	const [draft, setDraft] = useState<Partial<DesignItemParams>>({});
+	const [catalogMaterials, setCatalogMaterials] = useState<MaterialRecord[]>([]);
 	const [fileName, setFileName] = useState("care-label-reference.pdf");
 	const [selectedFile, setSelectedFile] = useState<File | null>(null);
 	const [uploadKind, setUploadKind] = useState<UploadFileKind>("legacy_label");
 	const [submitting, setSubmitting] = useState(false);
 	const [error, setError] = useState<string | null>(null);
 
+	useEffect(() => {
+		let cancelled = false;
+		void fetchCatalogMaterials()
+			.then((res) => {
+				if (!cancelled) setCatalogMaterials(res.materials);
+			})
+			.catch(() => {
+				/* 无后台材料时回退 schema 预设 */
+			});
+		return () => {
+			cancelled = true;
+		};
+	}, []);
+
 	const schema = schemaForCustomStart(materialType);
+	const compatibleMaterials = useMemo(() => {
+		const filtered = catalogMaterials.filter(
+			(m) =>
+				m.compatibleProductTypes.length === 0 ||
+				m.compatibleProductTypes.includes(materialType),
+		);
+		return filtered.length > 0 ? filtered : catalogMaterials;
+	}, [catalogMaterials, materialType]);
 	const previewParams = useMemo(
 		() => buildCustomItemParams(materialType, draft),
 		[materialType, draft],
@@ -286,6 +311,44 @@ export function CustomStartPage() {
 							return null;
 						}
 						const value = previewParams[key];
+						if (key === "material" && compatibleMaterials.length > 0) {
+							const activeMat = compatibleMaterials.find(
+								(m) =>
+									(previewParams.materialId &&
+										m.id === previewParams.materialId) ||
+									m.name === String(value ?? ""),
+							);
+							return (
+								<div key={field.key}>
+									<dt className="text-[length:var(--text-mark)] text-brown">
+										{field.label}
+									</dt>
+									<dd>
+										<select
+											className="mt-0.5 w-full border border-line bg-paper px-2 py-1 text-ink"
+											value={activeMat?.id ?? compatibleMaterials[0].id}
+											onChange={(e) => {
+												const picked = compatibleMaterials.find(
+													(m) => m.id === e.target.value,
+												);
+												if (picked) {
+													patchDraft({
+														material: picked.name,
+														materialId: picked.id,
+													});
+												}
+											}}
+										>
+											{compatibleMaterials.map((m) => (
+												<option key={m.id} value={m.id}>
+													{m.name}
+												</option>
+											))}
+										</select>
+									</dd>
+								</div>
+							);
+						}
 						return (
 							<div key={field.key}>
 								<dt className="text-[length:var(--text-mark)] text-brown">
