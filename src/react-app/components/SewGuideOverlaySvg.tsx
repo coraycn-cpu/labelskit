@@ -145,7 +145,7 @@ export function SewGuideOverlaySvg({
 							/>
 						))
 					: null}
-				{showStitchLines
+				{showStitchLines && !showSeamGuides
 					? geometry.stitchLines.map((line) => (
 							<line
 								key={`stitch-${line.side}`}

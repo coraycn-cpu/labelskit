@@ -971,7 +971,6 @@ export function ConfigurePage() {
 			}),
 		[widthMm, heightMm, fixMethod, foldBackMm, seamAllowanceMm],
 	);
-	const foldBackPx = Math.max(0, foldBackMm * schematicScale);
 
 	const cleanBrandText = (brandName.trim() || "YOUR BRAND").toUpperCase();
 	const cleanSubText = subtitle.trim();
@@ -1831,35 +1830,11 @@ export function ConfigurePage() {
 												width={edW}
 												height={edH}
 												fill="none"
-												stroke="#a24f3f"
+												stroke={darkTheme ? "rgba(251,250,246,0.45)" : "#8c857b"}
 												strokeDasharray="3 2"
 												strokeWidth={0.9}
-												opacity={0.8}
+												opacity={0.85}
 											/>
-										) : null}
-										{foldMethod === "end_fold" && foldBackPx > 0 ? (
-											<>
-												<line
-													x1={padLeft + foldBackPx}
-													y1={padTop}
-													x2={padLeft + foldBackPx}
-													y2={padTop + sh}
-													stroke="#a24f3f"
-													strokeDasharray="3 2"
-													strokeWidth={0.9}
-													opacity={0.65}
-												/>
-												<line
-													x1={padLeft + sw - foldBackPx}
-													y1={padTop}
-													x2={padLeft + sw - foldBackPx}
-													y2={padTop + sh}
-													stroke="#a24f3f"
-													strokeDasharray="3 2"
-													strokeWidth={0.9}
-													opacity={0.65}
-												/>
-											</>
 										) : null}
 										{foldMethod === "center_fold" || foldMethod === "loop_fold" ? (
 											<line
@@ -1897,23 +1872,6 @@ export function ConfigurePage() {
 												x2={padLeft + line.x2 * schematicScale}
 												y2={padTop + line.y2 * schematicScale}
 												stroke={darkTheme ? "#e89b88" : "#a24f3f"}
-												strokeDasharray="3 2"
-												strokeWidth={0.9}
-											/>
-										))}
-										{sewGeom.stitchLines.map((line) => (
-											<line
-												key={`cfg-stitch-${line.side}`}
-												data-sew-stitch={line.side}
-												x1={padLeft + line.x1 * schematicScale}
-												y1={padTop + line.y1 * schematicScale}
-												x2={padLeft + line.x2 * schematicScale}
-												y2={padTop + line.y2 * schematicScale}
-												stroke={
-													darkTheme
-														? "rgba(251, 250, 246, 0.56)"
-														: "rgba(37, 36, 34, 0.45)"
-												}
 												strokeDasharray="3 2"
 												strokeWidth={0.9}
 											/>
