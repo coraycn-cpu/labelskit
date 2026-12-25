@@ -23,6 +23,7 @@ import {
 export interface ItemCanvasVisual {
 	baseColor?: string;
 	borderFrame?: boolean;
+	borderFrameColor?: string;
 	surfaceFinish?: string;
 	cornerRadiusMm?: number;
 	holeEdgeMm?: number;
@@ -158,6 +159,9 @@ export function mergeItemContent(
 			...(current.canvasVisual ?? {}),
 			...canvasVisualPatch,
 		};
+		if (next.canvasVisual.borderFrameColor === "") {
+			delete next.canvasVisual.borderFrameColor;
+		}
 	}
 	if (textStylesPatch !== undefined) {
 		next.textStyles = mergeTextStylesMap(current.textStyles, textStylesPatch);

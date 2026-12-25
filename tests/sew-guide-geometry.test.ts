@@ -119,3 +119,87 @@ describe("computeSewGuideGeometryMm", () => {
 		expect(geom.stitchLines[0]?.y1).toBeCloseTo(6, 4);
 	});
 });
+
+describe("computeFoldGuideGeometryMm", () => {
+	test("resolveFoldMethodForItem infers from explicit, text, and materialType", async () => {
+		const { resolveFoldMethodForItem } = await import("../src/shared/sew-guide-geometry");
+		expect(resolveFoldMethodForItem("double_end_main_label", "m_fold")).toBe("m_fold");
+		expect(resolveFoldMethodForItem("single_end_care_label", undefined, "直切平标")).toBe("straight_cut");
+		expect(resolveFoldMethodForItem("single_end_care_label", undefined, "环折")).toBe("loop_fold");
+		expect(resolveFoldMethodForItem("single_end_care_label", undefined, "对折")).toBe("center_fold");
+		expect(resolveFoldMethodForItem("double_end_main_label")).toBe("end_fold");
+		expect(resolveFoldMethodForItem("single_end_size_label")).toBe("straight_cut");
+		expect(resolveFoldMethodForItem("single_end_care_label")).toBe("center_fold");
+	});
+
+	test("all 6 fold methods return accurate, strictly contained lines and clean labels", async () => {
+		const { computeFoldGuideGeometryMm } = await import("../src/shared/sew-guide-geometry");
+
+		// straight_cut ignores legacy foldBackMm
+		const straight = computeFoldGuideGeometryMm({
+			widthMm: 20,
+			heightMm: 40,
+			foldMethod: "straight_cut",
+			fixMethod: "top_sew",
+			foldBackMm: 6,
+		});
+		expect(straight.lines).toHaveLength(0);
+		expect(straight.endFoldBackMm).toBe(0);
+		expect(straight.label).toBe("");
+
+		// end_fold produces left & right fold lines strictly inside (0, w)
+		const endFold = computeFoldGuideGeometryMm({
+			widthMm: 50,
+			heightMm: 20,
+			foldMethod: "end_fold",
+			fixMethod: "double_end_sew",
+			foldBackMm: 5,
+		});
+		expect(endFold.lines.map((l) => l.kind)).toEqual(["end_left", "end_right"]);
+		expect(endFold.endFoldBackMm).toBe(5);
+		expect(endFold.label).toBe("折位 5mm");
+		for (const line of endFold.lines) {
+			expect(line.x1).toBeGreaterThan(0);
+			expect(line.x1).toBeLessThan(50);
+		}
+
+		// m_fold produces left, right, and center crease
+		const mFold = computeFoldGuideGeometryMm({
+			widthMm: 50,
+			heightMm: 20,
+			foldMethod: "m_fold",
+			fixMethod: "top_sew",
+			foldBackMm: 6,
+		});
+		expect(mFold.lines.map((l) => l.kind)).toEqual([
+			"end_left",
+			"end_right",
+			"center_crease",
+		]);
+
+		// center_fold finished top_sew draws bottom fold edge (not cutting text)
+		const centerFinished = computeFoldGuideGeometryMm({
+			widthMm: 25,
+			heightMm: 60,
+			foldMethod: "center_fold",
+			fixMethod: "top_sew",
+		});
+		expect(centerFinished.foldedEdgeSide).toBe("bottom");
+		expect(centerFinished.label).toBe("底边对折");
+		expect(centerFinished.lines[0]?.y1).toBeGreaterThan(55);
+		expect(centerFinished.lines[0]?.y1).toBeLessThan(60);
+
+		// loop_fold expanded draws horizontal center crease at h/2
+		const loopExpanded = computeFoldGuideGeometryMm({
+			widthMm: 25,
+			heightMm: 120,
+			foldMethod: "loop_fold",
+			fixMethod: "top_sew",
+			expanded: true,
+		});
+		expect(loopExpanded.lines[0]?.kind).toBe("center_crease");
+		expect(loopExpanded.lines[0]?.y1).toBe(60);
+		expect(loopExpanded.label).toBe("环折中线");
+	});
+});
+

@@ -248,13 +248,21 @@ test("mergeItemContent deep-merges canvasVisual and buildFactoryArtwork emits bo
 		canvasVisual: { baseColor: "#a24f3f" },
 	});
 	const withBorder = mergeItemContent(withBg, {
-		canvasVisual: { borderFrame: true },
+		canvasVisual: { borderFrame: true, borderFrameColor: "#a24f3f" },
 	});
 	expect(withBorder.canvasVisual).toEqual({
 		baseColor: "#a24f3f",
 		borderFrame: true,
+		borderFrameColor: "#a24f3f",
 	});
-	const withBorderOff = mergeItemContent(withBorder, {
+	const withBorderCleared = mergeItemContent(withBorder, {
+		canvasVisual: { borderFrameColor: "" },
+	});
+	expect(withBorderCleared.canvasVisual).toEqual({
+		baseColor: "#a24f3f",
+		borderFrame: true,
+	});
+	const withBorderOff = mergeItemContent(withBorderCleared, {
 		canvasVisual: { borderFrame: false },
 	});
 	expect(withBorderOff.canvasVisual).toEqual({
@@ -287,6 +295,7 @@ test("mergeItemContent deep-merges canvasVisual and buildFactoryArtwork emits bo
 		readImage,
 	);
 	expect(onArt?.svg).toContain('data-element="borderFrame"');
+	expect(onArt?.svg).toContain('stroke="#a24f3f"');
 
 	const offArt = await buildFactoryArtwork(
 		{

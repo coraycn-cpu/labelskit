@@ -2,8 +2,10 @@ import { useState } from "react";
 import type { DetailPreviewMode, StyleDetailPayload } from "../../shared/design";
 import type { MaterialType, StyleFacePreview, StylePreview } from "../../shared/catalog";
 import {
+	computeFoldGuideGeometryMm,
 	computeSewGuideGeometryMm,
 	resolveFixMethodForItem,
+	resolveFoldMethodForItem,
 } from "../../shared/sew-guide-geometry";
 import { LabelFacePreviewDisplay } from "./LabelFacePreviewDisplay";
 import { SewGuideOverlaySvg } from "./SewGuideOverlaySvg";
@@ -62,6 +64,11 @@ export function StyleDetailPreview({
 		materialType,
 		itemDefaults.wovenTaxonomy?.fixMethod,
 	);
+	const foldMethod = resolveFoldMethodForItem(
+		materialType,
+		itemDefaults.wovenTaxonomy?.wovenFoldMethod,
+		itemDefaults.foldMethod,
+	);
 	const sewGeom = computeSewGuideGeometryMm({
 		widthMm: previewWidthMm,
 		heightMm: previewHeightMm,
@@ -69,9 +76,14 @@ export function StyleDetailPreview({
 		foldBackMm: itemDefaults.foldBackMm,
 		seamAllowanceMm: itemDefaults.seamAllowanceMm,
 	});
-	const foldLineY = mode === "fold" && itemDefaults.wovenTaxonomy?.wovenFoldMethod === "center_fold" &&
-		previewWidthMm === itemDefaults.finishedWidthMm && previewHeightMm === itemDefaults.finishedHeightMm * 2
-		? h / 2 : undefined;
+	const foldGeom = computeFoldGuideGeometryMm({
+		widthMm: previewWidthMm,
+		heightMm: previewHeightMm,
+		foldMethod,
+		fixMethod,
+		foldBackMm: itemDefaults.foldBackMm,
+		expanded: mode === "fold",
+	});
 
 	return (
 		<div className="space-y-3">
@@ -151,12 +163,27 @@ export function StyleDetailPreview({
 									}}
 								/>
 							) : null}
-							{mode === "fold" && foldLineY != null ? (
-								<div
-									className="absolute inset-x-0 z-10 border-t-2 border-dashed border-brick/80"
-									style={{ top: foldLineY }}
+							{mode === "fold" && foldGeom.lines.length > 0 ? (
+								<svg
+									viewBox={`0 0 ${Math.max(1, w)} ${Math.max(1, h)}`}
+									preserveAspectRatio="none"
+									className="pointer-events-none absolute inset-0 z-20 h-full w-full"
 									aria-hidden
-								/>
+								>
+									{foldGeom.lines.map((line, idx) => (
+										<line
+											key={`detail-fold-${line.kind}-${idx}`}
+											data-detail-fold-line={line.kind}
+											x1={line.x1 * scale}
+											y1={line.y1 * scale}
+											x2={line.x2 * scale}
+											y2={line.y2 * scale}
+											stroke="#b88a44"
+											strokeWidth={1.2}
+											strokeDasharray="4 2.5"
+										/>
+									))}
+								</svg>
 							) : null}
 							{mode === "fold" ? (
 								<div

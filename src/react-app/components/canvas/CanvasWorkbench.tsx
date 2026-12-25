@@ -689,6 +689,7 @@ export function CanvasWorkbench({
 									...contrastFix,
 									canvasVisual: {
 										...(selectedItem.content.canvasVisual ?? {}),
+										...(contrastFix.canvasVisual ?? {}),
 										baseColor,
 									},
 								});
@@ -698,6 +699,14 @@ export function CanvasWorkbench({
 									canvasVisual: {
 										...(selectedItem.content.canvasVisual ?? {}),
 										borderFrame,
+									},
+								})
+							}
+							onBorderFrameColorChange={(borderFrameColor) =>
+								updateItemContent(selectedItem.id, {
+									canvasVisual: {
+										...(selectedItem.content.canvasVisual ?? {}),
+										borderFrameColor,
 									},
 								})
 							}

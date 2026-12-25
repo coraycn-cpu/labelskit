@@ -387,6 +387,11 @@ export async function buildFactoryArtwork(
 		}
 	}
 	if (Boolean(content.canvasVisual?.borderFrame) && regionFits && region.width > 2 && region.height > 2) {
+		const rawBorderColor = content.canvasVisual?.borderFrameColor?.trim();
+		const customBorderColor =
+			rawBorderColor && HEX_COLOR.test(rawBorderColor)
+				? rawBorderColor
+				: undefined;
 		artwork.unshift(
 			`<g data-element="borderFrame"><rect ${attrs({
 				x: 0.8,
@@ -394,9 +399,9 @@ export async function buildFactoryArtwork(
 				width: Math.max(0.2, region.width - 1.6),
 				height: Math.max(0.2, region.height - 1.6),
 				fill: "none",
-				stroke: "currentColor",
+				stroke: customBorderColor ?? "currentColor",
 				"stroke-width": 0.25,
-				opacity: 0.7,
+				opacity: customBorderColor ? 1 : 0.7,
 			})}/></g>`,
 		);
 	}

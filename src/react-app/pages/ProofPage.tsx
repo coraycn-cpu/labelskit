@@ -64,6 +64,11 @@ function ItemProofCard({
 	const isCare = item.materialType === "single_end_care_label";
 	const isSize = item.materialType === "single_end_size_label";
 	const hasBorderFrame = Boolean(content.canvasVisual?.borderFrame);
+	const rawBorderFrameColor = content.canvasVisual?.borderFrameColor?.trim();
+	const borderFrameColor =
+		rawBorderFrameColor && /^#[0-9a-f]{6}$/i.test(rawBorderFrameColor)
+			? rawBorderFrameColor
+			: undefined;
 
 	const w = Math.max(1, params.finishedWidthMm);
 	const h = Math.max(1, params.finishedHeightMm);
@@ -164,8 +169,17 @@ function ItemProofCard({
 					) : null}
 					<div
 						data-proof-border-frame={hasBorderFrame ? "" : undefined}
+						style={
+							hasBorderFrame && borderFrameColor
+								? { borderColor: borderFrameColor }
+								: undefined
+						}
 						className={`relative z-10 flex w-full flex-col items-center justify-center gap-1 ${
-							hasBorderFrame ? "border border-current/55 px-1.5 py-1.5" : ""
+							hasBorderFrame
+								? borderFrameColor
+									? "border px-1.5 py-1.5"
+									: "border border-current/55 px-1.5 py-1.5"
+								: ""
 						}`}
 					>
 					{isSize ? (
