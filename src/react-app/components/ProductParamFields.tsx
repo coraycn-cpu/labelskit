@@ -50,7 +50,7 @@ export function ProductParamFields({
 		<div className="space-y-4">
 			<fieldset className="space-y-2 border-0 p-0">
 				<legend className="text-[length:var(--text-mark)] text-brown">
-					空白标预设（进画板后在允许范围内可改）
+					空白标规格（由后台模板锁定，确保与大货生产一致）
 				</legend>
 				<p className="text-[length:var(--text-meta)] text-brown/90">
 					{spec.summary}
@@ -93,7 +93,7 @@ export function ProductParamFields({
 					</div>
 				</dl>
 				<p className="text-[length:var(--text-mark)] text-ochre">
-					尺寸拖拽、折线/缝位示意、底色、文字与符号等均在画板交互，无需在此逐项填写。
+					折位、车缝固定方式与成品尺寸由模板统一锁定；进入画板后可自由编辑文字、Logo、底色与护理符号。
 				</p>
 			</fieldset>
 

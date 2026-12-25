@@ -1541,7 +1541,7 @@ function CanvasLabelItem({
 			{showDimensions && previewMode === "sewn" ? (
 				<span
 					data-canvas-chrome="dimension"
-					className="pointer-events-none absolute top-0 left-full z-30 ml-2 whitespace-nowrap text-[10px] font-medium tabular-nums text-[#b91c1c]"
+					className={`pointer-events-none absolute top-0 left-full z-30 whitespace-nowrap text-[10px] font-medium tabular-nums text-[#b91c1c] ${selected ? "ml-3.5" : "ml-2"}`}
 					aria-hidden
 				>
 					{dimLabel}

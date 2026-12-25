@@ -418,13 +418,13 @@ export function CanvasElementLayersPanel({
 				.map((s) => CARE_SYMBOL_LABELS[s] ?? s)
 				.join(" ");
 			return (
-				<span className="min-w-0 flex-1 truncate text-[length:var(--text-mark)] text-brown">
+				<span className="block min-w-0 truncate text-[length:var(--text-mark)] text-brown">
 					{care || "画布点选洗涤符号"}
 				</span>
 			);
 		}
 		return (
-			<span className="min-w-0 flex-1 truncate text-[length:var(--text-mark)] text-ink">
+			<span className="block min-w-0 truncate text-[length:var(--text-mark)] text-ink">
 				{labelForCanvasElementKey(
 					key,
 					ordinalWithinPanelKind(layerKeys, key),
@@ -504,7 +504,7 @@ export function CanvasElementLayersPanel({
 								</span>
 							) : null}
 						</div>
-						<div className="min-w-0">{rowMainContent(key)}</div>
+						<div className="min-w-0 overflow-hidden">{rowMainContent(key)}</div>
 					</div>
 					<div
 						className="flex shrink-0 flex-row flex-wrap justify-end gap-px"

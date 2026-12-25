@@ -1477,8 +1477,11 @@ test("browser: 视觉几何审计 — 车缝针迹与辅助线严格在标签内
 	const pageErrors = [];
 	page.on("pageerror", (err) => pageErrors.push(err.message));
 	try {
-		// 1. /configure?scene=tee (50x20 两端缝)
+		// 1. /configure?scene=tee (后台模板锁定工艺规格，无前端折/缝/尺寸修改入口)
 		await page.goto(`${origin}/configure?scene=tee`);
+		await page.locator("[data-configure-locked-specs]").waitFor();
+		assert.equal(await page.getByRole("button", { name: /自定义毫米尺寸/ }).count(), 0);
+		assert.equal(await page.locator("select").count(), 0, "expected no fold/fix/placement selects on /configure");
 		const cfgPhys = page.locator("[data-configure-physical-label]");
 		await cfgPhys.waitFor();
 		const cfgPhysBox = await cfgPhys.boundingBox();
@@ -1642,7 +1645,7 @@ test("browser: 视觉几何审计 — 车缝针迹与辅助线严格在标签内
 		}
 		assert.match(
 			(await active.locator("[data-spec-bottom-caption]").textContent()) ?? "",
-			/折位\s*5mm/,
+			/折位\s*\d+(?:\.\d+)?mm/,
 		);
 
 		// 细边框开启后显示边框色选择器，修改为砖红 (#A24F3F) 并持久化
@@ -1704,6 +1707,12 @@ test("browser: 视觉几何审计 — 车缝针迹与辅助线严格在标签内
 				);
 			}
 		}
+
+		// 5. /custom 仅通过已发布模板或上传文件建项，无自由折法/车缝位编辑入口
+		await page.goto(`${origin}/custom`);
+		await page.locator("[data-custom-template-picker]").waitFor();
+		assert.equal(await page.locator("select").count(), 1, "expected only 物料类型 select on /custom template tab");
+		assert.equal(await page.getByText("折叠方式").count(), 1, "expected read-only 折叠方式 label on /custom");
 
 		assert.deepEqual(pageErrors, []);
 	} finally {

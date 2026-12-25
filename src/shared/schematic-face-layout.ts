@@ -117,20 +117,6 @@ export function resolveSchematicFaceLayout(
 		w: editable.width,
 		h: editable.height,
 	};
-	if (model.fold === "center_fold") {
-		const foldY =
-			model.foldBackMm > 0 && model.foldBackMm < model.heightMm
-				? model.foldBackMm
-				: model.heightMm / 2;
-		if (region.y < foldY + 0.5) {
-			const cut = foldY + 0.5 - region.y;
-			region = {
-				...region,
-				y: region.y + cut,
-				h: Math.max(0, region.h - cut),
-			};
-		}
-	}
 	region = clampFaceRectToLabel(model, region);
 	if (region.w < 2 || region.h < 3) {
 		return fail(region);
