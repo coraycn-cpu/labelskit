@@ -1457,6 +1457,21 @@ function assertBoxStrictlyInside(childBox, parentBox, label, minInsetX = 0, minI
 	);
 }
 
+function assertBoxesDoNotOverlap(boxA, boxB, label) {
+	const tol = 0.5;
+	assert.ok(boxA, `${label}: boxA missing`);
+	assert.ok(boxB, `${label}: boxB missing`);
+	const separated =
+		boxA.x + boxA.width <= boxB.x + tol ||
+		boxB.x + boxB.width <= boxA.x + tol ||
+		boxA.y + boxA.height <= boxB.y + tol ||
+		boxB.y + boxB.height <= boxA.y + tol;
+	assert.ok(
+		separated,
+		`${label}: ${JSON.stringify(boxA)} overlaps ${JSON.stringify(boxB)}`,
+	);
+}
+
 test("browser: 视觉几何审计 — 车缝针迹与辅助线严格在标签内且配置器/画板/详情页一致", { timeout: 45_000 }, async () => {
 	const page = await newPage();
 	const pageErrors = [];
@@ -1566,6 +1581,19 @@ test("browser: 视觉几何审计 — 车缝针迹与辅助线严格在标签内
 				activeSpecBox,
 				`canvas spec zone:${side}`,
 			);
+		}
+		const moveHandleBox = await page.locator("[data-item-move-handle]").first().boundingBox();
+		const dimLabels = active.locator("[data-spec-dim-label]");
+		const dimLabelCount = await dimLabels.count();
+		assert.ok(dimLabelCount >= 4, `expected at least 4 spec dim labels, got ${dimLabelCount}`);
+		for (let i = 0; i < dimLabelCount; i += 1) {
+			const dimLabel = dimLabels.nth(i);
+			const text = ((await dimLabel.textContent()) ?? "").trim();
+			const dimBox = await dimLabel.boundingBox();
+			assertBoxesDoNotOverlap(dimBox, activeSpecBox, `spec dim "${text}" vs label`);
+			if (moveHandleBox) {
+				assertBoxesDoNotOverlap(dimBox, moveHandleBox, `spec dim "${text}" vs move handle`);
+			}
 		}
 
 		// 3. /configure?scene=care (25x60 洗水标 上端缝)

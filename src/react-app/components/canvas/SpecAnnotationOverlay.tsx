@@ -108,6 +108,7 @@ function dimArrowV(
 	y2: number,
 	label: string,
 	key: string,
+	labelSide: "left" | "right" = "right",
 ) {
 	const mid = (y1 + y2) / 2;
 	return (
@@ -116,9 +117,9 @@ function dimArrowV(
 			<polygon points={`${x},${y1} ${x - 2.5},${y1 + 4} ${x + 2.5},${y1 + 4}`} />
 			<polygon points={`${x},${y2} ${x - 2.5},${y2 - 4} ${x + 2.5},${y2 - 4}`} />
 			<SpecDimText
-				x={x + 5}
+				x={labelSide === "left" ? x - 5 : x + 5}
 				y={mid + 3}
-				textAnchor="start"
+				textAnchor={labelSide === "left" ? "end" : "start"}
 				fontSize={SPEC_DIM_LABEL_FONT_SIZE}
 			>
 				{label}
@@ -205,6 +206,7 @@ export function SpecAnnotationOverlay({
 							pxH - 2,
 							`成品高 ${h}mm`,
 							"dim-h",
+							"left",
 						)
 					: null}
 
@@ -213,7 +215,7 @@ export function SpecAnnotationOverlay({
 					: null}
 				{showDimLabels && foldBack > 0 && isDoubleEnd
 					? dimArrowH(
-							foldArrowY,
+							sewGeom.edge === "right" ? foldArrowY : -12,
 							mm(w - foldBack),
 							pxW,
 							foldLabel,
@@ -279,6 +281,7 @@ export function SpecAnnotationOverlay({
 							mm(Math.min(sizePip, h)),
 							pipLabel,
 							"dim-pip",
+							"left",
 						)
 					: null}
 
