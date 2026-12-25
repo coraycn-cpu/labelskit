@@ -50,7 +50,10 @@ describe("blank label preview", () => {
 		);
 		expect(care.sizePipMm).toBe(0);
 		expect(care.pipLine).toBeNull();
-		expect(care.foldLines[0]?.y1).toBe(10);
+		expect(care.foldLines[0]?.y1).toBeGreaterThan(59);
+		expect(care.foldLines[0]?.y1).toBeLessThan(60);
+		expect(care.foldLabel).toContain("底边对折（展开高 120mm）");
+		expect(care.seamZones).toHaveLength(1);
 		expect(care.sewLines[0]?.y1).toBeLessThan(4);
 		expect(care.summary).toContain("后领标");
 		expect(care.summary).not.toContain("洗水符号");

@@ -329,10 +329,10 @@ export function HomePage() {
 					>
 						<div>
 							<p className="text-[length:var(--text-body)] font-medium">
-								已有 Logo / 旧标直接定制
+								已有 Logo / 旧标快速开单
 							</p>
 							<p className="mt-0.5 text-[length:var(--text-mark)] text-brown">
-								按参数或上传文件快速开单，减少反复沟通确认
+								选用后台空白标模板或上传旧标文件，确保生产规格一致
 							</p>
 						</div>
 						<span aria-hidden="true" className="text-lg text-brown">

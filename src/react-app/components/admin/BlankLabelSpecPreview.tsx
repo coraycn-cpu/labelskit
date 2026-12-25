@@ -145,6 +145,16 @@ export function BlankLabelSpecPreview({ template }: BlankLabelSpecPreviewProps) 
 							strokeDasharray="3 2"
 						/>
 					) : null}
+					{model.seamZones.map((zone, i) => (
+						<rect
+							key={`seam-zone-${i}`}
+							x={x(zone.x)}
+							y={y(zone.y)}
+							width={zone.w * scale}
+							height={zone.h * scale}
+							fill={GUIDE_COLORS.seam.fill}
+						/>
+					))}
 					{model.seamLines.map((line, i) => (
 						<line
 							key={`seam-${i}`}
@@ -227,14 +237,14 @@ export function BlankLabelSpecPreview({ template }: BlankLabelSpecPreviewProps) 
 						y2={y(model.heightMm)}
 						label={`${model.heightMm} mm`}
 					/>
-					{model.foldBackMm > 0 ? (
+					{model.foldLabel ? (
 						<text
 							x={x(0)}
 							y={padT - 8}
 							fill={GUIDE_COLORS.fold.stroke}
 							fontSize={9}
 						>
-							折位 {model.foldBackMm} mm
+							{model.foldLabel}
 						</text>
 					) : null}
 					{model.seamAllowanceMm > 0 && model.sewEdge !== "none" ? (

@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useState, type ChangeEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type ChangeEvent } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
-import type { MaterialType } from "../../shared/catalog";
+import type { MaterialType, StyleCard } from "../../shared/catalog";
 import {
 	defaultTextColorForBaseColor,
 	isDarkBaseColor,
@@ -10,7 +10,10 @@ import {
 	CARE_SYMBOL_LABELS,
 	findCareSymbolDefinition,
 } from "../../shared/care-symbols";
-import { deriveEditableRegionMm } from "../../shared/canvas-editable-region";
+import {
+	deriveEditableRegionMm,
+	hasPrintableEditableRegion,
+} from "../../shared/canvas-editable-region";
 import type { CanvasElementsMap } from "../../shared/canvas-element-layout";
 import { buildCustomItemParams } from "../../shared/custom-defaults";
 import { DEFAULT_ITEM_CONTENT } from "../../shared/item-content";
@@ -36,12 +39,9 @@ import {
 	type TextStyle,
 } from "../../shared/text-styles";
 import {
-	FIX_METHOD_IDS,
 	FIX_METHOD_LABELS,
-	INSTALL_PLACEMENT_IDS,
 	INSTALL_PLACEMENT_LABELS,
 	STANDARD_WOVEN_MATERIAL_SEEDS,
-	WOVEN_FOLD_IDS,
 	WOVEN_FOLD_LABELS,
 	formatWovenSpecSummary,
 	type FixMethod,
@@ -52,6 +52,8 @@ import { GUIDE_COLORS } from "../../shared/guide-legend";
 import {
 	computeFoldGuideGeometryMm,
 	computeSewGuideGeometryMm,
+	resolveFixMethodForItem,
+	resolveFoldMethodForItem,
 } from "../../shared/sew-guide-geometry";
 import { GuideLegend } from "../components/GuideLegend";
 import { SewGuideOverlaySvg } from "../components/SewGuideOverlaySvg";
@@ -62,18 +64,22 @@ import {
 	loadBrandDraft,
 	saveBrandDraft,
 } from "../lib/brand-draft";
-import { fetchCatalogMaterials } from "../lib/catalog-api";
+import { fetchCatalog, fetchCatalogMaterials } from "../lib/catalog-api";
+import {
+	fetchStyleDetail,
+	type StyleDetailResponse,
+} from "../lib/detail-api";
 import { fetchProductTypes } from "../lib/product-types-api";
 import {
 	addProjectItem,
 	createProjectFromCustom,
+	createProjectFromDetail,
 	explainProjectError,
 	patchDesignItemContent,
 	patchDesignItemParams,
 } from "../lib/projects-api";
 
 type LogoMode = "text" | "image";
-type Orientation = "landscape" | "portrait";
 type PreviewMode = "physical" | "schematic";
 type FontStyleId = "serif" | "sans" | "bold" | "mono" | "soft";
 type TrackingId = "tight" | "normal" | "wide";
@@ -232,18 +238,6 @@ const THEMES = [
 	{ id: "brick", name: "砖红奶白", bg: "#a24f3f", fg: "#fbfaf6", border: "#843d30" },
 ] as const;
 
-const LANDSCAPE_SIZES = [
-	{ label: "45×16 mm", w: 45, h: 16 },
-	{ label: "50×20 mm", w: 50, h: 20 },
-	{ label: "60×25 mm", w: 60, h: 25 },
-];
-
-const PORTRAIT_SIZES = [
-	{ label: "20×50 mm", w: 20, h: 50 },
-	{ label: "25×60 mm", w: 25, h: 60 },
-	{ label: "30×70 mm", w: 30, h: 70 },
-];
-
 const QTY_OPTIONS = [100, 500, 1000, 3000] as const;
 
 function foldDisplayLabel(fold: WovenFoldMethod): string {
@@ -331,13 +325,18 @@ export function ConfigurePage() {
 		initialScene.id === "care" ? "mat-satin-label" : "mat-damask-woven",
 	);
 	const [backendMaterials, setBackendMaterials] = useState<MaterialRecord[]>([]);
+	const [catalogStyles, setCatalogStyles] = useState<StyleCard[]>([]);
+	const [templateDetailCache, setTemplateDetailCache] = useState<
+		Record<string, StyleDetailResponse>
+	>({});
+	const [selectedTemplateId, setSelectedTemplateId] = useState<string | null>(
+		null,
+	);
+	const lastSyncedTemplateIdRef = useRef<string | null>(null);
 	const [productTypeSpecs, setProductTypeSpecs] = useState<
 		Partial<Record<MaterialType, ProductTypeSpec>>
 	>({});
 	const [themeId, setThemeId] = useState<string>("paper");
-	const [orientation, setOrientation] = useState<Orientation>(
-		initialScene.h > initialScene.w ? "portrait" : "landscape",
-	);
 
 	const [widthMm, setWidthMm] = useState<number>(initialScene.w);
 	const [heightMm, setHeightMm] = useState<number>(initialScene.h);
@@ -348,7 +347,7 @@ export function ConfigurePage() {
 	);
 	const [foldBackMm, setFoldBackMm] = useState<number>(initialScene.foldBackMm);
 	const [seamAllowanceMm, setSeamAllowanceMm] = useState<number>(initialScene.seamAllowanceMm);
-	const [showAdvanced, setShowAdvanced] = useState(false);
+	const [sizePipMm, setSizePipMm] = useState<number>(0);
 
 	const [qty, setQty] = useState<number>(500);
 	const [sizeValue, setSizeValue] = useState<string>("M");
@@ -368,6 +367,15 @@ export function ConfigurePage() {
 			})
 			.catch(() => {
 				/* 回退标准种子材料 */
+			});
+		void fetchCatalog()
+			.then((res) => {
+				if (!cancelled) {
+					setCatalogStyles(res.styles.filter((s) => s.status === "published"));
+				}
+			})
+			.catch(() => {
+				/* 无目录时回退场景预设 */
 			});
 		void fetchProductTypes()
 			.then((payload) => {
@@ -461,7 +469,107 @@ export function ConfigurePage() {
 
 	const isCare = materialType === "single_end_care_label";
 	const isSize = materialType === "single_end_size_label";
-	const sizePresets = orientation === "landscape" ? LANDSCAPE_SIZES : PORTRAIT_SIZES;
+
+	const matchingTemplates = useMemo(
+		() => catalogStyles.filter((s) => s.materialType === materialType),
+		[catalogStyles, materialType],
+	);
+
+	useEffect(() => {
+		const missing = matchingTemplates.filter((t) => !templateDetailCache[t.id]);
+		if (missing.length === 0) return;
+		let cancelled = false;
+		void Promise.all(
+			missing.map((t) =>
+				fetchStyleDetail(t.id)
+					.then((detail) => [t.id, detail] as const)
+					.catch(() => null),
+			),
+		).then((entries) => {
+			if (cancelled) return;
+			const next: Record<string, StyleDetailResponse> = {};
+			for (const entry of entries) {
+				if (entry) next[entry[0]] = entry[1];
+			}
+			if (Object.keys(next).length > 0) {
+				setTemplateDetailCache((prev) => ({ ...prev, ...next }));
+			}
+		});
+		return () => {
+			cancelled = true;
+		};
+	}, [matchingTemplates, templateDetailCache]);
+
+	const printableTemplates = useMemo(
+		() =>
+			matchingTemplates
+				.map((tpl) => ({ tpl, detail: templateDetailCache[tpl.id] }))
+				.filter((entry): entry is { tpl: StyleCard; detail: StyleDetailResponse } => {
+					if (!entry.detail) return false;
+					const d = entry.detail.detail.itemDefaults;
+					const region = deriveEditableRegionMm(d.materialType, d);
+					return hasPrintableEditableRegion(
+						region,
+						d.finishedWidthMm,
+						d.finishedHeightMm,
+					);
+				}),
+		[matchingTemplates, templateDetailCache],
+	);
+
+	const selectedTemplateEntry = useMemo(() => {
+		if (printableTemplates.length === 0) return null;
+		return (
+			printableTemplates.find((e) => e.tpl.id === selectedTemplateId) ??
+			printableTemplates[0]
+		);
+	}, [printableTemplates, selectedTemplateId]);
+
+	const selectedTemplateDetail = selectedTemplateEntry?.detail ?? null;
+
+	useEffect(() => {
+		if (!selectedTemplateDetail) {
+			if (lastSyncedTemplateIdRef.current !== null && matchingTemplates.length === 0) {
+				lastSyncedTemplateIdRef.current = null;
+			}
+			return;
+		}
+		const tplId = selectedTemplateDetail.style.id;
+		if (lastSyncedTemplateIdRef.current === tplId) return;
+		lastSyncedTemplateIdRef.current = tplId;
+		setSelectedTemplateId(tplId);
+		const d = selectedTemplateDetail.detail.itemDefaults;
+		setWidthMm(d.finishedWidthMm);
+		setHeightMm(d.finishedHeightMm);
+		setFoldMethod(
+			resolveFoldMethodForItem(
+				d.materialType,
+				d.wovenTaxonomy?.wovenFoldMethod,
+				d.foldMethod,
+			),
+		);
+		setFixMethod(
+			resolveFixMethodForItem(d.materialType, d.wovenTaxonomy?.fixMethod),
+		);
+		setInstallPlacement(
+			d.wovenTaxonomy?.installPlacement ??
+				(d.materialType === "single_end_care_label" ? "side_seam" : "back_neck"),
+		);
+		setFoldBackMm(d.foldBackMm ?? 0);
+		setSeamAllowanceMm(d.seamAllowanceMm ?? 0);
+		setSizePipMm(d.sizePipMm ?? 0);
+		if (
+			selectedTemplateDetail.style.materialId &&
+			availableMaterials.some((m) => m.id === selectedTemplateDetail.style.materialId)
+		) {
+			setMaterialId(selectedTemplateDetail.style.materialId);
+		}
+	}, [selectedTemplateDetail, matchingTemplates.length, availableMaterials]);
+
+	const effectiveMoq = selectedTemplateDetail?.detail.itemDefaults.moq ?? 100;
+	const effectiveRefPriceCents =
+		selectedTemplateDetail?.detail.itemDefaults.referencePriceCents ??
+		activeMaterial.baseCents;
 
 	const taxonomy = useMemo(
 		() => ({
@@ -487,17 +595,18 @@ export function ConfigurePage() {
 			sewPlacement: `${INSTALL_PLACEMENT_LABELS[installPlacement]} · ${FIX_METHOD_LABELS[fixMethod]}`,
 			foldBackMm,
 			seamAllowanceMm,
-			...(isSize ? { sizePipMm: 0 } : {}),
-			moq: 100,
-			quantity: qty,
-			referencePriceCents: activeMaterial.baseCents,
+			...(isSize ? { sizePipMm } : {}),
+			moq: effectiveMoq,
+			quantity: Math.max(effectiveMoq, qty),
+			referencePriceCents: effectiveRefPriceCents,
 			wovenTaxonomy: taxonomy,
 			wovenSpecSummary: formatWovenSpecSummary(activeMaterial.name, taxonomy),
 		}),
 		[
 			activeMaterial.id,
 			activeMaterial.name,
-			activeMaterial.baseCents,
+			effectiveRefPriceCents,
+			effectiveMoq,
 			widthMm,
 			heightMm,
 			foldMethod,
@@ -505,6 +614,7 @@ export function ConfigurePage() {
 			fixMethod,
 			foldBackMm,
 			seamAllowanceMm,
+			sizePipMm,
 			isSize,
 			qty,
 			taxonomy,
@@ -568,9 +678,43 @@ export function ConfigurePage() {
 		[materialType, sharedItemParams, activeMaterial.name],
 	);
 
+	function handleSelectTemplate(entry: { tpl: StyleCard; detail: StyleDetailResponse }) {
+		const tplId = entry.tpl.id;
+		lastSyncedTemplateIdRef.current = tplId;
+		setSelectedTemplateId(tplId);
+		const d = entry.detail.detail.itemDefaults;
+		setWidthMm(d.finishedWidthMm);
+		setHeightMm(d.finishedHeightMm);
+		setFoldMethod(
+			resolveFoldMethodForItem(
+				d.materialType,
+				d.wovenTaxonomy?.wovenFoldMethod,
+				d.foldMethod,
+			),
+		);
+		setFixMethod(
+			resolveFixMethodForItem(d.materialType, d.wovenTaxonomy?.fixMethod),
+		);
+		setInstallPlacement(
+			d.wovenTaxonomy?.installPlacement ??
+				(d.materialType === "single_end_care_label" ? "side_seam" : "back_neck"),
+		);
+		setFoldBackMm(d.foldBackMm ?? 0);
+		setSeamAllowanceMm(d.seamAllowanceMm ?? 0);
+		setSizePipMm(d.sizePipMm ?? 0);
+		if (
+			entry.tpl.materialId &&
+			availableMaterials.some((m) => m.id === entry.tpl.materialId)
+		) {
+			setMaterialId(entry.tpl.materialId);
+		}
+	}
+
 	function applyScene(id: string) {
 		const scene = SCENES.find((s) => s.id === id);
 		if (!scene) return;
+		lastSyncedTemplateIdRef.current = null;
+		setSelectedTemplateId(null);
 		setSceneId(scene.id);
 		setMaterialType(scene.materialType);
 		setFoldMethod(scene.fold);
@@ -580,7 +724,7 @@ export function ConfigurePage() {
 		setHeightMm(scene.h);
 		setFoldBackMm(scene.foldBackMm);
 		setSeamAllowanceMm(scene.seamAllowanceMm);
-		setOrientation(scene.w >= scene.h ? "landscape" : "portrait");
+		setSizePipMm(0);
 		const compat = backendMaterials.filter(
 			(m) =>
 				m.compatibleProductTypes.length === 0 ||
@@ -599,13 +743,6 @@ export function ConfigurePage() {
 				compat.find((m) => m.id === "mat-damask-woven") ?? compat[0];
 			setMaterialId(preferred?.id ?? "mat-damask-woven");
 		}
-	}
-
-	function switchOrientation(next: Orientation) {
-		if (next === orientation) return;
-		setOrientation(next);
-		setWidthMm(heightMm);
-		setHeightMm(widthMm);
 	}
 
 	function handleLogoUpload(event: ChangeEvent<HTMLInputElement>) {
@@ -627,15 +764,26 @@ export function ConfigurePage() {
 		try {
 			const cleanBrand = brandName.trim() || "YOUR BRAND";
 			const cleanSubtitle = subtitle.trim();
-			const result = await createProjectFromCustom({
-				materialType,
-				projectContext: {
-					brandName: cleanBrand,
-					styleCode: `CFG-${Date.now().toString(36).toUpperCase().slice(-5)}`,
-					targetLanguages: ["English"],
-				},
-				itemParams: sharedItemParams,
-			});
+			const projectContext = {
+				brandName: cleanBrand,
+				styleCode: `CFG-${Date.now().toString(36).toUpperCase().slice(-5)}`,
+				targetLanguages: ["English"],
+			};
+			const result = selectedTemplateDetail
+				? await createProjectFromDetail({
+						sourceStyleId: selectedTemplateDetail.style.id,
+						projectContext,
+						itemParams: {
+							quantity: Math.max(effectiveMoq, qty),
+							material: activeMaterial.name,
+							materialId: activeMaterial.id,
+						},
+					})
+				: await createProjectFromCustom({
+						materialType,
+						projectContext,
+						itemParams: sharedItemParams,
+					});
 
 			const firstItemId = result.firstItem?.id;
 			if (firstItemId) {
@@ -1309,9 +1457,123 @@ export function ConfigurePage() {
 
 					{/* Step 3 */}
 					<section className="space-y-4 rounded-[var(--radius-sm)] border border-line bg-paper p-5">
-						<h2 className="text-[length:var(--text-body)] font-medium text-ink">
-							03 · 材质、方向与尺寸
-						</h2>
+						<div className="flex flex-wrap items-baseline justify-between gap-2">
+							<h2 className="text-[length:var(--text-body)] font-medium text-ink">
+								03 · 空白标模板与材质配色
+							</h2>
+							<Link
+								to="/styles"
+								className="text-[length:var(--text-mark)] text-brown underline hover:text-brick"
+							>
+								去样式库浏览全部空白标模板 →
+							</Link>
+						</div>
+
+						{printableTemplates.length > 0 ? (
+							<div className="space-y-1.5" data-configure-template-picker>
+								<p className="text-[length:var(--text-mark)] text-brown">
+									选择后台空白标模板（决定成品尺寸、折法与固定方式）
+								</p>
+								<div className="grid gap-2 sm:grid-cols-2">
+									{printableTemplates.map((entry) => {
+										const d = entry.detail.detail.itemDefaults;
+										const active = selectedTemplateEntry?.tpl.id === entry.tpl.id;
+										const tplFold = resolveFoldMethodForItem(
+											d.materialType,
+											d.wovenTaxonomy?.wovenFoldMethod,
+											d.foldMethod,
+										);
+										const tplFix = resolveFixMethodForItem(
+											d.materialType,
+											d.wovenTaxonomy?.fixMethod,
+										);
+										return (
+											<button
+												key={entry.tpl.id}
+												type="button"
+												onClick={() => handleSelectTemplate(entry)}
+												className={`cursor-pointer rounded-[var(--radius-sm)] border p-2.5 text-left transition-colors ${
+													active
+														? "border-brick bg-brick/5"
+														: "border-line bg-white hover:border-brown"
+												}`}
+											>
+												<span className="block truncate text-[length:var(--text-meta)] font-medium text-ink">
+													{entry.tpl.name}
+												</span>
+												<span className="mt-0.5 block truncate text-[length:var(--text-mark)] text-brown">
+													{d.finishedWidthMm}×{d.finishedHeightMm}mm · {WOVEN_FOLD_LABELS[tplFold]} · {FIX_METHOD_LABELS[tplFix]}
+												</span>
+											</button>
+										);
+									})}
+								</div>
+							</div>
+						) : null}
+
+						<div
+							data-configure-locked-specs
+							className="space-y-1.5 rounded-[var(--radius-sm)] border border-line bg-linen/50 p-3 text-[length:var(--text-mark)]"
+						>
+							<p className="font-medium text-ink">
+								工艺规格（由后台模板锁定，只读）
+							</p>
+							<dl className="grid gap-x-4 gap-y-1 text-brown sm:grid-cols-2">
+								<div className="flex justify-between gap-2 sm:block">
+									<dt className="inline">当前模板：</dt>
+									<dd className="inline text-ink">
+										{selectedTemplateEntry?.tpl.name ?? "默认场景预设"}
+									</dd>
+								</div>
+								<div className="flex justify-between gap-2 sm:block">
+									<dt className="inline">成品尺寸：</dt>
+									<dd className="inline tabular-nums text-ink">
+										{widthMm}×{heightMm} mm
+									</dd>
+								</div>
+								<div className="flex justify-between gap-2 sm:block">
+									<dt className="inline">折叠方式：</dt>
+									<dd className="inline text-ink">
+										{WOVEN_FOLD_LABELS[foldMethod]}
+									</dd>
+								</div>
+								<div className="flex justify-between gap-2 sm:block">
+									<dt className="inline">折位 / 对折：</dt>
+									<dd className="inline text-ink">
+										{foldGeom.label || "无折位（直切）"}
+									</dd>
+								</div>
+								<div className="flex justify-between gap-2 sm:block">
+									<dt className="inline">固定方式：</dt>
+									<dd className="inline text-ink">
+										{FIX_METHOD_LABELS[fixMethod]}
+									</dd>
+								</div>
+								<div className="flex justify-between gap-2 sm:block">
+									<dt className="inline">缝份：</dt>
+									<dd className="inline tabular-nums text-ink">
+										{seamAllowanceMm} mm
+									</dd>
+								</div>
+								<div className="flex justify-between gap-2 sm:block">
+									<dt className="inline">安装位置：</dt>
+									<dd className="inline text-ink">
+										{INSTALL_PLACEMENT_LABELS[installPlacement]}
+									</dd>
+								</div>
+								{isSize && sizePipMm > 0 ? (
+									<div className="flex justify-between gap-2 sm:block">
+										<dt className="inline">可见高：</dt>
+										<dd className="inline tabular-nums text-ink">
+											{sizePipMm} mm
+										</dd>
+									</div>
+								) : null}
+							</dl>
+							<p className="text-[11px] text-brown/85">
+								折位、固定方式与成品尺寸由后台空白标模板统一锁定，确保打样与大货生产严格对齐。
+							</p>
+						</div>
 
 						<div className="grid gap-2 sm:grid-cols-2">
 							{availableMaterials.map((m) => {
@@ -1352,206 +1614,28 @@ export function ConfigurePage() {
 							})}
 						</div>
 
-						<div className="grid gap-4 sm:grid-cols-2">
-							<div>
-								<p className="mb-1.5 text-[length:var(--text-mark)] text-brown">
-									底色与配色
-								</p>
-								<div className="flex flex-wrap items-center gap-2">
-									{themeOptions.map((t) => (
-										<button
-											key={t.id}
-											type="button"
-											title={t.name}
-											aria-label={`底色：${t.name}`}
-											onClick={() => setThemeId(t.id)}
-											className={`h-8 w-8 cursor-pointer rounded-full border-2 transition-transform ${
-												activeTheme.id === t.id ? "scale-110 border-brick" : "border-line"
-											}`}
-											style={{ backgroundColor: t.bg }}
-										/>
-									))}
-									<span className="ml-1 text-[length:var(--text-mark)] text-brown">
-										{activeTheme.name}
-									</span>
-								</div>
-							</div>
-
-							<div>
-								<p className="mb-1.5 text-[length:var(--text-mark)] text-brown">
-									方向切换
-								</p>
-								<div className="inline-flex rounded-[var(--radius-sm)] border border-line bg-linen p-0.5 text-[length:var(--text-mark)]">
-									<button
-										type="button"
-										onClick={() => switchOrientation("landscape")}
-										className={`cursor-pointer rounded-[var(--radius-sm)] px-3 py-1 ${
-											orientation === "landscape"
-												? "bg-paper text-ink shadow-xs"
-												: "text-brown"
-										}`}
-									>
-										横标
-									</button>
-									<button
-										type="button"
-										onClick={() => switchOrientation("portrait")}
-										className={`cursor-pointer rounded-[var(--radius-sm)] px-3 py-1 ${
-											orientation === "portrait"
-												? "bg-paper text-ink shadow-xs"
-												: "text-brown"
-										}`}
-									>
-										竖标
-									</button>
-								</div>
-							</div>
-						</div>
-
 						<div>
 							<p className="mb-1.5 text-[length:var(--text-mark)] text-brown">
-								常用成品尺寸
+								底色与配色
 							</p>
-							<div className="flex flex-wrap gap-2">
-								{sizePresets.map((preset) => {
-									const active = widthMm === preset.w && heightMm === preset.h;
-									return (
-										<button
-											key={preset.label}
-											type="button"
-											onClick={() => {
-												setWidthMm(preset.w);
-												setHeightMm(preset.h);
-											}}
-											className={`cursor-pointer rounded-[var(--radius-sm)] border px-2.5 py-1 text-[length:var(--text-mark)] ${
-												active
-													? "border-ink bg-ink text-paper"
-													: "border-line bg-white text-brown hover:border-ink"
-											}`}
-										>
-											{preset.label}
-										</button>
-									);
-								})}
+							<div className="flex flex-wrap items-center gap-2">
+								{themeOptions.map((t) => (
+									<button
+										key={t.id}
+										type="button"
+										title={t.name}
+										aria-label={`底色：${t.name}`}
+										onClick={() => setThemeId(t.id)}
+										className={`h-8 w-8 cursor-pointer rounded-full border-2 transition-transform ${
+											activeTheme.id === t.id ? "scale-110 border-brick" : "border-line"
+										}`}
+										style={{ backgroundColor: t.bg }}
+									/>
+								))}
+								<span className="ml-1 text-[length:var(--text-mark)] text-brown">
+									{activeTheme.name}
+								</span>
 							</div>
-						</div>
-
-						{/* Progressive disclosure drawer for real backend mm/taxonomy params */}
-						<div className="border-t border-dashed border-line pt-3">
-							<button
-								type="button"
-								onClick={() => setShowAdvanced((prev) => !prev)}
-								className="cursor-pointer text-[length:var(--text-meta)] text-brick hover:underline"
-							>
-								{showAdvanced
-									? "收起自定义尺寸、折位与车缝位 ▴"
-									: "自定义毫米尺寸、折位与车缝位（进阶） ▾"}
-							</button>
-
-							{showAdvanced ? (
-								<div className="mt-3 grid gap-3 rounded-[var(--radius-sm)] border border-line bg-linen/50 p-3 sm:grid-cols-2">
-									<label className="space-y-1">
-										<span className="block text-[length:var(--text-mark)] text-brown">
-											成品宽度 (mm, 8–120)
-										</span>
-										<input
-											type="number"
-											min={8}
-											max={120}
-											value={widthMm}
-											onChange={(e) => setWidthMm(Math.min(120, Math.max(8, Number(e.target.value) || 8)))}
-											className="h-9 w-full rounded-[var(--radius-sm)] border border-line bg-white px-2.5 text-[length:var(--text-meta)]"
-										/>
-									</label>
-									<label className="space-y-1">
-										<span className="block text-[length:var(--text-mark)] text-brown">
-											成品高度 (mm, 8–150)
-										</span>
-										<input
-											type="number"
-											min={8}
-											max={150}
-											value={heightMm}
-											onChange={(e) => setHeightMm(Math.min(150, Math.max(8, Number(e.target.value) || 8)))}
-											className="h-9 w-full rounded-[var(--radius-sm)] border border-line bg-white px-2.5 text-[length:var(--text-meta)]"
-										/>
-									</label>
-									<label className="space-y-1">
-										<span className="block text-[length:var(--text-mark)] text-brown">
-											折回位 foldBack (mm, 0–30)
-										</span>
-										<input
-											type="number"
-											min={0}
-											max={30}
-											value={foldBackMm}
-											onChange={(e) => setFoldBackMm(Math.min(30, Math.max(0, Number(e.target.value) || 0)))}
-											className="h-9 w-full rounded-[var(--radius-sm)] border border-line bg-white px-2.5 text-[length:var(--text-meta)]"
-										/>
-									</label>
-									<label className="space-y-1">
-										<span className="block text-[length:var(--text-mark)] text-brown">
-											车缝位 seamAllowance (mm, 0–20)
-										</span>
-										<input
-											type="number"
-											min={0}
-											max={20}
-											value={seamAllowanceMm}
-											onChange={(e) => setSeamAllowanceMm(Math.min(20, Math.max(0, Number(e.target.value) || 0)))}
-											className="h-9 w-full rounded-[var(--radius-sm)] border border-line bg-white px-2.5 text-[length:var(--text-meta)]"
-										/>
-									</label>
-									<label className="space-y-1">
-										<span className="block text-[length:var(--text-mark)] text-brown">
-											折叠方式
-										</span>
-										<select
-											value={foldMethod}
-											onChange={(e) => setFoldMethod(e.target.value as WovenFoldMethod)}
-											className="h-9 w-full rounded-[var(--radius-sm)] border border-line bg-white px-2 text-[length:var(--text-meta)]"
-										>
-											{WOVEN_FOLD_IDS.map((id) => (
-												<option key={id} value={id}>
-													{WOVEN_FOLD_LABELS[id]}
-												</option>
-											))}
-										</select>
-									</label>
-									<label className="space-y-1">
-										<span className="block text-[length:var(--text-mark)] text-brown">
-											固定方式
-										</span>
-										<select
-											value={fixMethod}
-											onChange={(e) => setFixMethod(e.target.value as FixMethod)}
-											className="h-9 w-full rounded-[var(--radius-sm)] border border-line bg-white px-2 text-[length:var(--text-meta)]"
-										>
-											{FIX_METHOD_IDS.map((id) => (
-												<option key={id} value={id}>
-													{FIX_METHOD_LABELS[id]}
-												</option>
-											))}
-										</select>
-									</label>
-									<label className="space-y-1 sm:col-span-2">
-										<span className="block text-[length:var(--text-mark)] text-brown">
-											安装位置
-										</span>
-										<select
-											value={installPlacement}
-											onChange={(e) => setInstallPlacement(e.target.value as InstallPlacement)}
-											className="h-9 w-full rounded-[var(--radius-sm)] border border-line bg-white px-2 text-[length:var(--text-meta)]"
-										>
-											{INSTALL_PLACEMENT_IDS.map((id) => (
-												<option key={id} value={id}>
-													{INSTALL_PLACEMENT_LABELS[id]}
-												</option>
-											))}
-										</select>
-									</label>
-								</div>
-							) : null}
 						</div>
 					</section>
 
