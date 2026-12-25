@@ -1801,6 +1801,65 @@ test("browser: 多标三件套规格线稿全开、码标可见高不重叠、�
 			}
 		}
 
+		// 洗水标可印区不得与顶部缝份禁印区重叠
+		const careSpecItem = bundle.items.find((i) => i.materialType === "single_end_care_label");
+		assert.ok(careSpecItem, "suite should include a care label");
+		const careEl = surface.locator(`[data-canvas-item][aria-label^="${careSpecItem.name} "]`);
+		const careEditableBox = await careEl.locator('[aria-label^="可编辑区"]').boundingBox();
+		const careSeamBox = await careEl.locator('[data-spec-seam-zone="top"]').boundingBox();
+		assertBoxesDoNotOverlap(careEditableBox, careSeamBox, "care editable region vs top seam zone");
+
+		// 多标视觉选中区分：仅 1 个当前选中徽章，选中态实线 outline + opacity=1，未选中态无 outline + opacity<1
+		const selectedBadges = surface.locator("[data-canvas-selected-badge]");
+		assert.equal(await selectedBadges.count(), 1, "expected exactly 1 selected badge in suite mode");
+		const badgeBox = await selectedBadges.first().boundingBox();
+		for (let i = 0; i < allDims.length; i += 1) {
+			assertBoxesDoNotOverlap(badgeBox, allDims[i].box, `selected badge vs suite dim "${allDims[i].text}"`);
+		}
+		for (let k = 0; k < itemBoxes.length; k += 1) {
+			assertBoxesDoNotOverlap(badgeBox, itemBoxes[k], `selected badge vs item #${k}`);
+		}
+		for (let h = 0; h < handleBoxes.length; h += 1) {
+			assertBoxesDoNotOverlap(badgeBox, handleBoxes[h], `selected badge vs handle #${h}`);
+		}
+		const activeStyle = await surface.locator("[data-canvas-item][data-canvas-active]").evaluate((el) => {
+			const cs = getComputedStyle(el);
+			const logicalW = Number.parseFloat(el.style.width) || el.getBoundingClientRect().width;
+			const scale = logicalW > 0 ? el.getBoundingClientRect().width / logicalW : 1;
+			return {
+				outlineStyle: cs.outlineStyle,
+				outlineWidth: Number.parseFloat(cs.outlineWidth),
+				visualOutlineWidth: Number.parseFloat(cs.outlineWidth) * scale,
+				opacity: Number.parseFloat(cs.opacity),
+			};
+		});
+		assert.equal(activeStyle.outlineStyle, "solid");
+		assert.ok(
+			activeStyle.visualOutlineWidth >= 1.5,
+			`expected active visualOutlineWidth >= 1.5, got ${activeStyle.visualOutlineWidth} (css ${activeStyle.outlineWidth})`,
+		);
+		assert.equal(activeStyle.opacity, 1);
+
+		const idleItems = surface.locator("[data-canvas-item]:not([data-canvas-active])");
+		assert.equal(await idleItems.count(), 2);
+		for (let i = 0; i < 2; i += 1) {
+			const idleStyle = await idleItems.nth(i).evaluate((el) => {
+				const cs = getComputedStyle(el);
+				return { outlineStyle: cs.outlineStyle, opacity: Number.parseFloat(cs.opacity) };
+			});
+			assert.equal(idleStyle.outlineStyle, "none");
+			assert.ok(idleStyle.opacity < 1, `expected idle opacity < 1, got ${idleStyle.opacity}`);
+		}
+
+		// 点击未选中的洗水标，选中框与徽章 cleanly 转移到洗水标
+		await careEl.click();
+		assert.equal(await careEl.getAttribute("data-canvas-active"), "");
+		assert.equal(await surface.locator("[data-canvas-selected-badge]").count(), 1);
+		assert.match(
+			(await surface.locator("[data-canvas-selected-badge]").textContent()) ?? "",
+			/当前选中 · 洗水标/,
+		);
+
 		assert.deepEqual(pageErrors, []);
 	} finally {
 		await page.close();
