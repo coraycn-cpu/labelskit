@@ -670,6 +670,10 @@ export function CanvasWorkbench({
 							onPreviewModeChange={(mode) =>
 								patchUi({ previewMode: mode })
 							}
+							showSewGuides={ui.showSewGuides}
+							onShowSewGuidesChange={(showSewGuides) =>
+								patchUi({ showSewGuides })
+							}
 							materialColors={
 								catalogMaterials.find(
 									(m) =>
@@ -753,6 +757,7 @@ export function CanvasWorkbench({
 						selectedItemId={ui.selectedItemId}
 						showGrid={ui.showGrid}
 						showDimensions={ui.showDimensions}
+						showSewGuides={ui.showSewGuides}
 						zoom={ui.viewport.zoom}
 						panX={ui.viewport.panX}
 						panY={ui.viewport.panY}

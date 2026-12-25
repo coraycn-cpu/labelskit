@@ -7,6 +7,8 @@ import {
 	CANVAS_BASE_COLOR_SWATCHES,
 	inferBaseColorFromMaterial,
 } from "../../../shared/canvas-color-swatches";
+import { resolveFixMethodForItem } from "../../../shared/sew-guide-geometry";
+import { sewGuideEdgeForFix } from "../../../shared/woven-taxonomy";
 import type { MaterialColorOption } from "../../../shared/materials";
 import type { DesignItemRecord } from "../../../shared/design";
 import type { PreviewRenderMode } from "../../../shared/canvas-ui";
@@ -16,6 +18,8 @@ interface LiteEditorBarProps {
 	item: DesignItemRecord;
 	previewMode: PreviewRenderMode;
 	onPreviewModeChange: (mode: PreviewRenderMode) => void;
+	showSewGuides?: boolean;
+	onShowSewGuidesChange?: (enabled: boolean) => void;
 	onBaseColorChange?: (hex: string) => void;
 	onBorderFrameChange?: (enabled: boolean) => void;
 	materialColors?: readonly MaterialColorOption[];
@@ -25,6 +29,8 @@ export function LiteEditorBar({
 	item,
 	previewMode,
 	onPreviewModeChange,
+	showSewGuides = false,
+	onShowSewGuidesChange,
 	onBaseColorChange,
 	onBorderFrameChange,
 	materialColors,
@@ -35,6 +41,11 @@ export function LiteEditorBar({
 		(item.materialType === "single_end_care_label" ? "#fafafa" : "#f5f2eb")
 	).toLowerCase();
 	const hasBorderFrame = Boolean(item.content.canvasVisual?.borderFrame);
+	const fixMethod = resolveFixMethodForItem(
+		item.materialType,
+		item.params.wovenTaxonomy?.fixMethod,
+	);
+	const hasSewing = sewGuideEdgeForFix(fixMethod) !== "none";
 	const mergedSwatches: { value: string; label: string }[] = [
 		...CANVAS_BASE_COLOR_SWATCHES,
 	];
@@ -70,6 +81,23 @@ export function LiteEditorBar({
 					</button>
 				))}
 			</div>
+
+			{previewMode === "sewn" && hasSewing && onShowSewGuidesChange ? (
+				<button
+					type="button"
+					data-toggle-sew-guides
+					aria-pressed={Boolean(showSewGuides)}
+					title="在实缝效果中叠加车缝禁印区与车缝位辅助线（默认关闭）"
+					onClick={() => onShowSewGuidesChange(!showSewGuides)}
+					className={`cursor-pointer rounded-[var(--radius-sm)] border px-2 py-0.5 text-[length:var(--text-mark)] transition-colors ${
+						showSewGuides
+							? "border-brick bg-brick/10 text-brick"
+							: "border-line bg-paper text-brown hover:border-brown"
+					}`}
+				>
+					车缝位辅助
+				</button>
+			) : null}
 
 			{onBaseColorChange ? (
 				<div className="flex flex-wrap items-center gap-1" role="group" aria-label="标面底色">

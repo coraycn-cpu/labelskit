@@ -26,6 +26,8 @@ export interface CanvasUiState {
 	showGrid: boolean;
 	/** 在每个物料旁显示成品宽×高(mm) 标注 */
 	showDimensions: boolean;
+	/** 实缝效果下是否叠加车缝位辅助区（默认关闭，保持实缝真实感） */
+	showSewGuides: boolean;
 	/** 轻量编辑预览模式 */
 	previewMode: PreviewRenderMode;
 	viewport: CanvasViewportState;
@@ -41,6 +43,7 @@ export const DEFAULT_CANVAS_UI: CanvasUiState = {
 	rightPanelOpen: true,
 	showGrid: false,
 	showDimensions: true,
+	showSewGuides: false,
 	previewMode: "sewn",
 	viewport: {
 		zoom: 1,

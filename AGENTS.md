@@ -8,3 +8,9 @@
 - Phase 1: home style library from `/api/catalog` mock seed (`src/worker/catalog/seed.ts`). Do not hardcode catalog rows in React components.
 - Shared catalog types: `src/shared/catalog.ts`.
 - Out of scope until later phases: full detail editor, canvas, quote, AI, payment, Cloudflare remote deploy.
+
+## Visual & Preview Verification Guardrails
+
+- Single source of truth for sewing geometry: `src/shared/sew-guide-geometry.ts` + `src/react-app/components/SewGuideOverlaySvg.tsx`. Never duplicate ad-hoc CSS margin-offset line hacks across preview surfaces.
+- Browser tests for UI or preview changes must assert `getBoundingClientRect()` geometric containment (strict inset where applicable), not only DOM `count()`, covering `/configure`, `/canvas`, and `/products/:slug`.
+- Live E2E verification on `https://www.labelskit.com` must inspect close-up screenshots of every affected preview state (`实缝效果` default, `车缝位辅助` ON, `规格线稿`) before reporting complete.

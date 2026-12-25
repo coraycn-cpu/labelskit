@@ -61,8 +61,13 @@ import {
 	primaryLogoImageParamKey,
 } from "../../../shared/item-definition";
 import { deriveEditableRegionMm, hasPrintableEditableRegion } from "../../../shared/canvas-editable-region";
+import {
+	computeSewGuideGeometryMm,
+	resolveFixMethodForItem,
+} from "../../../shared/sew-guide-geometry";
 import { sewGuideEdgeForFix } from "../../../shared/woven-taxonomy";
 import { suiteLayoutOffsetMm } from "../../lib/canvas-ui-storage";
+import { SewGuideOverlaySvg } from "../SewGuideOverlaySvg";
 import { TextStyleControls } from "./TextStyleControls";
 import { EditableRegionContent } from "./EditableRegionContent";
 
@@ -72,6 +77,8 @@ interface ViewportProps {
 	selectedItemId: string | null;
 	showGrid: boolean;
 	showDimensions: boolean;
+	/** 实缝效果下是否叠加车缝位辅助区 */
+	showSewGuides?: boolean;
 	zoom: number;
 	panX: number;
 	panY: number;
@@ -148,6 +155,7 @@ export function MmCanvasViewport({
 	selectedItemId,
 	showGrid,
 	showDimensions,
+	showSewGuides = false,
 	zoom,
 	panX,
 	panY,
@@ -858,6 +866,7 @@ export function MmCanvasViewport({
 										liteMode={liteMode}
 										previewMode={previewMode}
 										showDimensions={showDimensions}
+										showSewGuides={showSewGuides}
 										dimmed={dimmed}
 										onSelect={() => {
 											setLocalSelection(null);
@@ -1177,6 +1186,7 @@ function CanvasLabelItem({
 	liteMode,
 	previewMode,
 	showDimensions,
+	showSewGuides,
 	dimmed,
 	onSelect,
 	startSurfaceDrag,
@@ -1199,6 +1209,7 @@ function CanvasLabelItem({
 	liteMode: boolean;
 	previewMode: PreviewRenderMode;
 	showDimensions: boolean;
+	showSewGuides: boolean;
 	dimmed: boolean;
 	onSelect: () => void;
 	startSurfaceDrag: StartSurfaceDrag;
@@ -1215,6 +1226,18 @@ function CanvasLabelItem({
 	const h = p.finishedHeightMm;
 	const editableRegion = deriveEditableRegionMm(item.materialType, item.params);
 	const visual = item.content.canvasVisual ?? {};
+	const fixMethod = resolveFixMethodForItem(
+		item.materialType,
+		p.wovenTaxonomy?.fixMethod,
+	);
+	const sewGeom = computeSewGuideGeometryMm({
+		widthMm: w,
+		heightMm: h,
+		fixMethod,
+		foldBackMm: p.foldBackMm,
+		seamAllowanceMm: p.seamAllowanceMm,
+		sewGuideOffsetMm: p.sewGuideOffsetMm,
+	});
 
 	const printableRegion = hasPrintableEditableRegion(editableRegion, w, h);
 	const allowContentEdit = printableRegion && selected && (guidesEditable || liteMode);
@@ -1539,58 +1562,42 @@ function CanvasLabelItem({
 			) : null}
 			{showGuides && previewMode === "sewn" ? (
 				<>
-					{(() => {
-						const edge = sewGuideEdgeForFix(
-							p.wovenTaxonomy?.fixMethod ??
-								(item.materialType === "double_end_main_label"
-									? "double_end_sew"
-									: "top_sew"),
-						);
-						if (edge === "none") return null;
-						const offset = mmToPx(p.sewGuideOffsetMm);
-						const label = `车缝边偏移 ${Math.round(p.sewGuideOffsetMm * 10) / 10} mm`;
-						const drag = guidesEditable && (edge === "top" || edge === "bottom" || edge === "left" || edge === "right");
-						const handle = drag ? "sew" : undefined;
-						const lineClass = `absolute border-dashed ${darkLabel ? "border-paper/45" : "border-ink/25"} ${drag ? "" : "pointer-events-none"}`;
-						if (edge === "both_ends" || edge === "four") {
-							return (
-								<>
-									<div className={`${lineClass} pointer-events-none inset-y-1 -ml-2 w-4 border-l`} style={{ left: offset }} aria-hidden />
-									<div className={`${lineClass} pointer-events-none inset-y-1 -mr-2 w-4 border-r`} style={{ right: offset }} aria-hidden />
-									{edge === "four" ? (
-										<>
-											<div className={`${lineClass} pointer-events-none inset-x-1 -mt-2 h-4 border-t`} style={{ top: offset }} aria-hidden />
-											<div className={`${lineClass} pointer-events-none inset-x-1 -mb-2 h-4 border-b`} style={{ bottom: offset }} aria-hidden />
-										</>
-									) : null}
-								</>
-							);
-						}
-						if (edge === "left" || edge === "right") {
-							return (
-								<div
-									data-guide-handle={handle}
-									role={drag ? "slider" : undefined}
-									aria-label={label}
-									title={label}
-									onPointerDown={(e) => startGuideDrag(e, "sew")}
-									className={`${lineClass} inset-y-1 w-4 ${edge === "left" ? "-ml-2 border-l" : "-mr-2 border-r"} ${drag ? "cursor-col-resize" : ""}`}
-									style={edge === "left" ? { left: offset } : { right: offset }}
-								/>
-							);
-						}
-						return (
-							<div
-								data-guide-handle={handle}
-								role={drag ? "slider" : undefined}
-								aria-label={label}
-								title={label}
-								onPointerDown={(e) => startGuideDrag(e, "sew")}
-								className={`${lineClass} inset-x-1 h-4 ${edge === "bottom" ? "-mb-2 border-b" : "-mt-2 border-t"} ${drag ? "cursor-row-resize" : ""}`}
-								style={edge === "bottom" ? { bottom: offset } : { top: offset }}
-							/>
-						);
-					})()}
+					<SewGuideOverlaySvg
+						geometry={sewGeom}
+						widthMm={w}
+						heightMm={h}
+						pixelWidth={mmToPx(w)}
+						pixelHeight={mmToPx(h)}
+						darkSurface={darkLabel}
+						showSeamGuides={showSewGuides}
+					/>
+					{guidesEditable &&
+					(sewGeom.edge === "top" ||
+						sewGeom.edge === "bottom" ||
+						sewGeom.edge === "left" ||
+						sewGeom.edge === "right") ? (
+						<div
+							data-guide-handle="sew"
+							role="slider"
+							aria-label={`车缝边偏移 ${Math.round(sewGeom.stitchInsetMm * 10) / 10} mm`}
+							title={`车缝边偏移 ${Math.round(sewGeom.stitchInsetMm * 10) / 10} mm`}
+							onPointerDown={(e) => startGuideDrag(e, "sew")}
+							className={`absolute z-20 ${
+								sewGeom.edge === "left" || sewGeom.edge === "right"
+									? "inset-y-1 w-3 cursor-col-resize"
+									: "inset-x-1 h-3 cursor-row-resize"
+							}`}
+							style={
+								sewGeom.edge === "left"
+									? { left: mmToPx(sewGeom.stitchInsetMm), transform: "translateX(-50%)" }
+									: sewGeom.edge === "right"
+										? { right: mmToPx(sewGeom.stitchInsetMm), transform: "translateX(50%)" }
+										: sewGeom.edge === "bottom"
+											? { bottom: mmToPx(sewGeom.stitchInsetMm), transform: "translateY(50%)" }
+											: { top: mmToPx(sewGeom.stitchInsetMm), transform: "translateY(-50%)" }
+							}
+						/>
+					) : null}
 				</>
 			) : null}
 			{frameEditable ? (
