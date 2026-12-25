@@ -45,10 +45,11 @@ export function LiteEditorBar({
 					<button
 						key={id}
 						type="button"
-						className={`rounded-[var(--radius-sm)] px-2 py-1 ${
+						aria-pressed={previewMode === id}
+						className={`cursor-pointer rounded-[var(--radius-sm)] px-2.5 py-1 transition-colors ${
 							previewMode === id
 								? "bg-brick text-paper"
-								: "text-brown"
+								: "text-brown hover:text-ink"
 						}`}
 						onClick={() => onPreviewModeChange(id)}
 					>
