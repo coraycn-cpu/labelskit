@@ -1596,6 +1596,10 @@ test("browser: 视觉几何审计 — 车缝针迹与辅助线严格在标签内
 		assert.equal(await active.locator("[data-sew-stitch]").count(), 0);
 		assert.equal(await active.locator("[data-spec-fold-line]").count(), 2);
 		assert.equal((await active.locator("[data-editable-region-tag]").textContent())?.trim(), "可印区");
+		const legendText = await page.locator("[data-guide-legend]").first().innerText();
+		for (const term of ["不印制", "缝份", "缝迹", "折位", "可见高", "可印区"]) {
+			assert.ok(legendText.includes(term), `GuideLegend missing term: ${term} (got: ${legendText})`);
+		}
 		for (const side of ["left", "right"]) {
 			assertBoxStrictlyInside(
 				await active.locator(`[data-spec-seam-zone="${side}"]`).boundingBox(),

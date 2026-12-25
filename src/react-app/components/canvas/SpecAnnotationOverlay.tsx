@@ -6,6 +6,7 @@
 import { withParamDefaults } from "../../../shared/item-params";
 import type { DesignItemParams } from "../../../shared/design";
 import { CANVAS_PX_PER_MM } from "../../../shared/canvas-ui";
+import { GUIDE_COLORS } from "../../../shared/guide-legend";
 import {
 	computeFoldGuideGeometryMm,
 	computeSewGuideGeometryMm,
@@ -20,10 +21,10 @@ interface SpecAnnotationOverlayProps {
 	showExternalDimensions?: boolean;
 }
 
-const SPEC_RED = "#b91c1c";
-const FOLD_OCHRE = "#b88a44";
-const PIP_SLATE = "#5b6472";
-const GUIDE_GREY = "#9ca3af";
+const SPEC_RED = GUIDE_COLORS.seam.dim;
+const FOLD_AMBER = GUIDE_COLORS.fold.stroke;
+const PIP_SLATE = GUIDE_COLORS.pip.stroke;
+const GUIDE_GREY = GUIDE_COLORS.safeArea.stroke;
 
 /**
  * 规格线稿红色尺寸字：不用 var(--font-body)（DM Sans 未加载 100/200，会回落到 400 显粗）。
@@ -88,7 +89,7 @@ function dimArrowH(
 	x2: number,
 	label: string,
 	key: string,
-	color = SPEC_RED,
+	color: string = SPEC_RED,
 ) {
 	const mid = (x1 + x2) / 2;
 	return (
@@ -116,7 +117,7 @@ function dimArrowV(
 	label: string,
 	key: string,
 	labelSide: "left" | "right" = "right",
-	color = SPEC_RED,
+	color: string = SPEC_RED,
 ) {
 	const mid = (y1 + y2) / 2;
 	return (
@@ -295,7 +296,7 @@ export function SpecAnnotationOverlay({
 								mm(foldGeom.endFoldBackMm),
 								foldGeom.label,
 								"dim-fold",
-								FOLD_OCHRE,
+								FOLD_AMBER,
 							)
 						: dimArrowH(
 								foldArrowTopY,
@@ -303,7 +304,7 @@ export function SpecAnnotationOverlay({
 								pxW,
 								foldGeom.label,
 								"dim-fold",
-								FOLD_OCHRE,
+								FOLD_AMBER,
 							)
 					: null}
 
@@ -327,8 +328,8 @@ export function SpecAnnotationOverlay({
 						x2={pxW - 2}
 						y2={mm(sizePip)}
 						stroke={PIP_SLATE}
-						strokeWidth={0.8}
-						strokeDasharray="4 3"
+						strokeWidth={0.85}
+						strokeDasharray={GUIDE_COLORS.pip.dasharray}
 					/>
 				) : null}
 
@@ -340,7 +341,7 @@ export function SpecAnnotationOverlay({
 						y={mm(zone.y)}
 						width={mm(zone.width)}
 						height={mm(zone.height)}
-						fill="rgba(162, 79, 63, 0.11)"
+						fill={GUIDE_COLORS.seam.fill}
 					/>
 				))}
 				{sewGeom.seamBoundaryLines.map((line) => (
@@ -351,9 +352,9 @@ export function SpecAnnotationOverlay({
 						y1={mm(line.y1)}
 						x2={mm(line.x2)}
 						y2={mm(line.y2)}
-						stroke="#a24f3f"
-						strokeWidth={0.8}
-						strokeDasharray="3 2"
+						stroke={GUIDE_COLORS.seam.stroke}
+						strokeWidth={0.85}
+						strokeDasharray={GUIDE_COLORS.seam.dasharray}
 					/>
 				))}
 				{foldGeom.lines.map((line, idx) => (
@@ -364,9 +365,13 @@ export function SpecAnnotationOverlay({
 						y1={mm(line.y1)}
 						x2={mm(line.x2)}
 						y2={mm(line.y2)}
-						stroke={FOLD_OCHRE}
-						strokeWidth={line.kind === "fold_edge" ? 1.6 : 1.0}
-						strokeDasharray={line.kind === "fold_edge" ? "5 2.5" : "4 2.5"}
+						stroke={FOLD_AMBER}
+						strokeWidth={line.kind === "fold_edge" ? 1.6 : 1.05}
+						strokeDasharray={
+							line.kind === "fold_edge"
+								? GUIDE_COLORS.fold.dasharray
+								: GUIDE_COLORS.fold.creaseDasharray
+						}
 					/>
 				))}
 

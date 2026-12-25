@@ -76,6 +76,7 @@ import { ProjectQuotePanel } from "./ProjectQuotePanel";
 import { WorkOrderPreview } from "./WorkOrderPreview";
 import type { CanvasElementKey } from "../../../shared/canvas-element-layout";
 import { CanvasElementLayersPanel } from "./CanvasElementLayersPanel";
+import { GuideLegend } from "../GuideLegend";
 import { ItemContentDrawer } from "./ItemContentDrawer";
 import { CustomerSpecsDrawer } from "./CustomerSpecsDrawer";
 import { LiteEditorBar } from "./LiteEditorBar";
@@ -800,6 +801,9 @@ export function CanvasWorkbench({
 							}
 						/>
 					) : null}
+					<div className="border-t border-line bg-paper px-3 py-1.5">
+						<GuideLegend compact />
+					</div>
 					<p className="border-t border-line bg-linen/50 px-3 py-1.5 text-[length:var(--text-mark)] text-brown">
 						拖标名把手只调整工作区摆放；虚线框内可编辑内容。空格加拖动、中键或手形模式平移；成品尺寸、折位与缝位由模板锁定。
 					</p>

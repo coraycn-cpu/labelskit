@@ -48,10 +48,12 @@ import {
 	type InstallPlacement,
 	type WovenFoldMethod,
 } from "../../shared/woven-taxonomy";
+import { GUIDE_COLORS } from "../../shared/guide-legend";
 import {
 	computeFoldGuideGeometryMm,
 	computeSewGuideGeometryMm,
 } from "../../shared/sew-guide-geometry";
+import { GuideLegend } from "../components/GuideLegend";
 import { SewGuideOverlaySvg } from "../components/SewGuideOverlaySvg";
 import { CareSymbolSvg } from "../components/canvas/CareSymbolSvg";
 import { PresetIconGlyph } from "../components/canvas/PresetIconGlyph";
@@ -1844,10 +1846,10 @@ export function ConfigurePage() {
 												width={edW}
 												height={edH}
 												fill="none"
-												stroke={darkTheme ? "rgba(251,250,246,0.45)" : "#8c857b"}
-												strokeDasharray="3 2"
+												stroke={darkTheme ? GUIDE_COLORS.safeArea.strokeDark : GUIDE_COLORS.safeArea.stroke}
+												strokeDasharray={GUIDE_COLORS.safeArea.dasharray}
 												strokeWidth={0.9}
-												opacity={0.85}
+												opacity={0.9}
 											/>
 										) : null}
 										{foldGeom.lines.map((line, idx) => (
@@ -1858,10 +1860,14 @@ export function ConfigurePage() {
 												y1={padTop + line.y1 * schematicScale}
 												x2={padLeft + line.x2 * schematicScale}
 												y2={padTop + line.y2 * schematicScale}
-												stroke="#b88a44"
-												strokeDasharray={line.kind === "fold_edge" ? "5 2.5" : "4 2.5"}
+												stroke={darkTheme ? GUIDE_COLORS.fold.strokeDark : GUIDE_COLORS.fold.stroke}
+												strokeDasharray={
+													line.kind === "fold_edge"
+														? GUIDE_COLORS.fold.dasharray
+														: GUIDE_COLORS.fold.creaseDasharray
+												}
 												strokeWidth={line.kind === "fold_edge" ? 1.5 : 1.0}
-												opacity={0.9}
+												opacity={0.95}
 											/>
 										))}
 										{sewGeom.seamZones.map((zone) => (
@@ -1872,26 +1878,31 @@ export function ConfigurePage() {
 												y={padTop + zone.y * schematicScale}
 												width={zone.width * schematicScale}
 												height={zone.height * schematicScale}
-												fill={
-													darkTheme
-														? "rgba(218, 128, 108, 0.20)"
-														: "rgba(162, 79, 63, 0.13)"
-												}
+												fill={darkTheme ? GUIDE_COLORS.seam.fillDark : GUIDE_COLORS.seam.fill}
 											/>
 										))}
-										{sewGeom.seamBoundaryLines.map((line) => (
-											<line
-												key={`cfg-seam-line-${line.side}`}
-												data-sew-guide-line={line.side}
-												x1={padLeft + line.x1 * schematicScale}
-												y1={padTop + line.y1 * schematicScale}
-												x2={padLeft + line.x2 * schematicScale}
-												y2={padTop + line.y2 * schematicScale}
-												stroke={darkTheme ? "#e89b88" : "#a24f3f"}
-												strokeDasharray="3 2"
-												strokeWidth={0.9}
-											/>
-										))}
+										{sewGeom.seamBoundaryLines.map((line) => {
+											const isVert = Math.abs(line.x1 - line.x2) < 1e-6;
+											const isHoriz = Math.abs(line.y1 - line.y2) < 1e-6;
+											const capInset = 0.6;
+											const x1 = padLeft + line.x1 * schematicScale + (isHoriz ? capInset : 0);
+											const x2 = padLeft + line.x2 * schematicScale - (isHoriz ? capInset : 0);
+											const y1 = padTop + line.y1 * schematicScale + (isVert ? capInset : 0);
+											const y2 = padTop + line.y2 * schematicScale - (isVert ? capInset : 0);
+											return (
+												<line
+													key={`cfg-seam-line-${line.side}`}
+													data-sew-guide-line={line.side}
+													x1={x1}
+													y1={y1}
+													x2={x2}
+													y2={y2}
+													stroke={darkTheme ? GUIDE_COLORS.seam.strokeDark : GUIDE_COLORS.seam.stroke}
+													strokeDasharray={GUIDE_COLORS.seam.dasharray}
+													strokeWidth={0.95}
+												/>
+											);
+										})}
 										{showFrame && edW > 6 && edH > 6 ? (
 											<rect
 												data-schematic-frame
@@ -2088,6 +2099,11 @@ export function ConfigurePage() {
 									当前扣除折回/车缝位后可印区不足 6mm，请适当加大成品尺寸或减小缝份。
 								</p>
 							) : null}
+							<GuideLegend
+								compact
+								keys={previewMode === "physical" ? ["seam", "stitch"] : ["seam", "fold", "safeArea"]}
+								className="mt-3 justify-center"
+							/>
 						</div>
 
 						<div className="space-y-2 border-t border-line bg-white p-5">
