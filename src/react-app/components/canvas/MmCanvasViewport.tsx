@@ -66,7 +66,11 @@ import {
 	computeSewGuideGeometryMm,
 	resolveFixMethodForItem,
 } from "../../../shared/sew-guide-geometry";
-import { sewGuideEdgeForFix } from "../../../shared/woven-taxonomy";
+import {
+	LABEL_KIND_LABELS,
+	sewGuideEdgeForFix,
+} from "../../../shared/woven-taxonomy";
+import { suiteRoleFor } from "../../../shared/suite-roles";
 import { suiteLayoutOffsetMm } from "../../lib/canvas-ui-storage";
 import { SewGuideOverlaySvg } from "../SewGuideOverlaySvg";
 import { TextStyleControls } from "./TextStyleControls";
@@ -861,6 +865,7 @@ export function MmCanvasViewport({
 										productSpec={specFor(item.materialType)}
 										materials={materials}
 										selected={selected}
+										multiItem={items.length > 1}
 										showGuides={showGuides}
 										guidesEditable={cadEditable}
 										frameEditable={frameEditable}
@@ -1181,6 +1186,7 @@ function CanvasLabelItem({
 	productSpec,
 	materials,
 	selected,
+	multiItem,
 	showGuides,
 	guidesEditable,
 	frameEditable,
@@ -1204,6 +1210,7 @@ function CanvasLabelItem({
 	productSpec: ProductTypeSpec;
 	materials?: readonly MaterialRecord[];
 	selected: boolean;
+	multiItem: boolean;
 	showGuides: boolean;
 	guidesEditable: boolean;
 	frameEditable: boolean;
@@ -1406,27 +1413,49 @@ function CanvasLabelItem({
 		"absolute z-30 box-border h-2.5 w-2.5 border border-line/70 bg-paper";
 
 	const dimLabel = `${Number(w.toFixed(1))}×${Number(h.toFixed(1))} mm`;
+	const invZoom = Math.min(1.6, Math.max(1, 1 / Math.max(zoom, 0.25)));
+	const outlineWidthPx = multiItem ? Math.ceil(2 * invZoom) : 2;
+	const outlineOffsetPx = Math.min(3.5, (multiItem ? 2.5 : 1.5) * invZoom);
+	const selectedShadow = `0 ${6 * invZoom}px ${18 * invZoom}px -${4 * invZoom}px rgba(37, 36, 34, 0.22)`;
+	const composedBoxShadow =
+		selected && multiItem
+			? [labelBgStyle.boxShadow, selectedShadow].filter(Boolean).join(", ")
+			: labelBgStyle.boxShadow;
 
 	return (
 		<div className="relative">
 			{liteMode || frameEditable ? (
 				<div
-					data-item-move-handle
-					title={`拖动 ${item.name}`}
-					aria-hidden
-					className={`absolute right-0 top-full z-30 flex h-7 w-8 origin-top-right cursor-move select-none items-center justify-center border border-line bg-paper text-brown hover:bg-linen ${
-						previewMode === "spec" ? "rounded-sm" : "rounded-b-sm"
-					}`}
+					className="pointer-events-none absolute right-0 top-full z-30 flex origin-top-right items-center gap-1.5"
 					style={{
 						marginTop:
-							previewMode === "spec" ? (showDimensions ? 34 : 24) : 0,
+							previewMode === "spec" ? (showDimensions ? 36 : 24) : 8,
 						transform: `scale(${1 / Math.max(zoom, 0.01)})`,
 					}}
-					onPointerDown={startMoveDrag}
 				>
-					<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor">
-						<path d="M3 5.5h10M3 8h10M3 10.5h10" strokeLinecap="round" />
-					</svg>
+					{multiItem && selected ? (
+						<span
+							data-canvas-selected-badge
+							className="pointer-events-none whitespace-nowrap rounded-sm bg-brick px-1.5 py-1 text-[10px] font-medium leading-none text-paper shadow-sm"
+						>
+							当前选中 · {LABEL_KIND_LABELS[suiteRoleFor(item.materialType)]}
+						</span>
+					) : null}
+					<div
+						data-item-move-handle
+						title={`拖动 ${item.name}`}
+						aria-hidden
+						className={`pointer-events-auto flex h-7 w-8 cursor-move select-none items-center justify-center rounded-sm border transition-colors ${
+							selected
+								? "border-brick bg-brick text-paper shadow-sm hover:bg-brick/90"
+								: "border-line bg-paper/90 text-brown/70 hover:border-brown/60 hover:bg-linen hover:text-ink"
+						}`}
+						onPointerDown={startMoveDrag}
+					>
+						<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor">
+							<path d="M3 5.5h10M3 8h10M3 10.5h10" strokeLinecap="round" />
+						</svg>
+					</div>
 				</div>
 			) : null}
 		<div
@@ -1452,11 +1481,16 @@ function CanvasLabelItem({
 					if (!selected) onSelect();
 				}
 			}}
-			className={`relative isolate block border p-0 text-left ${selected ? "border-line/80 ring-1 ring-brick/20" : "cursor-pointer border-line/55 hover:border-line/75"} ${dimmed ? "opacity-40" : ""} ${visual.surfaceFinish === "哑膜" ? "shadow-inner" : ""} ${darkLabel ? "text-paper" : "text-ink"}`}
+			className={`relative isolate block border p-0 text-left ${selected ? "border-brick/75" : "cursor-pointer border-line/60 transition-opacity hover:border-brown/60 hover:opacity-100"} ${dimmed ? "opacity-40" : multiItem && !selected ? "opacity-75" : ""} ${visual.surfaceFinish === "哑膜" ? "shadow-inner" : ""} ${darkLabel ? "text-paper" : "text-ink"}`}
 			style={{
 				width: mmToPx(w),
 				height: mmToPx(h),
 				...labelBgStyle,
+				boxShadow: composedBoxShadow,
+				outline: selected
+					? `${outlineWidthPx}px solid var(--color-brick)`
+					: undefined,
+				outlineOffset: selected ? `${outlineOffsetPx}px` : undefined,
 				borderRadius: 0,
 				color: darkLabel ? "#f5f2eb" : undefined,
 			}}
@@ -1579,8 +1613,9 @@ function CanvasLabelItem({
 									color: darkLabel
 										? GUIDE_COLORS.safeArea.strokeDark
 										: GUIDE_COLORS.safeArea.stroke,
+									backgroundColor: labelBg,
 								}}
-								className="pointer-events-none absolute left-0.5 top-0 text-[7px] leading-tight"
+								className="pointer-events-none absolute -top-[4.5px] left-1 px-0.5 text-[6.5px] leading-none"
 							>
 								可印区
 							</span>
@@ -1714,7 +1749,6 @@ function CanvasLabelItem({
 					heightMm={editableRegion.height}
 					pxPerMm={pxPerMm}
 					editable={allowContentEdit}
-					showLayoutGuides={previewMode === "spec"}
 					logoImageUrl={previewImages.logoUrl}
 					darkSurface={darkLabel}
 					selectedElement={selectedCanvasElement}

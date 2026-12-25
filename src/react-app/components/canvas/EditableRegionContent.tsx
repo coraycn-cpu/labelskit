@@ -93,8 +93,6 @@ interface Props {
 	heightMm: number;
 	pxPerMm: number;
 	editable: boolean;
-	/** 洗标分区虚线等版式引导（规格线稿）；实缝效果下隐藏 */
-	showLayoutGuides?: boolean;
 	logoImageUrl?: string;
 	darkSurface?: boolean;
 	selectedElement: CanvasElementKey | null;
@@ -111,7 +109,6 @@ export function EditableRegionContent({
 	heightMm,
 	pxPerMm,
 	editable,
-	showLayoutGuides = false,
 	logoImageUrl,
 	darkSurface = false,
 	selectedElement,
@@ -311,7 +308,6 @@ export function EditableRegionContent({
 		return css;
 	}
 
-	const careLayout = mt === "single_end_care_label";
 	const elementVisibilityCtx = {
 		policy,
 		hasLogoImage,
@@ -422,25 +418,6 @@ export function EditableRegionContent({
 				>
 					部分内容超出安全区，印刷时可能被裁切。
 				</p>
-			) : null}
-			{careLayout && showLayoutGuides ? (
-				<>
-					<div
-						className="pointer-events-none absolute inset-x-1 border-t border-dashed border-line/40"
-						style={{ top: "25%" }}
-						aria-hidden
-					/>
-					<div
-						className="pointer-events-none absolute inset-x-1 border-t border-dashed border-line/40"
-						style={{ top: "50%" }}
-						aria-hidden
-					/>
-					<div
-						className="pointer-events-none absolute inset-x-1 border-t border-dashed border-line/40"
-						style={{ top: "75%" }}
-						aria-hidden
-					/>
-				</>
 			) : null}
 
 			{sortedKeys.map((key) => {

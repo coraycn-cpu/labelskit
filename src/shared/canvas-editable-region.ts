@@ -7,6 +7,7 @@ import type { MaterialType } from "./catalog";
 import { isSizeLabelType } from "./catalog";
 import type { DesignItemParams, EditableRegionMm } from "./design";
 import { withParamDefaults } from "./item-params";
+import { resolveFixMethodForItem } from "./sew-guide-geometry";
 import { sewGuideEdgeForFix } from "./woven-taxonomy";
 
 /** 用于 internal 文档与调试 */
@@ -68,11 +69,44 @@ export function deriveEditableRegionMm(
 		insetR = Math.max(insetR, fb);
 	}
 
+	const fixMethod = resolveFixMethodForItem(
+		materialType,
+		p.wovenTaxonomy?.fixMethod,
+	);
+	const edge = sewGuideEdgeForFix(fixMethod);
+
+	if (
+		edge !== "both_ends" &&
+		edge !== "none" &&
+		Number.isFinite(p.seamAllowanceMm) &&
+		(p.seamAllowanceMm ?? 0) > 0
+	) {
+		const rawSeam = p.seamAllowanceMm as number;
+		if (edge === "top") {
+			const d = Math.min(rawSeam, h * 0.4);
+			insetT = Math.max(insetT, d + (h - (d + 1) - insetB >= 4 ? 1 : 0));
+		} else if (edge === "bottom") {
+			const d = Math.min(rawSeam, h * 0.4);
+			insetB = Math.max(insetB, d + (h - insetT - (d + 1) >= 4 ? 1 : 0));
+		} else if (edge === "left") {
+			const d = Math.min(rawSeam, w * 0.4);
+			insetL = Math.max(insetL, d + (w - (d + 1) - insetR >= 4 ? 1 : 0));
+		} else if (edge === "right") {
+			const d = Math.min(rawSeam, w * 0.4);
+			insetR = Math.max(insetR, d + (w - insetL - (d + 1) >= 4 ? 1 : 0));
+		} else if (edge === "four") {
+			const dx = Math.min(rawSeam, w * 0.35);
+			const dy = Math.min(rawSeam, h * 0.35);
+			const padX = w - 2 * (dx + 1) >= 4 ? 1 : 0;
+			const padY = h - 2 * (dy + 1) >= 4 ? 1 : 0;
+			insetL = Math.max(insetL, dx + padX);
+			insetR = Math.max(insetR, dx + padX);
+			insetT = Math.max(insetT, dy + padY);
+			insetB = Math.max(insetB, dy + padY);
+		}
+	}
+
 	if (p.sewGuideOffsetMm > 0.5) {
-		const edge = sewGuideEdgeForFix(
-			p.wovenTaxonomy?.fixMethod ??
-				(materialType === "double_end_main_label" ? "double_end_sew" : "top_sew"),
-		);
 		const sewInset = p.sewGuideOffsetMm + 1;
 		if (edge === "bottom") insetB = Math.max(insetB, sewInset);
 		else if (edge === "left") insetL = Math.max(insetL, sewInset);
@@ -90,8 +124,13 @@ export function deriveEditableRegionMm(
 		}
 	}
 
-	if (isSizeLabelType(materialType) && (p.sizePipMm ?? 0) > 0) {
-		insetB = Math.max(insetB, p.sizePipMm ?? 0);
+	const pip = p.sizePipMm ?? 0;
+	if (isSizeLabelType(materialType) && pip > 0 && pip < h) {
+		const hiddenBottom = h - pip;
+		insetB = Math.max(
+			insetB,
+			hiddenBottom + (h - insetT - (hiddenBottom + 1) >= 4 ? 1 : 0),
+		);
 	}
 
 	const width = Math.max(0, w - insetL - insetR);

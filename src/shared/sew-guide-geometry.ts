@@ -388,8 +388,10 @@ export function computeFoldGuideGeometryMm(
 	}
 
 	const edge = sewGuideEdgeForFix(input.fixMethod);
-	const insetY = Math.min(0.6, h * 0.05);
-	const insetX = Math.min(0.6, w * 0.05);
+	const insetY = Math.min(0.25, h * 0.02);
+	const insetX = Math.min(0.25, w * 0.02);
+	const expandedH = Number((h * 2).toFixed(1));
+	const expandedW = Number((w * 2).toFixed(1));
 
 	if (edge === "top") {
 		return {
@@ -397,7 +399,10 @@ export function computeFoldGuideGeometryMm(
 			lines: [{ kind: "fold_edge", x1: edgePadX, y1: h - insetY, x2: w - edgePadX, y2: h - insetY }],
 			endFoldBackMm: 0,
 			foldedEdgeSide: "bottom",
-			label: foldMethod === "loop_fold" ? "底边环折" : "底边对折",
+			label:
+				foldMethod === "loop_fold"
+					? `底边环折（展开高 ${expandedH}mm）`
+					: `底边对折（展开高 ${expandedH}mm）`,
 		};
 	}
 	if (edge === "bottom") {
@@ -406,7 +411,10 @@ export function computeFoldGuideGeometryMm(
 			lines: [{ kind: "fold_edge", x1: edgePadX, y1: insetY, x2: w - edgePadX, y2: insetY }],
 			endFoldBackMm: 0,
 			foldedEdgeSide: "top",
-			label: foldMethod === "loop_fold" ? "顶边环折" : "顶边对折",
+			label:
+				foldMethod === "loop_fold"
+					? `顶边环折（展开高 ${expandedH}mm）`
+					: `顶边对折（展开高 ${expandedH}mm）`,
 		};
 	}
 	if (edge === "left") {
@@ -415,7 +423,10 @@ export function computeFoldGuideGeometryMm(
 			lines: [{ kind: "fold_edge", x1: w - insetX, y1: edgePadY, x2: w - insetX, y2: h - edgePadY }],
 			endFoldBackMm: 0,
 			foldedEdgeSide: "right",
-			label: foldMethod === "loop_fold" ? "右边环折" : "右边对折",
+			label:
+				foldMethod === "loop_fold"
+					? `右边环折（展开宽 ${expandedW}mm）`
+					: `右边对折（展开宽 ${expandedW}mm）`,
 		};
 	}
 	if (edge === "right") {
@@ -424,7 +435,10 @@ export function computeFoldGuideGeometryMm(
 			lines: [{ kind: "fold_edge", x1: insetX, y1: edgePadY, x2: insetX, y2: h - edgePadY }],
 			endFoldBackMm: 0,
 			foldedEdgeSide: "left",
-			label: foldMethod === "loop_fold" ? "左边环折" : "左边对折",
+			label:
+				foldMethod === "loop_fold"
+					? `左边环折（展开宽 ${expandedW}mm）`
+					: `左边对折（展开宽 ${expandedW}mm）`,
 		};
 	}
 

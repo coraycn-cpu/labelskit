@@ -198,8 +198,8 @@ describe("computeFoldGuideGeometryMm", () => {
 			fixMethod: "top_sew",
 		});
 		expect(centerFinished.foldedEdgeSide).toBe("bottom");
-		expect(centerFinished.label).toBe("底边对折");
-		expect(centerFinished.lines[0]?.y1).toBeGreaterThan(55);
+		expect(centerFinished.label).toBe("底边对折（展开高 120mm）");
+		expect(centerFinished.lines[0]?.y1).toBeGreaterThan(59);
 		expect(centerFinished.lines[0]?.y1).toBeLessThan(60);
 
 		// loop_fold expanded draws horizontal center crease at h/2
@@ -216,3 +216,61 @@ describe("computeFoldGuideGeometryMm", () => {
 	});
 });
 
+describe("deriveEditableRegionMm seam and sizePip clearance", () => {
+	test("care label editable region clears top seam allowance", async () => {
+		const { deriveEditableRegionMm } = await import("../src/shared/canvas-editable-region");
+		const region = deriveEditableRegionMm("single_end_care_label", {
+			materialType: "single_end_care_label",
+			finishedWidthMm: 40,
+			finishedHeightMm: 60,
+			foldMethod: "中心折",
+			sewPlacement: "侧缝 · 上边车缝",
+			seamAllowanceMm: 8,
+			safetyInsetMm: 3,
+			sewGuideOffsetMm: 0,
+			expandedWidthMm: 40,
+			expandedHeightMm: 120,
+			foldLineRatio: 0.5,
+			material: "涤纶缎面洗标带",
+			quantity: 50,
+			moq: 50,
+			leadTimeDaysMin: 7,
+			leadTimeDaysMax: 12,
+		});
+		expect(region.top).toBeGreaterThanOrEqual(8);
+		expect(region.top).toBeCloseTo(9, 3);
+		expect(region.height).toBeGreaterThanOrEqual(45);
+		expect(region.height).toBeCloseTo(48, 3);
+	});
+
+	test("size label editable region sits cleanly between top seam allowance and sizePip visible height", async () => {
+		const { deriveEditableRegionMm } = await import("../src/shared/canvas-editable-region");
+		for (const [w, h] of [
+			[15, 25],
+			[18, 35],
+		] as const) {
+			const region = deriveEditableRegionMm("single_end_size_label", {
+				materialType: "single_end_size_label",
+				finishedWidthMm: w,
+				finishedHeightMm: h,
+				foldMethod: "直切",
+				sewPlacement: "后领偏左 · 上边车缝",
+				seamAllowanceMm: 3,
+				sizePipMm: 18,
+				safetyInsetMm: 3,
+				sewGuideOffsetMm: 0,
+				expandedWidthMm: w,
+				expandedHeightMm: h,
+				foldLineRatio: 0.5,
+				material: "缎面标签",
+				quantity: 50,
+				moq: 50,
+				leadTimeDaysMin: 7,
+				leadTimeDaysMax: 12,
+			});
+			expect(region.top).toBeGreaterThanOrEqual(3);
+			expect(region.top + region.height).toBeLessThanOrEqual(18);
+			expect(region.height).toBeGreaterThanOrEqual(12);
+		}
+	});
+});

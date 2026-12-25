@@ -180,12 +180,9 @@ export function SpecAnnotationOverlay({
 
 	const seamLabel = seam > 0 ? `缝份 ${seam}mm` : "";
 	const pipLabel = sizePip > 0 ? `可见高 ${sizePip}mm` : "";
-	const bottomCaption = [
-		p.sewPlacement ? `车缝：${p.sewPlacement}` : "",
-		foldGeom.label,
-	]
-		.filter(Boolean)
-		.join(" · ");
+	const sewCaption = p.sewPlacement ? `车缝：${p.sewPlacement}` : "";
+	const foldCaption = foldGeom.label;
+	const hasBottomCaption = Boolean(sewCaption || foldCaption);
 
 	/** 尺寸/折位/可见高标注仅一条路径：标外箭头 + SpecDimText；关「尺寸」时全部隐藏，保留标内引导线。 */
 	const showDimLabels = showExternalDimensions;
@@ -375,7 +372,7 @@ export function SpecAnnotationOverlay({
 					/>
 				))}
 
-				{bottomCaption ? (
+				{hasBottomCaption ? (
 					<text
 						data-spec-bottom-caption
 						x={pxW / 2}
@@ -384,7 +381,9 @@ export function SpecAnnotationOverlay({
 						fill="#6b7280"
 						style={{ fontSize: 8 }}
 					>
-						{bottomCaption}
+						{sewCaption ? <tspan>{sewCaption}</tspan> : null}
+						{sewCaption && foldCaption ? <tspan>{" · "}</tspan> : null}
+						{foldCaption ? <tspan fill={FOLD_AMBER}>{foldCaption}</tspan> : null}
 					</text>
 				) : null}
 
