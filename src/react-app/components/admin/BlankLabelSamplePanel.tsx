@@ -1,9 +1,18 @@
 import { useEffect, useState } from "react";
 import { physicalCaseAssetKeyFromSpec } from "../../../shared/blank-label";
 import {
-	applySampleAnalysis, sampleFabricLabel, sampleFindingDisplay, sampleReferenceIconOptions,
-	SAMPLE_FINDING_LABELS, SAMPLE_TEXT_LIMIT,
-	type SampleAnalysisResult, type SampleDraftGuard, type SampleFindingKey, type SampleReference,
+	applySampleAnalysis,
+	detectSampleReferenceMismatch,
+	extractSampleAssetFileName,
+	sampleFabricLabel,
+	sampleFindingDisplay,
+	sampleReferenceIconOptions,
+	SAMPLE_FINDING_LABELS,
+	SAMPLE_TEXT_LIMIT,
+	type SampleAnalysisResult,
+	type SampleDraftGuard,
+	type SampleFindingKey,
+	type SampleReference,
 } from "../../../shared/sample-analysis";
 import { resolveWovenTaxonomyFromSpec } from "../../../shared/sewing-spec";
 import type { ProductTemplateRecord } from "../../../shared/template-admin";
@@ -12,7 +21,7 @@ import { analyzeAdminBlankLabelSample, explainAdminError, fetchAdminBlankLabelSa
 
 const findingKeys = Object.keys(SAMPLE_FINDING_LABELS) as SampleFindingKey[];
 const sourceLabels = { visible: "图中可见", ocr: "图中文字 / 标注", inferred: "推断，需核对" } as const;
-const buttonClass = "rounded-[var(--radius-sm)] border border-line bg-paper px-3 py-1.5 text-brown disabled:opacity-50";
+const buttonClass = "cursor-pointer rounded-[var(--radius-sm)] border border-line bg-paper px-3 py-1.5 text-[length:var(--text-mark)] text-brown hover:border-brown disabled:opacity-50";
 
 function currentValue(key: SampleFindingKey, template: ProductTemplateRecord): string {
 	const spec = template.sewingSpec;
@@ -36,20 +45,33 @@ interface Props {
 	template: ProductTemplateRecord;
 	busy: boolean;
 	onUpload: (file: File) => void;
+	onRemove?: () => void;
+	duplicateFileTemplates?: string[];
+	stepLabel?: string;
 	onApply: (patch: Partial<ProductTemplateRecord>, guard: SampleDraftGuard) => void;
 }
 
-export function BlankLabelSamplePanel({ template, busy, onUpload, onApply }: Props) {
+export function BlankLabelSamplePanel({
+	template,
+	busy,
+	onUpload,
+	onRemove,
+	duplicateFileTemplates,
+	stepLabel = "01 · 实物案例图与 AI 识别",
+	onApply,
+}: Props) {
 	const [loading, setLoading] = useState(false);
 	const [result, setResult] = useState<SampleAnalysisResult | null>(null);
 	const [notice, setNotice] = useState("");
 	const [preview, setPreview] = useState<string | null>(null);
 	const [previewError, setPreviewError] = useState("");
 	const assetKey = physicalCaseAssetKeyFromSpec(template.sewingSpec);
+	const assetFileName = extractSampleAssetFileName(assetKey);
 	const isDraft = template.status === "draft";
 	const taxonomy = resolveWovenTaxonomyFromSpec(template.materialType, template.sewingSpec);
 	const reference = template.sewingSpec.sampleReference;
 	const staleReference = Boolean(reference && reference.assetKey !== assetKey);
+	const mismatchWarning = detectSampleReferenceMismatch(taxonomy.labelKind, reference);
 	const fabric = sampleFabricLabel(reference?.composition);
 
 	useEffect(() => {
@@ -109,38 +131,115 @@ export function BlankLabelSamplePanel({ template, busy, onUpload, onApply }: Pro
 	));
 
 	return (
-		<section className="space-y-3 border border-line bg-linen/30 p-4" aria-label="实物案例图与 AI 解析">
-			<h2 className="font-display text-lg text-ink">实物案例图</h2>
+		<section
+			className="space-y-3 rounded-[var(--radius-sm)] border border-line bg-linen/20 p-4"
+			aria-label="实物案例图与 AI 解析"
+		>
+			<div className="flex flex-wrap items-center justify-between gap-2">
+				<h2 className="text-[length:var(--text-mark)] font-medium text-ochre">
+					{stepLabel}
+				</h2>
+				<span
+					className={`rounded-[var(--radius-sm)] border px-2 py-0.5 text-[11px] ${
+						mismatchWarning
+							? "border-brick/50 bg-brick/10 text-brick"
+							: assetKey
+								? "border-moss/40 bg-moss/10 text-moss"
+								: "border-ochre/40 bg-ai text-ochre"
+					}`}
+				>
+					{mismatchWarning ? "实图与标种不符" : assetKey ? "已上传实图" : "缺实图（发布必填）"}
+				</span>
+			</div>
 			<p className="text-[length:var(--text-mark)] text-brown">
 				发布后详情与画板会展示参考图；它不是画布图层或生产稿。发布检查要求已上传。
 			</p>
-			{preview ? (
-				<img src={preview} alt="实物案例" onError={() => setPreviewError("无法预览此图片，可重新上传 JPG 或 PNG。")}
-					className="max-h-48 rounded-[var(--radius-sm)] border border-line object-contain" />
-			) : <p className="text-[length:var(--text-mark)] text-ochre">{assetKey ? !previewError && "加载实物图…" : "尚未上传"}</p>}
-			{previewError && <p role="status" className="text-sm text-brown">{previewError}</p>}
-			<div className="flex flex-wrap gap-2">
-				<label className={`inline-flex cursor-pointer ${buttonClass}`}>
-					{assetKey ? "更换图片" : "上传实物案例"}
-					<input type="file" accept="image/*" className="sr-only" disabled={busy || loading}
-						onChange={(e) => {
-							const file = e.target.files?.[0];
-							e.target.value = "";
-							if (file) onUpload(file);
-						}} />
-				</label>
-				{isDraft && (
-					<button type="button" className={buttonClass} disabled={!assetKey || busy || loading}
-						onClick={() => void analyze()}>
-						{loading ? "正在解析…" : result || notice ? "重新解析" : "AI 自动解析"}
-					</button>
-				)}
-			</div>
-			{isDraft && (
-				<p className="text-[length:var(--text-meta)] text-brown">
-					AI 支持 4 MB 以内 JPG / PNG。没有明确毫米标注、折位被遮挡或未拍到成衣安装位置时，请人工核对；不以标签外观判断成衣纤维成分。
+			{mismatchWarning ? (
+				<p
+					role="alert"
+					data-sample-kind-mismatch=""
+					className="rounded-[var(--radius-sm)] border border-brick/40 bg-paper px-3 py-2 text-[length:var(--text-mark)] text-brick"
+				>
+					{mismatchWarning}
 				</p>
-			)}
+			) : null}
+			{duplicateFileTemplates && duplicateFileTemplates.length > 0 ? (
+				<p
+					role="status"
+					data-sample-duplicate-warning=""
+					className="rounded-[var(--radius-sm)] border border-ochre/40 bg-ai px-3 py-2 text-[length:var(--text-mark)] text-brown"
+				>
+					提醒：以下模板使用了相同文件名的实物案例图（{duplicateFileTemplates.join("、")}），请确认没有误传重复图片。
+				</p>
+			) : null}
+			<div className="flex flex-wrap items-start gap-4">
+				{preview ? (
+					<div className="space-y-1">
+						<img
+							src={preview}
+							alt="实物案例"
+							onError={() => setPreviewError("无法预览此图片，可重新上传 JPG 或 PNG。")}
+							className="max-h-40 rounded-[var(--radius-sm)] border border-line bg-paper object-contain"
+						/>
+						{assetFileName ? (
+							<p
+								data-sample-file-name=""
+								className="max-w-[14rem] truncate text-[11px] text-brown"
+								title={assetFileName}
+							>
+								文件：{assetFileName}
+							</p>
+						) : null}
+					</div>
+				) : (
+					<div className="flex h-24 w-32 items-center justify-center rounded-[var(--radius-sm)] border border-dashed border-line bg-paper px-2 text-center text-[length:var(--text-mark)] text-ochre">
+						{assetKey ? (!previewError ? "加载实物图…" : "预览失败") : "尚未上传"}
+					</div>
+				)}
+				<div className="min-w-0 flex-1 space-y-2">
+					{previewError && <p role="status" className="text-sm text-brown">{previewError}</p>}
+					<div className="flex flex-wrap gap-2">
+						<label className={`inline-flex ${buttonClass}`}>
+							{assetKey ? "更换图片" : "上传实物案例"}
+							<input type="file" accept="image/*" className="sr-only" disabled={busy || loading}
+								onChange={(e) => {
+									const file = e.target.files?.[0];
+									e.target.value = "";
+									if (file) onUpload(file);
+								}} />
+						</label>
+						{assetKey && onRemove ? (
+							<button
+								type="button"
+								className="cursor-pointer rounded-[var(--radius-sm)] border border-brick/40 bg-paper px-3 py-1.5 text-[length:var(--text-mark)] text-brick hover:bg-brick/5 disabled:opacity-50"
+								disabled={busy || loading}
+								onClick={() => {
+									if (window.confirm("移除当前实物案例图并清空关联的样片参考记录？")) {
+										onRemove();
+									}
+								}}
+							>
+								移除图片
+							</button>
+						) : null}
+						{isDraft && (
+							<button type="button" className={buttonClass} disabled={!assetKey || busy || loading}
+								onClick={() => void analyze()}>
+								{loading ? "正在解析…" : result || notice ? "重新解析" : "AI 自动解析"}
+							</button>
+						)}
+					</div>
+					{isDraft ? (
+						<p className="text-[length:var(--text-meta)] text-brown">
+							AI 支持 4 MB 以内 JPG / PNG。没有明确毫米标注、折位被遮挡或未拍到成衣安装位置时，请人工核对；不以标签外观判断成衣纤维成分。
+						</p>
+					) : (
+						<p className="text-[length:var(--text-meta)] text-brown">
+							当前模板已发布：可直接更换或移除实物图；如需使用「AI 自动解析」或编辑样片内容参考，请先点击顶部「下架」转为草稿。
+						</p>
+					)}
+				</div>
+			</div>
 			{notice && <p role="status" className="text-sm text-brown">{notice}</p>}
 			{result && resultPatch && (
 				<div className="space-y-2 border border-line bg-paper p-3 text-sm text-ink">

@@ -659,6 +659,9 @@ export async function uploadBlankLabelPhysicalCaseImage(
 			[BLANK_LABEL_PHYSICAL_CASE_SLOT]: assetKey,
 		},
 	};
+	if (row.status === "published") {
+		delete nextSpec.sampleReference;
+	}
 	const [saved] = await db
 		.update(schema.productTemplates)
 		.set({
@@ -675,6 +678,40 @@ export async function uploadBlankLabelPhysicalCaseImage(
 		await env.FILES.delete(assetKey).catch(() => undefined);
 		throw new Error("sample_draft_changed");
 	}
+	invalidatePublishedCatalogCache();
+	const updated = await getAdminTemplate(db, templateId);
+	if (!updated) throw new Error("template_not_found");
+	return updated;
+}
+
+export async function clearBlankLabelPhysicalCaseImage(
+	db: Db,
+	templateId: string,
+): Promise<ProductTemplateRecord> {
+	await ensureCatalogReady(db);
+	const row = await db
+		.select()
+		.from(schema.productTemplates)
+		.where(eq(schema.productTemplates.id, templateId))
+		.get();
+	if (!row) throw new Error("template_not_found");
+	const materialType = migrateLegacyMaterialType(row.materialType);
+	const sewing = parseSewingSpec(row.sewingSpecJson, materialType, row);
+	const diagramAssetKeys = { ...sewing.diagramAssetKeys };
+	delete diagramAssetKeys[BLANK_LABEL_PHYSICAL_CASE_SLOT];
+	const nextSpec: TemplateSewingSpecValues = {
+		...sewing,
+		diagramAssetKeys,
+	};
+	// Preserve publicSampleAssetKeys so existing customer projects keep reading published references.
+	delete nextSpec.sampleReference;
+	await db
+		.update(schema.productTemplates)
+		.set({
+			sewingSpecJson: JSON.stringify(nextSpec),
+			updatedAt: new Date(),
+		})
+		.where(eq(schema.productTemplates.id, templateId));
 	invalidatePublishedCatalogCache();
 	const updated = await getAdminTemplate(db, templateId);
 	if (!updated) throw new Error("template_not_found");

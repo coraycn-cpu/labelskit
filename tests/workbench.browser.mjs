@@ -354,16 +354,34 @@ test("主唛保存未返回时在工作台补两标并刷新，仍保留原稿",
 });
 
 test("两端折的模板规格待核实：画布提示，工单只阻止该件下载", async () => {
-	const initial = await worker.dispatchFetch(`${origin}/api/projects/from-selection`, {
-		method: "POST",
-		headers: { "Content-Type": "application/json" },
-		body: JSON.stringify({ items: ["tpl-double-end-main-minimal", "tpl-size-sport", "tpl-care-natural"]
-			.map((styleId) => ({ styleId })) }),
+	await worker.dispatchFetch(`${origin}/api/catalog`);
+	const tplUrl = `${origin}/api/admin/templates/tpl-double-end-main-minimal`;
+	const { template: original } = await (await worker.dispatchFetch(tplUrl, { headers: adminHeaders })).json();
+	const overrideRes = await worker.dispatchFetch(tplUrl, {
+		method: "PATCH",
+		headers: { "Content-Type": "application/json", ...adminHeaders },
+		body: JSON.stringify({
+			defaultSize: "12×50mm",
+			sewingSpec: {
+				...original.sewingSpec,
+				finishedWidthMm: 12,
+				finishedHeightMm: 50,
+				foldBackMm: 6,
+				sizePresets: [{ label: "12×50", widthMm: 12, heightMm: 50 }],
+			},
+		}),
 	});
-	assert.equal(initial.status, 201);
-	const { project } = await initial.json();
+	assert.equal(overrideRes.status, 200);
 	const page = await newPage();
 	try {
+		const initial = await worker.dispatchFetch(`${origin}/api/projects/from-selection`, {
+			method: "POST",
+			headers: { "Content-Type": "application/json" },
+			body: JSON.stringify({ items: ["tpl-double-end-main-minimal", "tpl-size-sport", "tpl-care-natural"]
+				.map((styleId) => ({ styleId })) }),
+		});
+		assert.equal(initial.status, 201);
+		const { project } = await initial.json();
 		await page.goto(`${origin}/canvas?projectId=${project.id}`);
 		await page.getByText("当前模板不能确认这件物料的正面可印区。", { exact: false }).waitFor();
 		await page.getByRole("button", { name: "预览生产工单" }).click();
@@ -374,6 +392,14 @@ test("两端折的模板规格待核实：画布提示，工单只阻止该件�
 		await page.getByText("下载工厂稿 SVG 前，请在元素面板填写本洗标的实际成分。").waitFor();
 		assert.deepEqual(pageErrors, []);
 	} finally {
+		await worker.dispatchFetch(tplUrl, {
+			method: "PATCH",
+			headers: { "Content-Type": "application/json", ...adminHeaders },
+			body: JSON.stringify({
+				defaultSize: original.defaultSize,
+				sewingSpec: original.sewingSpec,
+			}),
+		});
 		await page.close();
 	}
 });
@@ -740,7 +766,7 @@ test("快速配置单标（100件+暗底+副标+上传图+自由文字+改底色
 		const svgRes = await worker.dispatchFetch(`${origin}/api/projects/${projectId}/items/${itemId}/artwork.svg`);
 		assert.equal(svgRes.status, 200);
 		const svg = await svgRes.text();
-		assert.match(svg, /width="50mm" height="20mm"/);
+		assert.match(svg, /width="50mm" height="18mm"/);
 		assert.match(svg, /CANVAS AUDIT/);
 		assert.match(svg, /EST\. 2026/);
 		assert.match(svg, /100% ORGANIC/);
@@ -1685,6 +1711,10 @@ test("browser: 视觉几何审计 — 车缝针迹与辅助线严格在标签内
 		const detailSurface = page.locator("[data-detail-preview-surface]");
 		await detailSurface.waitFor();
 		const detailBox = await detailSurface.boundingBox();
+		assert.ok(
+			Math.max(detailBox.width, detailBox.height) >= 140,
+			`expected readable detail preview >= 140px, got ${detailBox.width}x${detailBox.height}`,
+		);
 		const detailStitches = detailSurface.locator("[data-sew-stitch]");
 		const detailStitchCount = await detailStitches.count();
 		if (detailStitchCount > 0) {
@@ -1868,6 +1898,111 @@ test("browser: 多标三件套规格线稿全开、码标可见高不重叠、�
 			(await surface.locator("[data-canvas-selected-badge]").textContent()) ?? "",
 			/当前选中 · 洗水标/,
 		);
+
+		assert.deepEqual(pageErrors, []);
+	} finally {
+		await page.close();
+	}
+});
+
+test("browser: 后台空白标上传顺序、实缝与规格线稿比例一致、辅助线几何包含与移除实图", { timeout: 45_000 }, async () => {
+	const png1x1 = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACklEQVR4nGNgAAIAAAUAAen63NgAAAAASUVORK5CYII=", "base64");
+	const page = await newPage();
+	const pageErrors = [];
+	page.on("pageerror", (err) => pageErrors.push(err.message));
+	try {
+		await page.goto(`${origin}/admin`);
+		await page.getByLabel("管理口令").fill(adminToken);
+		await page.getByRole("button", { name: "进入后台" }).click();
+		await page.getByRole("button", { name: "新建空白标", exact: true }).click();
+		await page.getByLabel("新空白标名称").fill("横版主唛一致性测试");
+		await page.getByRole("button", { name: "确认创建", exact: true }).click();
+		await page.getByText("已创建草稿空白标", { exact: true }).waitFor();
+
+		// 1. 01 实物案例图位于 02 标种分类上方
+		const sampleBox = await page.getByRole("region", { name: "实物案例图与 AI 解析" }).boundingBox();
+		const taxonomyBox = await page.getByText("02 · 标种、材质与工艺配置").boundingBox();
+		assert.ok(sampleBox && taxonomyBox && sampleBox.y < taxonomyBox.y, "expected sample upload above taxonomy section");
+
+		// 2. 默认主唛为横版 50×18 且正面可印区有效
+		assert.equal(await page.getByLabel("成品宽 (mm)").inputValue(), "50");
+		assert.equal(await page.getByLabel("成品高 (mm)").inputValue(), "18");
+		assert.match((await page.locator("[data-admin-printable-status]").textContent()) ?? "", /当前正面可印区/);
+
+		// 3. 实缝效果：横版、针迹严格在内，开启车缝位辅助后仅显示禁印区
+		const sewnPreview = page.locator("[data-admin-sewn-preview]");
+		await sewnPreview.waitFor();
+		assert.equal(await sewnPreview.getAttribute("data-printable"), "true");
+		const sewnBox = await sewnPreview.boundingBox();
+		assert.ok(sewnBox.width > sewnBox.height, `expected landscape main sewn preview, got ${sewnBox.width}x${sewnBox.height}`);
+		const sewnRatio = sewnBox.width / sewnBox.height;
+		assert.equal(await sewnPreview.locator("[data-sew-stitch]").count(), 2);
+		for (const side of ["left", "right"]) {
+			assertBoxStrictlyInside(
+				await sewnPreview.locator(`[data-sew-stitch="${side}"]`).boundingBox(),
+				sewnBox,
+				`admin sewn stitch:${side}`,
+				1,
+				0,
+			);
+		}
+		await page.locator("[data-admin-toggle-sew-guides]").click();
+		assert.equal(await sewnPreview.locator("[data-sew-stitch]").count(), 0);
+		assert.equal(await sewnPreview.locator("[data-sew-guide-zone]").count(), 2);
+		for (const side of ["left", "right"]) {
+			assertBoxStrictlyInside(
+				await sewnPreview.locator(`[data-sew-guide-zone="${side}"]`).boundingBox(),
+				sewnBox,
+				`admin sewn zone:${side}`,
+			);
+		}
+
+		// 4. 规格线稿：与实缝比例一致、无重复针迹线、safeArea 严格在轮廓内未被裁剪
+		await page.getByRole("button", { name: "规格线稿", exact: true }).click();
+		const specBody = page.locator("[data-spec-label-body]");
+		await specBody.waitFor();
+		const specBodyBox = await specBody.boundingBox();
+		assert.ok(specBodyBox.width > specBodyBox.height, `expected landscape spec preview, got ${specBodyBox.width}x${specBodyBox.height}`);
+		const specRatio = specBodyBox.width / specBodyBox.height;
+		assert.ok(
+			Math.abs(specRatio - sewnRatio) / sewnRatio < 0.05,
+			`sewn ratio ${sewnRatio.toFixed(2)} != spec ratio ${specRatio.toFixed(2)}`,
+		);
+		assert.equal(await page.locator("[data-blank-preview] [data-sew-stitch]").count(), 0);
+		assertBoxStrictlyInside(
+			await page.locator("[data-spec-safe-area]").boundingBox(),
+			specBodyBox,
+			"admin spec safeArea inside body",
+		);
+
+		// 5. 切换为洗水标并套用推荐尺寸 -> 两边同步变为竖版且比例一致
+		await page.getByLabel("1. 标种").selectOption("care");
+		await page.getByRole("button", { name: "套用当前标种推荐尺寸" }).click();
+		await page.waitForFunction(() => document.querySelector("[data-blank-preview]")?.getAttribute("data-height") === "60");
+		const careSpecBox = await page.locator("[data-spec-label-body]").boundingBox();
+		assert.ok(careSpecBox.height > careSpecBox.width, `expected portrait care spec preview, got ${careSpecBox.width}x${careSpecBox.height}`);
+		await page.getByRole("button", { name: "实缝效果", exact: true }).click();
+		const careSewnBox = await page.locator("[data-admin-sewn-preview]").boundingBox();
+		assert.ok(careSewnBox.height > careSewnBox.width, `expected portrait care sewn preview, got ${careSewnBox.width}x${careSewnBox.height}`);
+		const careSpecRatio = careSpecBox.width / careSpecBox.height;
+		const careSewnRatio = careSewnBox.width / careSewnBox.height;
+		assert.ok(
+			Math.abs(careSpecRatio - careSewnRatio) / careSewnRatio < 0.05,
+			`care sewn ratio ${careSewnRatio.toFixed(2)} != spec ratio ${careSpecRatio.toFixed(2)}`,
+		);
+
+		// 6. 上传并移除实物案例图，显示文件名并可恢复尚未上传
+		await page.getByLabel("上传实物案例").setInputFiles({
+			name: "verify-care-sample.png",
+			mimeType: "image/png",
+			buffer: png1x1,
+		});
+		await page.getByText("已上传实物案例图", { exact: true }).waitFor();
+		assert.match((await page.locator("[data-sample-file-name]").textContent()) ?? "", /verify-care-sample\.png/);
+		page.once("dialog", (dialog) => dialog.accept());
+		await page.getByRole("button", { name: "移除图片", exact: true }).click();
+		await page.getByText("已移除实物案例图", { exact: true }).waitFor();
+		await page.getByText("尚未上传", { exact: true }).waitFor();
 
 		assert.deepEqual(pageErrors, []);
 	} finally {

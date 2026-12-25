@@ -123,6 +123,8 @@ export function TemplatePicker({
 								materialId: style.materialId,
 								materialName: style.defaultMaterial,
 							})}
+							fixMethod={style.wovenTaxonomy?.fixMethod}
+							sizeLabel={style.defaultSize}
 						/>
 						<div className="space-y-1 px-3 py-2 text-[length:var(--text-meta)] text-brown">
 							<p className="font-medium text-ink">{style.name}</p>

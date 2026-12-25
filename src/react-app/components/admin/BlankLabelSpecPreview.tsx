@@ -67,10 +67,27 @@ export function BlankLabelSpecPreview({ template }: BlankLabelSpecPreviewProps) 
 			)
 		: model.foldLines;
 	const labelOriginPx = { x: padL, y: padT };
+	const clampedFold =
+		model.foldBands.length > 0 &&
+		model.foldBackMm > (model.foldBands[0]?.w ?? 0) + 0.05;
+	const firstSeamZone = model.seamZones[0];
+	const effectiveSeamDepth = firstSeamZone
+		? Math.min(firstSeamZone.w, firstSeamZone.h)
+		: 0;
+	const clampedSeam =
+		Boolean(firstSeamZone) &&
+		model.seamAllowanceMm > effectiveSeamDepth + 0.05;
+	const hasClampWarning = clampedFold || clampedSeam;
+	const legendKeys: Array<"seam" | "fold" | "pip" | "safeArea"> = [
+		"seam",
+		"fold",
+		...(model.sizePipMm > 0 ? (["pip"] as const) : []),
+		"safeArea",
+	];
 
 	return (
 		<div
-			className="sm:col-span-2 space-y-2 rounded-[var(--radius-sm)] border border-line bg-paper p-3"
+			className="space-y-2 rounded-[var(--radius-sm)] border border-line bg-paper p-3"
 			data-blank-preview=""
 			data-blank-design-preview=""
 			data-material-type={template.materialType}
@@ -92,13 +109,13 @@ export function BlankLabelSpecPreview({ template }: BlankLabelSpecPreviewProps) 
 			{hint ? (
 				<p className="text-[length:var(--text-meta)] text-brown">{hint}</p>
 			) : null}
-			<div className="grid gap-3 md:grid-cols-[minmax(0,1fr)_11rem]">
+			<div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_6.5rem]">
 				<svg
 					viewBox={`0 0 ${svgW} ${svgH}`}
 					width="100%"
 					role="img"
 					aria-label={`空白标示意图 ${model.summary}`}
-					className="max-h-[26rem] overflow-visible text-brick"
+					className="max-h-[24rem] overflow-visible text-brick"
 				>
 					<defs>
 						{faceLayout.printable ? (
@@ -113,6 +130,7 @@ export function BlankLabelSpecPreview({ template }: BlankLabelSpecPreviewProps) 
 						) : null}
 					</defs>
 					<rect
+						data-spec-label-body=""
 						x={x(0)}
 						y={y(0)}
 						width={bodyW}
@@ -178,40 +196,30 @@ export function BlankLabelSpecPreview({ template }: BlankLabelSpecPreviewProps) 
 							strokeWidth={1}
 						/>
 					) : null}
-					{model.sewLines.map((line, i) => (
-						<line
-							key={`sew-${i}`}
-							x1={x(line.x1)}
-							y1={y(line.y1)}
-							x2={x(line.x2)}
-							y2={y(line.y2)}
-							stroke={GUIDE_COLORS.stitch.stroke}
-							strokeDasharray={GUIDE_COLORS.stitch.dasharray}
-							strokeLinecap="round"
-							strokeWidth={1.25}
-						/>
-					))}
 					{faceLayout.printable ? (
-						<g clipPath={`url(#${faceClipId})`}>
+						<>
 							<rect
+								data-spec-safe-area=""
 								x={x(faceLayout.region.x)}
 								y={y(faceLayout.region.y)}
 								width={faceLayout.region.w * scale}
 								height={faceLayout.region.h * scale}
 								fill="none"
 								stroke={GUIDE_COLORS.safeArea.stroke}
-								strokeOpacity={0.85}
+								strokeOpacity={0.9}
 								strokeDasharray={GUIDE_COLORS.safeArea.dasharray}
-								strokeWidth={0.8}
+								strokeWidth={0.9}
 							/>
-							<BlankLabelSchematicFace
-								materialType={template.materialType}
-								face={face}
-								innerMm={faceLayout.inner}
-								scale={scale}
-								labelOriginPx={labelOriginPx}
-							/>
-						</g>
+							<g clipPath={`url(#${faceClipId})`}>
+								<BlankLabelSchematicFace
+									materialType={template.materialType}
+									face={face}
+									innerMm={faceLayout.inner}
+									scale={scale}
+									labelOriginPx={labelOriginPx}
+								/>
+							</g>
+						</>
 					) : null}
 					{foldLinesToDraw.map((line, i) => (
 						<line
@@ -268,10 +276,10 @@ export function BlankLabelSpecPreview({ template }: BlankLabelSpecPreviewProps) 
 						</text>
 					) : null}
 				</svg>
-				<div className="space-y-1">
+				<div className="flex flex-col items-center justify-center space-y-1">
 					<svg
 						viewBox="0 0 200 220"
-						className="h-36 w-full text-brown"
+						className="h-28 w-full text-brown"
 						role="img"
 						aria-label={`${INSTALL_PLACEMENT_LABELS[model.install]} 安装位置示意`}
 					>
@@ -302,10 +310,19 @@ export function BlankLabelSpecPreview({ template }: BlankLabelSpecPreviewProps) 
 					</p>
 				</div>
 			</div>
+			{hasClampWarning ? (
+				<p
+					role="status"
+					className="rounded-[var(--radius-sm)] border border-ochre/40 bg-ai px-2.5 py-1.5 text-[length:var(--text-mark)] text-brown"
+					data-spec-clamp-warning=""
+				>
+					注意：输入的折位/缝份已超出成品安全比例上限，示意图按上限折算显示，请核对成品尺寸或调小余量。
+				</p>
+			) : null}
 			{!faceLayout.printable && faceLayout.reason ? (
 				<p
 					role="status"
-					className="text-[length:var(--text-mark)] text-ochre"
+					className="text-[length:var(--text-mark)] text-brick"
 					data-schematic-no-printable=""
 				>
 					{faceLayout.reason}
@@ -313,9 +330,9 @@ export function BlankLabelSpecPreview({ template }: BlankLabelSpecPreviewProps) 
 			) : null}
 			<p className="text-[length:var(--text-meta)] text-ink">{model.summary}</p>
 			<p className="text-[length:var(--text-mark)] text-brown">
-				成品轮廓内为标面示意（成分/护理符号或主唛默认文案）；轮廓外为尺寸、折位、缝份与车缝。右侧仍在同一张示意图内标安装位置；样片核对栏原文不进入此图。
+				成品轮廓内为可印区与标面示意；轮廓外为成品尺寸、折位与缝份标注；右侧为成衣安装位置。
 			</p>
-			<GuideLegend compact className="pt-1" />
+			<GuideLegend compact keys={legendKeys} className="pt-0.5" />
 		</div>
 	);
 }

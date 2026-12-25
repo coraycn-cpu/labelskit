@@ -395,3 +395,25 @@ test("可读印字即使被标成 unclear 或缺少包装也保留；没有印�
 	const unclearBlank = await analyze(a.id, asset(a), frame({ labelKind: visible("care") }, { imageQuality: "unclear" }));
 	assert.deepEqual(unclearBlank.data.findings, {});
 });
+
+test("DELETE 实物案例图清除当前图片和 sampleReference，并保留鉴权与历史公开键", async () => {
+	const d = await draft("删除实物图测试");
+	const uploaded = await upload(d.id);
+	assert.equal((await api(`${pathFor(d.id)}/physical-case-image`, undefined, "DELETE", {})).status, 401);
+	const guard = { assetKey: asset(uploaded), templateUpdatedAt: uploaded.updatedAt };
+	const withRef = await api(pathFor(d.id), {
+		sampleDraftGuard: guard,
+		sewingSpec: {
+			...uploaded.sewingSpec,
+			sampleReference: { assetKey: asset(uploaded), printedText: "测试印字" },
+		},
+	}, "PATCH");
+	assert.equal(withRef.status, 200);
+	assert.equal((await api(`${pathFor(d.id)}/publish`, {})).status, 200);
+	const cleared = await api(`${pathFor(d.id)}/physical-case-image`, undefined, "DELETE");
+	assert.equal(cleared.status, 200);
+	assert.equal(cleared.data.template.sewingSpec.diagramAssetKeys.physicalReference, undefined);
+	assert.equal(cleared.data.template.sewingSpec.sampleReference, undefined);
+	assert.ok(cleared.data.template.sewingSpec.publicSampleAssetKeys?.includes(asset(uploaded)));
+	assert.equal((await api(publicFile(asset(uploaded)), undefined, "GET", {})).status, 200);
+});

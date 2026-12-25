@@ -60,6 +60,7 @@ import type {
 } from "../../shared/template-admin";
 import { runPublishCheck } from "../catalog/publish-check";
 import {
+	clearBlankLabelPhysicalCaseImage,
 	ensureCatalogReady,
 	getAdminTemplate,
 	getActiveVersion,
@@ -608,6 +609,19 @@ adminRoutes.get("/templates/:id/physical-case-image", async (c) => {
 	headers.set("Content-Security-Policy", "default-src 'none'; sandbox");
 	headers.set("X-Content-Type-Options", "nosniff");
 	return new Response(image.body, { headers });
+});
+
+adminRoutes.delete("/templates/:id/physical-case-image", async (c) => {
+	const db = createDb(c.env.DB);
+	const templateId = c.req.param("id");
+	try {
+		const template = await clearBlankLabelPhysicalCaseImage(db, templateId);
+		return c.json({ template });
+	} catch (err) {
+		const msg = err instanceof Error ? err.message : "delete_failed";
+		if (msg === "template_not_found") return c.json({ error: msg }, 404);
+		throw err;
+	}
 });
 
 adminRoutes.post("/templates/:id/physical-case-analysis", async (c) => {

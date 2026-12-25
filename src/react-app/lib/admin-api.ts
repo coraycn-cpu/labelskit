@@ -164,6 +164,15 @@ export async function uploadAdminBlankLabelPhysicalCaseImage(
 	return { template: body.template! };
 }
 
+export function deleteAdminBlankLabelPhysicalCaseImage(
+	templateId: string,
+): Promise<{ template: ProductTemplateRecord }> {
+	return json(
+		`/api/admin/templates/${encodeURIComponent(templateId)}/physical-case-image`,
+		{ method: "DELETE" },
+	);
+}
+
 export function analyzeAdminBlankLabelSample(
 	id: string,
 	assetKey: string,

@@ -293,34 +293,70 @@ test("当前两端折的可印区无法确认时只禁该件 SVG，源规格与�
 		const { data: { detail } } = await request(`catalog/styles/${styleId}/detail`);
 		assert.deepEqual(
 			[detail.itemDefaults.finishedWidthMm, detail.itemDefaults.finishedHeightMm, detail.itemDefaults.foldBackMm],
-			[12, 50, 6],
+			[50, 18, 6],
 		);
 		assert.deepEqual(
 			[detail.itemDefaults.expandedWidthMm, detail.itemDefaults.expandedHeightMm],
-			[13, 53],
+			[53, 19],
 		);
 		assert.equal(detail.itemDefaults.wovenTaxonomy.wovenFoldMethod, "end_fold");
 	}
-	const { data: created } = await select(doubleMain, size, care);
-	const path = `projects/${created.project.id}`;
-	const { data: bundle } = await request(path);
-	assert.deepEqual(
-		[bundle.items[0].params.expandedWidthMm, bundle.items[0].params.expandedHeightMm],
-		[24, 50],
-	);
-	assert.equal((await request(`${path}/items/${bundle.items[0].id}/artwork.svg`)).status, 422);
-	const wash = bundle.items[2];
-	assert.equal((await request(`${path}/items/${wash.id}/content`, {
-		content: { composition: "100% 棉", careTextZh: "最高洗涤温度 40℃", careSymbols: ["wash_40"] },
-	}, "PATCH")).status, 200);
-	for (const item of bundle.items.slice(1)) {
-		const response = await request(`${path}/items/${item.id}/artwork.svg`);
-		assert.equal(response.status, 200);
-		assert.match(response.data,
-			new RegExp(`width="${item.params.finishedWidthMm}mm" height="${item.params.finishedHeightMm}mm"`));
+	const originalRow = await db
+		.prepare("SELECT default_size, sewing_spec_json FROM product_templates WHERE id = ?")
+		.bind(doubleMain)
+		.first();
+	const originalPreset = await db
+		.prepare("SELECT id, display_size FROM parameter_presets WHERE template_id = ? AND is_default = 1")
+		.bind(doubleMain)
+		.first();
+	const originalSpec = JSON.parse(originalRow.sewing_spec_json);
+	await db
+		.prepare("UPDATE product_templates SET default_size = ?, sewing_spec_json = ? WHERE id = ?")
+		.bind(
+			"12×50mm",
+			JSON.stringify({ ...originalSpec, finishedWidthMm: 12, finishedHeightMm: 50, foldBackMm: 6, sizePresets: [{ label: "12×50", widthMm: 12, heightMm: 50 }] }),
+			doubleMain,
+		)
+		.run();
+	if (originalPreset) {
+		await db
+			.prepare("UPDATE parameter_presets SET display_size = ? WHERE id = ?")
+			.bind("12×50mm", originalPreset.id)
+			.run();
 	}
-	assert.equal((await request(`${path}/export`)).data.version, 1);
-	assert.equal((await request(`${path}/work-orders`)).data.materials.length, 3);
+	try {
+		const { data: created } = await select(doubleMain, size, care);
+		const path = `projects/${created.project.id}`;
+		const { data: bundle } = await request(path);
+		assert.deepEqual(
+			[bundle.items[0].params.expandedWidthMm, bundle.items[0].params.expandedHeightMm],
+			[24, 50],
+		);
+		assert.equal((await request(`${path}/items/${bundle.items[0].id}/artwork.svg`)).status, 422);
+		const wash = bundle.items[2];
+		assert.equal((await request(`${path}/items/${wash.id}/content`, {
+			content: { composition: "100% 棉", careTextZh: "最高洗涤温度 40℃", careSymbols: ["wash_40"] },
+		}, "PATCH")).status, 200);
+		for (const item of bundle.items.slice(1)) {
+			const response = await request(`${path}/items/${item.id}/artwork.svg`);
+			assert.equal(response.status, 200);
+			assert.match(response.data,
+				new RegExp(`width="${item.params.finishedWidthMm}mm" height="${item.params.finishedHeightMm}mm"`));
+		}
+		assert.equal((await request(`${path}/export`)).data.version, 1);
+		assert.equal((await request(`${path}/work-orders`)).data.materials.length, 3);
+	} finally {
+		await db
+			.prepare("UPDATE product_templates SET default_size = ?, sewing_spec_json = ? WHERE id = ?")
+			.bind(originalRow.default_size, originalRow.sewing_spec_json, doubleMain)
+			.run();
+		if (originalPreset) {
+			await db
+				.prepare("UPDATE parameter_presets SET display_size = ? WHERE id = ?")
+				.bind(originalPreset.display_size, originalPreset.id)
+				.run();
+		}
+	}
 });
 
 test("洗标交付门禁不阻止保存、旧工单/JSON 读取和其他标种 SVG", async () => {

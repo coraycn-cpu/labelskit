@@ -1,6 +1,16 @@
 import { resolveBlankLabelFacePreview } from "../../shared/blank-label-face-preview";
 import type { MaterialType, StyleFacePreview, StylePreview } from "../../shared/catalog";
+import {
+	computeSewGuideGeometryMm,
+	resolveFixMethodForItem,
+} from "../../shared/sew-guide-geometry";
+import {
+	defaultTemplateSewingSpec,
+	parseSizeLabelMm,
+} from "../../shared/sewing-spec";
+import type { FixMethod } from "../../shared/woven-taxonomy";
 import { LabelFacePreviewDisplay } from "./LabelFacePreviewDisplay";
+import { SewGuideOverlaySvg } from "./SewGuideOverlaySvg";
 
 const backdropTone: Record<StylePreview["tone"], string> = {
 	paper: "bg-linen",
@@ -27,6 +37,9 @@ interface SwatchPreviewProps {
 	badge?: string;
 	materialTextureUrl?: string;
 	secondaryTextureUrl?: string;
+	fixMethod?: FixMethod;
+	sizeLabel?: string;
+	dimensionsMm?: { widthMm: number; heightMm: number };
 }
 
 function isDarkTone(tone: StylePreview["tone"]): boolean {
@@ -65,43 +78,79 @@ export function SwatchPreview({
 	badge,
 	materialTextureUrl,
 	secondaryTextureUrl,
+	fixMethod,
+	sizeLabel,
+	dimensionsMm,
 }: SwatchPreviewProps) {
 	const surface = labelTone[preview.tone];
 	const dark = isDarkTone(preview.tone);
 	const resolvedFace =
-		face ?? resolveBlankLabelFacePreview(kind as MaterialType, preview.brandMark, undefined, preview);
+		face ??
+		resolveBlankLabelFacePreview(
+			kind as MaterialType,
+			preview.brandMark,
+			undefined,
+			preview,
+		);
 
-	return (
-		<div
-			className={`relative flex h-40 items-center justify-center overflow-hidden border-b border-line p-4 ${backdropTone[preview.tone]}`}
-		>
-			{badge ? (
-				<span className="absolute left-2.5 top-2.5 z-10 rounded-[var(--radius-sm)] border border-line bg-paper px-1.5 py-0.5 text-[length:var(--text-mark)] text-brown">
-					{badge}
-				</span>
-			) : null}
-
-			{kind === "suite" ? (
+	if (kind === "suite") {
+		const careGeom = computeSewGuideGeometryMm({
+			widthMm: 22,
+			heightMm: 60,
+			fixMethod: "top_sew",
+		});
+		const mainGeom = computeSewGuideGeometryMm({
+			widthMm: 50,
+			heightMm: 18,
+			fixMethod: "top_sew",
+		});
+		return (
+			<div
+				className={`relative flex h-40 items-center justify-center overflow-hidden border-b border-line p-4 ${backdropTone[preview.tone]}`}
+			>
+				{badge ? (
+					<span className="absolute left-2.5 top-2.5 z-10 rounded-[var(--radius-sm)] border border-line bg-paper px-1.5 py-0.5 text-[length:var(--text-mark)] text-brown">
+						{badge}
+					</span>
+				) : null}
 				<div className="relative flex items-center justify-center">
 					<div
 						className={`relative isolate -mr-4 -rotate-3 overflow-hidden border px-3 py-5 opacity-90 ${surface}`}
 					>
 						<TextureLayer url={secondaryTextureUrl ?? materialTextureUrl} dark={dark} />
-						<span className="relative z-10 block text-[length:var(--text-mark)] opacity-80">
+						<SewGuideOverlaySvg
+							geometry={careGeom}
+							widthMm={22}
+							heightMm={60}
+							pixelWidth={56}
+							pixelHeight={72}
+							darkSurface={dark}
+							showSeamGuides={false}
+							zIndexClass="z-10"
+						/>
+						<span className="relative z-20 block text-[length:var(--text-mark)] opacity-80">
 							CARE
 						</span>
-						<span className="relative z-10 mt-2 block h-px w-8 border-t border-dashed border-brick/70" />
 					</div>
 					<div
 						className={`relative isolate z-10 min-w-[8.5rem] overflow-hidden border px-4 py-3 text-center ${surface}`}
 					>
 						<TextureLayer url={materialTextureUrl} dark={dark} />
-						<span className="relative z-10 block border-t border-dashed border-brick/70 pb-1.5" />
-						<span className="relative z-10 block font-display text-sm tracking-wide">
+						<SewGuideOverlaySvg
+							geometry={mainGeom}
+							widthMm={50}
+							heightMm={18}
+							pixelWidth={140}
+							pixelHeight={56}
+							darkSurface={dark}
+							showSeamGuides={false}
+							zIndexClass="z-10"
+						/>
+						<span className="relative z-20 block font-display text-sm tracking-wide">
 							{preview.brandMark}
 						</span>
 						{preview.subtitle ? (
-							<span className="relative z-10 mt-1 block text-[length:var(--text-mark)] opacity-80">
+							<span className="relative z-20 mt-1 block text-[length:var(--text-mark)] opacity-80">
 								{preview.subtitle}
 							</span>
 						) : null}
@@ -113,66 +162,67 @@ export function SwatchPreview({
 						<span className="relative z-10 block text-[length:var(--text-mark)]">M</span>
 					</div>
 				</div>
-			) : kind === "double_end_main_label" ? (
-				<div
-					className={`relative isolate flex min-w-[11rem] max-w-[85%] items-center justify-center overflow-hidden border px-5 py-3 ${surface}`}
-				>
-					<TextureLayer url={materialTextureUrl} dark={dark} />
-					<span className="absolute inset-y-0 left-2 z-10 border-l border-dashed border-brick/75" />
-					<span className="absolute inset-y-0 right-2 z-10 border-r border-dashed border-brick/75" />
-					<div className="relative z-10 text-center">
-						<span className="block font-display text-sm tracking-[0.08em]">
-							{preview.brandMark}
-						</span>
-						{preview.subtitle ? (
-							<span className="mt-0.5 block text-[length:var(--text-mark)] opacity-75">
-								{preview.subtitle}
-							</span>
-						) : null}
-					</div>
+			</div>
+		);
+	}
+
+	const fallbackSpec = defaultTemplateSewingSpec(kind);
+	const parsed = dimensionsMm ?? parseSizeLabelMm(sizeLabel);
+	const widthMm = Math.max(1, parsed?.widthMm ?? fallbackSpec.finishedWidthMm);
+	const heightMm = Math.max(1, parsed?.heightMm ?? fallbackSpec.finishedHeightMm);
+	const resolvedFix = resolveFixMethodForItem(kind, fixMethod);
+	const sewGeom = computeSewGuideGeometryMm({
+		widthMm,
+		heightMm,
+		fixMethod: resolvedFix,
+	});
+	const maxW = 200;
+	const maxH = 112;
+	let scale = Math.min(maxW / widthMm, maxH / heightMm);
+	const minDim = Math.min(widthMm, heightMm);
+	if (minDim * scale < 34) {
+		scale = Math.min(34 / minDim, maxW / widthMm, maxH / heightMm);
+	}
+	const boxW = Math.round(widthMm * scale * 10) / 10;
+	const boxH = Math.round(heightMm * scale * 10) / 10;
+
+	return (
+		<div
+			className={`relative flex h-40 items-center justify-center overflow-hidden border-b border-line p-4 ${backdropTone[preview.tone]}`}
+		>
+			{badge ? (
+				<span className="absolute left-2.5 top-2.5 z-10 rounded-[var(--radius-sm)] border border-line bg-paper px-1.5 py-0.5 text-[length:var(--text-mark)] text-brown">
+					{badge}
+				</span>
+			) : null}
+			<div
+				data-swatch-label-box=""
+				className={`relative isolate flex items-center justify-center overflow-hidden border px-2.5 py-1.5 text-center ${surface}`}
+				style={{ width: boxW, height: boxH }}
+			>
+				<TextureLayer url={materialTextureUrl} dark={dark} />
+				<SewGuideOverlaySvg
+					geometry={sewGeom}
+					widthMm={widthMm}
+					heightMm={heightMm}
+					pixelWidth={boxW}
+					pixelHeight={boxH}
+					darkSurface={dark}
+					showSeamGuides={false}
+					zIndexClass="z-10"
+				/>
+				<div className="relative z-20 flex max-h-full max-w-full flex-col items-center justify-center overflow-hidden">
+					<LabelFacePreviewDisplay
+						materialType={kind}
+						face={resolvedFace}
+						dense={
+							kind === "single_end_care_label" ||
+							kind === "single_end_size_label" ||
+							boxH < 56
+						}
+					/>
 				</div>
-			) : kind === "single_end_size_label" ? (
-				<div
-					className={`relative isolate flex w-16 flex-col items-center overflow-hidden border px-2 pb-3 pt-4 text-center ${surface}`}
-				>
-					<TextureLayer url={materialTextureUrl} dark={dark} />
-					<span className="absolute inset-x-1 top-1.5 z-10 border-t border-dashed border-brick/80" />
-					<div className="relative z-10">
-						<LabelFacePreviewDisplay
-							materialType="single_end_size_label"
-							face={resolvedFace}
-							dense
-						/>
-					</div>
-				</div>
-			) : kind === "single_end_main_label" ? (
-				<div
-					className={`relative isolate flex min-w-[11rem] max-w-[85%] items-center justify-center overflow-hidden border px-5 py-3 ${surface}`}
-				>
-					<TextureLayer url={materialTextureUrl} dark={dark} />
-					<span className="absolute inset-x-2 top-1.5 z-10 border-t border-dashed border-brick/75" />
-					<div className="relative z-10">
-						<LabelFacePreviewDisplay
-							materialType="single_end_main_label"
-							face={resolvedFace}
-						/>
-					</div>
-				</div>
-			) : (
-				<div
-					className={`relative isolate flex w-32 flex-col items-center overflow-hidden border px-3 pb-3 pt-4 text-center ${surface}`}
-				>
-					<TextureLayer url={materialTextureUrl} dark={dark} />
-					<span className="absolute inset-x-1.5 top-1.5 z-10 border-t border-dashed border-brick/80" />
-					<div className="relative z-10">
-						<LabelFacePreviewDisplay
-							materialType="single_end_care_label"
-							face={resolvedFace}
-							dense
-						/>
-					</div>
-				</div>
-			)}
+			</div>
 		</div>
 	);
 }

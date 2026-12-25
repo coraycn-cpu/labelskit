@@ -13,6 +13,7 @@ import {
 import { DEFAULT_ITEM_CONTENT } from "../../shared/item-content";
 import { primaryLogoImageParamKey } from "../../shared/item-definition";
 import { getCodeProductTypeSpec } from "../../shared/product-types";
+import { parseSizeLabelMm } from "../../shared/sewing-spec";
 import {
 	computeItemQuoteLine,
 	computeProjectQuote,
@@ -139,8 +140,24 @@ export function CustomStartPage() {
 				quantity: effectiveQty,
 			};
 		}
+		if (selectedTemplate) {
+			const parsedSize = parseSizeLabelMm(selectedTemplate.defaultSize);
+			return buildCustomItemParams(materialType, {
+				quantity: effectiveQty,
+				...(parsedSize
+					? {
+							finishedWidthMm: parsedSize.widthMm,
+							finishedHeightMm: parsedSize.heightMm,
+						}
+					: {}),
+				material: selectedTemplate.defaultMaterial,
+				foldMethod: selectedTemplate.defaultFold,
+				sewPlacement: selectedTemplate.defaultSewPlacement,
+				wovenTaxonomy: selectedTemplate.wovenTaxonomy,
+			});
+		}
 		return buildCustomItemParams(materialType, { quantity: effectiveQty });
-	}, [selectedDetail, materialType, effectiveQty]);
+	}, [selectedDetail, selectedTemplate, materialType, effectiveQty]);
 
 	const liveQuote = useMemo(() => {
 		const confirmedParams = {

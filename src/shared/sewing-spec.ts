@@ -81,14 +81,14 @@ export interface TemplateSewingSpecValues {
 
 export const SEWING_SHAPES: Record<MaterialType, ProductSewingShape> = {
 	double_end_main_label: {
-		finishedWidthMm: { min: 8, max: 40, typical: "10–15（T恤）" },
-		finishedHeightMm: { min: 30, max: 80, typical: "40–70" },
+		finishedWidthMm: { min: 12, max: 90, typical: "45–65（后领横标）" },
+		finishedHeightMm: { min: 10, max: 80, typical: "15–25" },
 		segments: [
 			{
 				key: "foldBackMm",
-				label: "Fold Back（两端折回）",
+				label: "两端折回 (mm)",
 				typicalValues: "每侧 5–10 mm",
-				remark: "两端夹缝；两侧 Fold Back 对称",
+				remark: "两端夹缝；两侧折回对称",
 			},
 			{
 				key: "seamAllowanceMm",
@@ -121,14 +121,14 @@ export const SEWING_SHAPES: Record<MaterialType, ProductSewingShape> = {
 		],
 	},
 	single_end_main_label: {
-		finishedWidthMm: { min: 8, max: 40, typical: "10–15" },
-		finishedHeightMm: { min: 30, max: 80, typical: "40–70" },
+		finishedWidthMm: { min: 12, max: 90, typical: "35–60" },
+		finishedHeightMm: { min: 12, max: 100, typical: "18–40" },
 		segments: [
 			{
 				key: "foldBackMm",
-				label: "Fold Back（单端折回）",
+				label: "单端折回 (mm)",
 				typicalValues: "顶/底一侧 5–10 mm",
-				remark: "单端缝；仅一侧 Fold Back",
+				remark: "单端缝；仅一侧折回",
 			},
 			{
 				key: "seamAllowanceMm",
@@ -261,6 +261,21 @@ export type BlankLabelMillimeterField = {
 	label: string;
 };
 
+/** 解析尺寸文案（如 "50×18mm" / "50 x 18"）为毫米宽高。 */
+export function parseSizeLabelMm(
+	label: string | null | undefined,
+): { widthMm: number; heightMm: number } | null {
+	if (!label) return null;
+	const match = label.match(/(\d+(?:\.\d+)?)\s*[×x]\s*(\d+(?:\.\d+)?)/i);
+	if (!match) return null;
+	const widthMm = Number(match[1]);
+	const heightMm = Number(match[2]);
+	if (!Number.isFinite(widthMm) || !Number.isFinite(heightMm) || widthMm <= 0 || heightMm <= 0) {
+		return null;
+	}
+	return { widthMm, heightMm };
+}
+
 /** 后台空白标按标种和折法显示的毫米参数。 */
 export function blankLabelAdminMillimeterFields(
 	labelKind: LabelKind,
@@ -275,7 +290,7 @@ export function blankLabelAdminMillimeterFields(
 	} else if (showsFoldBackMmField(fold)) {
 		fields.push({
 			key: "foldBackMm",
-			label: labelKind === "care" ? "折位余量 (mm)" : "Fold Back (mm)",
+			label: "折位余量 (mm)",
 		});
 	}
 	fields.push({
@@ -330,14 +345,21 @@ export function resolveWovenTaxonomyFromSpec(
 export function normalizeTemplateSewingSpec(
 	materialType: MaterialType,
 	parsed: Partial<TemplateSewingSpecValues>,
-	row?: { defaultSewPlacement: string },
+	row?: { defaultSize?: string; defaultSewPlacement: string },
 ): TemplateSewingSpecValues {
 	const fallback = defaultTemplateSewingSpec(materialType);
+	const parsedDefaultSize = parseSizeLabelMm(row?.defaultSize);
 	const merged: TemplateSewingSpecValues = {
 		...fallback,
 		...parsed,
-		finishedWidthMm: parsed.finishedWidthMm ?? fallback.finishedWidthMm,
-		finishedHeightMm: parsed.finishedHeightMm ?? fallback.finishedHeightMm,
+		finishedWidthMm:
+			parsed.finishedWidthMm ||
+			parsedDefaultSize?.widthMm ||
+			fallback.finishedWidthMm,
+		finishedHeightMm:
+			parsed.finishedHeightMm ||
+			parsedDefaultSize?.heightMm ||
+			fallback.finishedHeightMm,
 		sewPlacement:
 			parsed.sewPlacement ||
 			row?.defaultSewPlacement ||
@@ -349,6 +371,53 @@ export function normalizeTemplateSewingSpec(
 	merged.fixMethod = taxonomy.fixMethod;
 	merged.installPlacement = taxonomy.installPlacement;
 	return merged;
+}
+
+/** 按当前标种、折法与固定方式返回推荐尺寸与折缝余量，不覆盖用户的工艺轴选择。 */
+export function recommendedDimensionsForTaxonomy(
+	taxonomy: WovenTaxonomyFields,
+): Pick<
+	TemplateSewingSpecValues,
+	| "finishedWidthMm"
+	| "finishedHeightMm"
+	| "foldBackMm"
+	| "sizePipMm"
+	| "seamAllowanceMm"
+> {
+	if (taxonomy.labelKind === "size") {
+		return {
+			finishedWidthMm: 15,
+			finishedHeightMm: 25,
+			sizePipMm: 18,
+			foldBackMm: 6,
+			seamAllowanceMm: 3,
+		};
+	}
+	if (taxonomy.labelKind === "care") {
+		return {
+			finishedWidthMm: 22,
+			finishedHeightMm: 60,
+			foldBackMm: taxonomy.wovenFoldMethod === "straight_cut" ? 0 : 10,
+			sizePipMm: undefined,
+			seamAllowanceMm: 8,
+		};
+	}
+	if (taxonomy.fixMethod === "double_end_sew") {
+		return {
+			finishedWidthMm: 50,
+			finishedHeightMm: 18,
+			foldBackMm: taxonomy.wovenFoldMethod === "straight_cut" ? 0 : 6,
+			sizePipMm: undefined,
+			seamAllowanceMm: 6,
+		};
+	}
+	return {
+		finishedWidthMm: 45,
+		finishedHeightMm: 22,
+		foldBackMm: taxonomy.wovenFoldMethod === "straight_cut" ? 0 : 6,
+		sizePipMm: undefined,
+		seamAllowanceMm: 3,
+	};
 }
 
 export function syncMaterialTypeFromTaxonomy(
@@ -381,20 +450,20 @@ export function defaultTemplateSewingSpec(
 		case "double_end_main_label":
 			return {
 				...base,
-				finishedWidthMm: 12,
-				finishedHeightMm: 50,
+				finishedWidthMm: 50,
+				finishedHeightMm: 18,
 				foldBackMm: 6,
-				seamAllowanceMm: 8,
-				sizePresets: [{ label: "12×50", widthMm: 12, heightMm: 50 }],
+				seamAllowanceMm: 6,
+				sizePresets: [{ label: "50×18", widthMm: 50, heightMm: 18 }],
 			};
 		case "single_end_main_label":
 			return {
 				...base,
-				finishedWidthMm: 12,
-				finishedHeightMm: 50,
-				foldBackMm: 8,
+				finishedWidthMm: 45,
+				finishedHeightMm: 22,
+				foldBackMm: 6,
 				seamAllowanceMm: 3,
-				sizePresets: [{ label: "12×50", widthMm: 12, heightMm: 50 }],
+				sizePresets: [{ label: "45×22", widthMm: 45, heightMm: 22 }],
 			};
 		case "single_end_size_label":
 			return {
