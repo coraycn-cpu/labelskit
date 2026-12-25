@@ -448,22 +448,37 @@ export function CanvasWorkbench({
 
 	return (
 		<div className="flex min-h-[calc(100vh-2rem)] flex-col">
-			<header className="flex flex-wrap items-center gap-3 border-b border-line bg-paper px-3 py-2">
-				<Link to="/" className="text-[length:var(--text-meta)] text-brown no-underline">
-					← 样式库
+			<header className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-line bg-paper px-3 py-2">
+				<Link
+					to="/"
+					className="rounded-[var(--radius-sm)] px-1.5 py-0.5 text-[length:var(--text-meta)] text-brown no-underline transition-colors hover:bg-linen hover:text-ink"
+				>
+					← 返回首页
 				</Link>
+				<span className="h-4 w-px bg-line" aria-hidden />
 				<h1 className="font-display text-lg text-ink">{bundle.project.name}</h1>
-				<p className="text-[length:var(--text-mark)] text-ochre">
+				<p className="text-[length:var(--text-mark)] text-ochre tabular-nums">
 					{projectQuoteLabel}
 				</p>
-				<div className="ml-auto flex flex-wrap items-center gap-2">
-					<button type="button" aria-pressed={panMode} onClick={() => setPanMode(!panMode)}
-						className={`rounded-[var(--radius-sm)] border border-line px-2 py-1 text-[length:var(--text-mark)] ${panMode ? "bg-ink text-paper" : "text-brown"}`}>
-						手形平移
-					</button>
+				<div className="ml-auto flex flex-wrap items-center gap-1.5">
 					<button
 						type="button"
-						className="rounded-[var(--radius-sm)] border border-line px-2 py-1 text-[length:var(--text-mark)] text-brown"
+						aria-pressed={panMode}
+						title="启用后拖动画布平移（也可按住空格拖动）"
+						onClick={() => setPanMode(!panMode)}
+						className={`cursor-pointer rounded-[var(--radius-sm)] border px-2 py-1 text-[length:var(--text-mark)] transition-colors ${
+							panMode
+								? "border-ink bg-ink text-paper"
+								: "border-line text-brown hover:border-brown hover:text-ink"
+						}`}
+					>
+						手形平移
+					</button>
+					<span className="mx-0.5 h-4 w-px bg-line" aria-hidden />
+					<button
+						type="button"
+						title="缩小画布"
+						className="cursor-pointer rounded-[var(--radius-sm)] border border-line px-2 py-1 text-[length:var(--text-mark)] text-brown hover:border-brown hover:text-ink"
 						onClick={() =>
 							patchUi({
 								viewport: {
@@ -479,12 +494,13 @@ export function CanvasWorkbench({
 					>
 						−
 					</button>
-					<span className="min-w-[3.5rem] text-center text-[length:var(--text-mark)]">
+					<span className="min-w-[3.25rem] text-center text-[length:var(--text-mark)] tabular-nums text-ink">
 						{zoomPercent}%
 					</span>
 					<button
 						type="button"
-						className="rounded-[var(--radius-sm)] border border-line px-2 py-1 text-[length:var(--text-mark)] text-brown"
+						title="放大画布"
+						className="cursor-pointer rounded-[var(--radius-sm)] border border-line px-2 py-1 text-[length:var(--text-mark)] text-brown hover:border-brown hover:text-ink"
 						onClick={() =>
 							patchUi({
 								viewport: {
@@ -500,43 +516,68 @@ export function CanvasWorkbench({
 					>
 						＋
 					</button>
+					<span className="mx-0.5 h-4 w-px bg-line" aria-hidden />
 					<button
 						type="button"
+						title="缩放并显示全部物料"
 						onClick={() => fitCanvas()}
-						className="rounded-[var(--radius-sm)] border border-line px-2 py-1 text-[length:var(--text-mark)] text-brown"
+						className="cursor-pointer rounded-[var(--radius-sm)] border border-line px-2 py-1 text-[length:var(--text-mark)] text-brown hover:border-brown hover:text-ink"
 					>
 						适应全部
 					</button>
-					<button type="button" disabled={!selectedItem} onClick={() => selectedItem && fitCanvas([selectedItem], ui.itemPositions, { lockOrigin: false })}
-						className="rounded-[var(--radius-sm)] border border-line px-2 py-1 text-[length:var(--text-mark)] text-brown disabled:opacity-40">
+					<button
+						type="button"
+						title="居中定位当前选中的物料"
+						disabled={!selectedItem}
+						onClick={() => selectedItem && fitCanvas([selectedItem], ui.itemPositions, { lockOrigin: false })}
+						className="cursor-pointer rounded-[var(--radius-sm)] border border-line px-2 py-1 text-[length:var(--text-mark)] text-brown hover:border-brown hover:text-ink disabled:cursor-not-allowed disabled:opacity-40"
+					>
 						定位当前
-					</button>
-					<button type="button" disabled={bundle.items.length < 2} onClick={() => {
-						const positions = placeWorkbenchItems(bundle.items);
-						patchUi({ itemPositions: positions });
-						fitCanvas(bundle.items, positions);
-					}} className="rounded-[var(--radius-sm)] border border-line px-2 py-1 text-[length:var(--text-mark)] text-brown disabled:opacity-40">
-						重排
 					</button>
 					<button
 						type="button"
+						title="按顺序自动排列多件物料"
+						disabled={bundle.items.length < 2}
+						onClick={() => {
+							const positions = placeWorkbenchItems(bundle.items);
+							patchUi({ itemPositions: positions });
+							fitCanvas(bundle.items, positions);
+						}}
+						className="cursor-pointer rounded-[var(--radius-sm)] border border-line px-2 py-1 text-[length:var(--text-mark)] text-brown hover:border-brown hover:text-ink disabled:cursor-not-allowed disabled:opacity-40"
+					>
+						重排
+					</button>
+					<span className="mx-0.5 h-4 w-px bg-line" aria-hidden />
+					<button
+						type="button"
+						aria-pressed={ui.showGrid}
+						title="切换毫米背景网格"
 						onClick={() => patchUi({ showGrid: !ui.showGrid })}
-						className="rounded-[var(--radius-sm)] border border-line px-2 py-1 text-[length:var(--text-mark)] text-brown"
+						className={`cursor-pointer rounded-[var(--radius-sm)] border px-2 py-1 text-[length:var(--text-mark)] transition-colors ${
+							ui.showGrid
+								? "border-brick/60 bg-brick/10 text-brick"
+								: "border-line text-brown hover:border-brown hover:text-ink"
+						}`}
 					>
 						网格 {ui.showGrid ? "开" : "关"}
 					</button>
 					<button
 						type="button"
+						aria-pressed={ui.showDimensions}
 						onClick={() =>
 							patchUi({ showDimensions: !ui.showDimensions })
 						}
-						className="rounded-[var(--radius-sm)] border border-line px-2 py-1 text-[length:var(--text-mark)] text-brown"
+						className={`cursor-pointer rounded-[var(--radius-sm)] border px-2 py-1 text-[length:var(--text-mark)] transition-colors ${
+							ui.showDimensions
+								? "border-brick/60 bg-brick/10 text-brick"
+								: "border-line text-brown hover:border-brown hover:text-ink"
+						}`}
 						title="在物料旁显示宽×高(mm)"
 					>
 						尺寸 {ui.showDimensions ? "开" : "关"}
 					</button>
 					{saveState === "failed" ? (
-						<button type="button" onClick={retry} className="rounded border border-brick px-2 py-1 text-[length:var(--text-mark)] text-brick">
+						<button type="button" onClick={retry} className="cursor-pointer rounded border border-brick px-2 py-1 text-[length:var(--text-mark)] text-brick hover:bg-brick/5">
 							{hasConflict ? "已保存稿有更新 · 用当前草稿重试" : "保存失败 · 重试"}
 						</button>
 					) : saveState !== "saved" ? (
@@ -546,7 +587,15 @@ export function CanvasWorkbench({
 						>
 							{saveState === "pending" ? "待保存" : "保存中…"}
 						</span>
-					) : null}
+					) : (
+						<span
+							data-canvas-save-status="saved"
+							className="rounded-[var(--radius-sm)] border border-line/70 bg-linen/50 px-2 py-1 text-[length:var(--text-mark)] text-moss"
+							aria-live="polite"
+						>
+							已自动保存
+						</span>
+					)}
 				</div>
 			</header>
 

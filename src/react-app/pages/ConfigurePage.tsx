@@ -1057,6 +1057,9 @@ export function ConfigurePage() {
 								</button>
 							))}
 						</div>
+						<p className="text-[length:var(--text-mark)] text-brown/80">
+							新手建议：不确定尺寸或折法可直接沿用默认值，进入画板后还能随时调整文字、颜色、图标与对齐。
+						</p>
 					</section>
 
 					{/* Step 2 */}

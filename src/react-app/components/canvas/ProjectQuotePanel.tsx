@@ -97,22 +97,23 @@ export function ProjectQuotePanel({
 				<button
 					type="button"
 					onClick={() => setOpen((v) => !v)}
-					className="rounded-[var(--radius-sm)] border border-line bg-paper px-2 py-1 text-[length:var(--text-mark)] text-ink"
+					className="cursor-pointer rounded-[var(--radius-sm)] border border-line bg-paper px-2.5 py-1 text-[length:var(--text-mark)] text-ink hover:border-brown"
 				>
 					{open ? "收起" : "展开"}项目报价
 				</button>
-				<span className="text-[length:var(--text-mark)] text-ochre">
+				<span className="text-[length:var(--text-mark)] tabular-nums text-ochre">
 					{quote.statusLabel} · {formatUsd(quote.projectTotalCents)}
 				</span>
 				{bundle.project.status === "pending_confirm" ? (
-					<span className="text-[length:var(--text-mark)] text-moss">
+					<span className="rounded-[var(--radius-sm)] border border-moss/40 bg-moss/10 px-2 py-0.5 text-[length:var(--text-mark)] text-moss">
 						待人工确认
 					</span>
 				) : null}
-				<div className="ml-auto flex flex-wrap gap-2">
+				<div className="ml-auto flex flex-wrap items-center gap-2">
 					<Link
 						to={`/proof/${encodeURIComponent(projectId)}`}
-						className="rounded-[var(--radius-sm)] border border-brown px-3 py-1 text-[length:var(--text-mark)] text-brown no-underline hover:border-brick hover:text-brick"
+						title="查看排版明细并复制分享链接给同事确认"
+						className="rounded-[var(--radius-sm)] border border-brown bg-paper px-3 py-1 text-[length:var(--text-mark)] text-brown no-underline transition-colors hover:border-brick hover:text-brick"
 					>
 						客户确认单
 					</Link>
@@ -121,15 +122,16 @@ export function ProjectQuotePanel({
 						disabled={submitting || waitingForDesignSave || missingComposition.length > 0 ||
 							invalidCareItems.length > 0 || quote.status === "partial_pending"}
 						onClick={() => void handleSubmit()}
-						className="rounded-[var(--radius-sm)] bg-ink px-3 py-1 text-[length:var(--text-mark)] text-paper disabled:opacity-40"
+						className="cursor-pointer rounded-[var(--radius-sm)] bg-ink px-3.5 py-1 text-[length:var(--text-mark)] font-medium text-paper transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
 					>
 						{submitting ? "提交中…" : "提交人工确认"}
 					</button>
 					<button
 						type="button"
+						title="导出项目原始设计数据（JSON，供技术/跟单对接）"
 						disabled={waitingForDesignSave}
 						onClick={() => void handleExport()}
-						className="rounded-[var(--radius-sm)] border border-line px-3 py-1 text-[length:var(--text-mark)] text-brown disabled:opacity-40"
+						className="cursor-pointer rounded-[var(--radius-sm)] border border-line/80 px-2.5 py-1 text-[length:var(--text-mark)] text-brown/75 hover:border-brown hover:text-ink disabled:cursor-not-allowed disabled:opacity-40"
 					>
 						导出设计数据（JSON）
 					</button>

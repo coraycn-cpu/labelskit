@@ -747,8 +747,8 @@ export function MmCanvasViewport({
 						);
 					})()
 				) : (
-					<span className="truncate text-[11px] text-brown/75">
-						点击画布元素可居中或调样式；双击编辑；方向键微调，Delete 删除
+					<span className="truncate text-[11px] text-brown/80">
+						单击选元素调色/居中 · 双击改字 · 方向键微调 · Ctrl+Z 撤销
 					</span>
 				)}
 			</div>
