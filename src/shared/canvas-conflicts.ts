@@ -138,6 +138,17 @@ export function buildContrastAutoFixPatch(
 		patch.presetIconColors = nextIconColors;
 	}
 
+	if (
+		c.canvasVisual?.borderFrame &&
+		c.canvasVisual?.borderFrameColor &&
+		isLowContrast(c.canvasVisual.borderFrameColor, nextBaseColor)
+	) {
+		patch.canvasVisual = {
+			...(patch.canvasVisual ?? {}),
+			borderFrameColor: "",
+		};
+	}
+
 	return patch;
 }
 
@@ -187,6 +198,14 @@ export function detectCanvasConflicts(item: DesignItemRecord): CanvasConflict[] 
 		if (color && isLowContrast(color, bg)) {
 			lowContrastKeys.push(elKey);
 		}
+	}
+
+	if (
+		c.canvasVisual?.borderFrame &&
+		c.canvasVisual?.borderFrameColor &&
+		isLowContrast(c.canvasVisual.borderFrameColor, bg)
+	) {
+		lowContrastKeys.push("borderFrame");
 	}
 
 	if (lowContrastKeys.length > 0) {

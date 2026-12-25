@@ -819,7 +819,7 @@ export function MmCanvasViewport({
 								yMm: fallback.y,
 							};
 							const selected = item.id === selectedItemId;
-							const showGuides = viewMode === "item" || selected;
+							const showGuides = true;
 							const cadEditable =
 								!liteMode &&
 								editableGuides &&
@@ -1413,8 +1413,14 @@ function CanvasLabelItem({
 					data-item-move-handle
 					title={`拖动 ${item.name}`}
 					aria-hidden
-					className="absolute right-0 top-full z-30 flex h-7 w-8 origin-top-right cursor-move select-none items-center justify-center rounded-b-sm border border-line bg-paper text-brown hover:bg-linen"
-					style={{ transform: `scale(${1 / Math.max(zoom, 0.01)})` }}
+					className={`absolute right-0 top-full z-30 flex h-7 w-8 origin-top-right cursor-move select-none items-center justify-center border border-line bg-paper text-brown hover:bg-linen ${
+						previewMode === "spec" ? "rounded-sm" : "rounded-b-sm"
+					}`}
+					style={{
+						marginTop:
+							previewMode === "spec" ? (showDimensions ? 34 : 24) : 0,
+						transform: `scale(${1 / Math.max(zoom, 0.01)})`,
+					}}
 					onPointerDown={startMoveDrag}
 				>
 					<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor">
@@ -1482,9 +1488,13 @@ function CanvasLabelItem({
 						top: mmToPx(editableRegion.top + 0.8),
 						width: mmToPx(Math.max(0, editableRegion.width - 1.6)),
 						height: mmToPx(Math.max(0, editableRegion.height - 1.6)),
-						borderColor: darkLabel
-							? "rgba(251,250,246,0.58)"
-							: "rgba(37,36,34,0.45)",
+						borderColor:
+							visual.borderFrameColor &&
+							/^#[0-9a-f]{6}$/i.test(visual.borderFrameColor.trim())
+								? visual.borderFrameColor.trim()
+								: darkLabel
+									? "rgba(251,250,246,0.58)"
+									: "rgba(37,36,34,0.45)",
 					}}
 				/>
 			) : null}
@@ -1549,7 +1559,7 @@ function CanvasLabelItem({
 						aria-hidden
 					/>
 					<div
-						className="pointer-events-none absolute border border-dashed border-line/50"
+						className="pointer-events-none absolute border border-dashed border-brown/45"
 						style={{
 							left: mmToPx(editableRegion.left),
 							top: mmToPx(editableRegion.top),
@@ -1557,7 +1567,16 @@ function CanvasLabelItem({
 							height: mmToPx(editableRegion.height),
 						}}
 						aria-label={`可编辑区 ${editableRegion.width.toFixed(1)}×${editableRegion.height.toFixed(1)} mm`}
-					/>
+					>
+						{editableRegion.width >= 14 && editableRegion.height >= 10 ? (
+							<span
+								data-editable-region-tag
+								className="pointer-events-none absolute left-0.5 top-0 text-[7px] leading-tight text-brown/60"
+							>
+								可印区
+							</span>
+						) : null}
+					</div>
 				</>
 			) : null}
 			{showGuides && previewMode === "sewn" ? (

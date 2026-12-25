@@ -48,7 +48,10 @@ import {
 	type InstallPlacement,
 	type WovenFoldMethod,
 } from "../../shared/woven-taxonomy";
-import { computeSewGuideGeometryMm } from "../../shared/sew-guide-geometry";
+import {
+	computeFoldGuideGeometryMm,
+	computeSewGuideGeometryMm,
+} from "../../shared/sew-guide-geometry";
 import { SewGuideOverlaySvg } from "../components/SewGuideOverlaySvg";
 import { CareSymbolSvg } from "../components/canvas/CareSymbolSvg";
 import { PresetIconGlyph } from "../components/canvas/PresetIconGlyph";
@@ -971,6 +974,17 @@ export function ConfigurePage() {
 			}),
 		[widthMm, heightMm, fixMethod, foldBackMm, seamAllowanceMm],
 	);
+	const foldGeom = useMemo(
+		() =>
+			computeFoldGuideGeometryMm({
+				widthMm,
+				heightMm,
+				foldMethod,
+				fixMethod,
+				foldBackMm,
+			}),
+		[widthMm, heightMm, foldMethod, fixMethod, foldBackMm],
+	);
 
 	const cleanBrandText = (brandName.trim() || "YOUR BRAND").toUpperCase();
 	const cleanSubText = subtitle.trim();
@@ -1836,18 +1850,20 @@ export function ConfigurePage() {
 												opacity={0.85}
 											/>
 										) : null}
-										{foldMethod === "center_fold" || foldMethod === "loop_fold" ? (
+										{foldGeom.lines.map((line, idx) => (
 											<line
-												x1={padLeft}
-												y1={padTop + sh / 2}
-												x2={padLeft + sw}
-												y2={padTop + sh / 2}
+												key={`cfg-fold-${line.kind}-${idx}`}
+												data-spec-fold-line={line.kind}
+												x1={padLeft + line.x1 * schematicScale}
+												y1={padTop + line.y1 * schematicScale}
+												x2={padLeft + line.x2 * schematicScale}
+												y2={padTop + line.y2 * schematicScale}
 												stroke="#b88a44"
-												strokeDasharray="4 2"
-												strokeWidth={0.9}
-												opacity={0.8}
+												strokeDasharray={line.kind === "fold_edge" ? "5 2.5" : "4 2.5"}
+												strokeWidth={line.kind === "fold_edge" ? 1.5 : 1.0}
+												opacity={0.9}
 											/>
-										) : null}
+										))}
 										{sewGeom.seamZones.map((zone) => (
 											<rect
 												key={`cfg-zone-${zone.side}`}

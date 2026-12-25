@@ -1506,7 +1506,7 @@ test("browser: 视觉几何审计 — 车缝针迹与辅助线严格在标签内
 			"configure tee sewn badge",
 		);
 
-		// 切到规格线稿：仅保留禁印区与边界线（无针迹线）
+		// 切到规格线稿：保留禁印区、边界线与两端折位线（无针迹线）
 		await page.getByRole("button", { name: "规格线稿", exact: true }).click();
 		const cfgSchem = page.locator("[data-configure-schematic]");
 		await cfgSchem.waitFor();
@@ -1514,6 +1514,7 @@ test("browser: 视觉几何审计 — 车缝针迹与辅助线严格在标签内
 		assert.equal(await cfgSchem.locator("[data-sew-guide-zone]").count(), 2);
 		assert.equal(await cfgSchem.locator("[data-sew-guide-line]").count(), 2);
 		assert.equal(await cfgSchem.locator("[data-sew-stitch]").count(), 0);
+		assert.equal(await cfgSchem.locator("[data-spec-fold-line]").count(), 2);
 		for (const side of ["left", "right"]) {
 			assertBoxStrictlyInside(
 				await cfgSchem.locator(`[data-sew-guide-zone="${side}"]`).boundingBox(),
@@ -1524,6 +1525,15 @@ test("browser: 视觉几何审计 — 车缝针迹与辅助线严格在标签内
 				await cfgSchem.locator(`[data-sew-guide-line="${side}"]`).boundingBox(),
 				cfgSchemLabelBox,
 				`configure tee schematic seam line:${side}`,
+				1,
+				0,
+			);
+		}
+		for (const kind of ["end_left", "end_right"]) {
+			assertBoxStrictlyInside(
+				await cfgSchem.locator(`[data-spec-fold-line="${kind}"]`).boundingBox(),
+				cfgSchemLabelBox,
+				`configure tee schematic fold:${kind}`,
 				1,
 				0,
 			);
@@ -1578,12 +1588,14 @@ test("browser: 视觉几何审计 — 车缝针迹与辅助线严格在标签内
 			"canvas sewn badge",
 		);
 
-		// 画板规格线稿：仅两层（缝份区 + 安全区），无针迹线，且仅 3 条外部红字标注
+		// 画板规格线稿：缝份区 + 折位线 + 可印区标签，无针迹线，4 条外部标注互相及与标签/手柄零重叠
 		await page.getByRole("button", { name: "规格线稿", exact: true }).click();
 		const activeSpecBox = await active.boundingBox();
 		assert.equal(await active.locator("[data-spec-seam-zone]").count(), 2);
 		assert.equal(await active.locator("[data-spec-seam-line]").count(), 2);
 		assert.equal(await active.locator("[data-sew-stitch]").count(), 0);
+		assert.equal(await active.locator("[data-spec-fold-line]").count(), 2);
+		assert.equal((await active.locator("[data-editable-region-tag]").textContent())?.trim(), "可印区");
 		for (const side of ["left", "right"]) {
 			assertBoxStrictlyInside(
 				await active.locator(`[data-spec-seam-zone="${side}"]`).boundingBox(),
@@ -1591,10 +1603,20 @@ test("browser: 视觉几何审计 — 车缝针迹与辅助线严格在标签内
 				`canvas spec zone:${side}`,
 			);
 		}
+		for (const kind of ["end_left", "end_right"]) {
+			assertBoxStrictlyInside(
+				await active.locator(`[data-spec-fold-line="${kind}"]`).boundingBox(),
+				activeSpecBox,
+				`canvas spec fold:${kind}`,
+				1,
+				0,
+			);
+		}
 		const moveHandleBox = await page.locator("[data-item-move-handle]").first().boundingBox();
 		const dimLabels = active.locator("[data-spec-dim-label]");
 		const dimLabelCount = await dimLabels.count();
-		assert.equal(dimLabelCount, 3, `expected exactly 3 spec dim labels, got ${dimLabelCount}`);
+		assert.equal(dimLabelCount, 4, `expected exactly 4 spec dim labels (w/h/seam/fold), got ${dimLabelCount}`);
+		const dimEntries = [];
 		for (let i = 0; i < dimLabelCount; i += 1) {
 			const dimLabel = dimLabels.nth(i);
 			const text = ((await dimLabel.textContent()) ?? "").trim();
@@ -1603,11 +1625,36 @@ test("browser: 视觉几何审计 — 车缝针迹与辅助线严格在标签内
 			if (moveHandleBox) {
 				assertBoxesDoNotOverlap(dimBox, moveHandleBox, `spec dim "${text}" vs move handle`);
 			}
+			dimEntries.push({ text, box: dimBox });
+		}
+		for (let i = 0; i < dimEntries.length; i += 1) {
+			for (let j = i + 1; j < dimEntries.length; j += 1) {
+				assertBoxesDoNotOverlap(
+					dimEntries[i].box,
+					dimEntries[j].box,
+					`spec dim "${dimEntries[i].text}" vs "${dimEntries[j].text}"`,
+				);
+			}
 		}
 		assert.match(
 			(await active.locator("[data-spec-bottom-caption]").textContent()) ?? "",
-			/折回\s*5mm/,
+			/折位\s*5mm/,
 		);
+
+		// 细边框开启后显示边框色选择器，修改为砖红 (#A24F3F) 并持久化
+		await page.getByRole("button", { name: "细边框", exact: true }).click();
+		const borderPicker = page.locator("[data-border-frame-color-picker]");
+		await borderPicker.waitFor();
+		const colorSaved = page.waitForResponse((res) =>
+			res.request().method() === "PATCH" &&
+			res.url().includes("/content") &&
+			res.request().postDataJSON().content.canvasVisual?.borderFrameColor?.toUpperCase() === "#A24F3F");
+		await borderPicker.getByRole("button", { name: "边框色：砖红" }).click();
+		assert.equal((await colorSaved).status(), 200);
+		const computedBorderColor = await active
+			.locator("[data-canvas-border-frame]")
+			.evaluate((el) => getComputedStyle(el).borderColor);
+		assert.equal(computedBorderColor, "rgb(162, 79, 63)");
 
 		// 3. /configure?scene=care (25x60 洗水标 上端缝)
 		await page.goto(`${origin}/configure?scene=care`);
@@ -1659,4 +1706,101 @@ test("browser: 视觉几何审计 — 车缝针迹与辅助线严格在标签内
 		await page.close();
 	}
 });
+
+test("browser: 多标三件套规格线稿全开、码标可见高不重叠、折位示意与边框改色", { timeout: 45_000 }, async () => {
+	const page = await newPage();
+	const pageErrors = [];
+	page.on("pageerror", (err) => pageErrors.push(err.message));
+	try {
+		await page.goto(`${origin}/styles`);
+		await page.getByRole("button", { name: "自选模板", exact: true }).click();
+		await page.getByRole("button", { name: /^选择主唛：/ }).first().click();
+		await page.getByRole("button", { name: /^码标\s*未选择/ }).click();
+		await page.getByRole("button", { name: /^选择码标：/ }).first().click();
+		await page.getByRole("button", { name: /^洗水标\s*未选择/ }).click();
+		await page.getByRole("button", { name: /^选择洗水标：/ }).first().click();
+		await page.getByRole("button", { name: "确认并进入画板" }).click();
+		await page.waitForURL(/\/canvas\?projectId=/);
+		const projectId = new URL(page.url()).searchParams.get("projectId");
+		const bundle = await (await worker.dispatchFetch(`${origin}/api/projects/${projectId}`)).json();
+		const surface = page.getByRole("application", { name: "毫米画板" });
+		await surface.locator("[data-canvas-item]").nth(2).waitFor();
+
+		// 切到规格线稿：全部 3 个物料同时开启可编辑区与外部尺寸标注
+		await page.getByRole("button", { name: "规格线稿", exact: true }).click();
+		const canvasItems = surface.locator("[data-canvas-item]");
+		assert.equal(await canvasItems.count(), 3);
+		const itemBoxes = [];
+		for (let i = 0; i < 3; i += 1) {
+			const el = canvasItems.nth(i);
+			assert.equal(await el.locator('[aria-label^="可编辑区"]').count(), 1, `item #${i} missing editable region`);
+			assert.ok((await el.locator("[data-spec-dim-label]").count()) >= 2, `item #${i} missing dim labels`);
+			const box = await el.boundingBox();
+			itemBoxes.push(box);
+			// 折位线若存在必须严格落在所属物料内
+			const foldLines = el.locator("[data-spec-fold-line]");
+			for (let f = 0; f < (await foldLines.count()); f += 1) {
+				assertBoxStrictlyInside(await foldLines.nth(f).boundingBox(), box, `item #${i} fold #${f}`);
+			}
+		}
+
+		// 检查所有直切物料不含折回文案与折位线
+		for (const item of bundle.items) {
+			const isStraight = item.params.wovenTaxonomy?.wovenFoldMethod === "straight_cut" ||
+				(item.params.foldMethod ?? "").includes("直切");
+			if (!isStraight) continue;
+			const target = surface.locator(`[data-canvas-item][aria-label^="${item.name} "]`);
+			if ((await target.count()) === 1) {
+				assert.equal(await target.locator("[data-spec-fold-line]").count(), 0);
+				const cap = (await target.locator("[data-spec-bottom-caption]").textContent()) ?? "";
+				assert.doesNotMatch(cap, /折回|折位/);
+			}
+		}
+
+		// 全画板任意两个标注之间不得重叠，且不得压住任何标签本体或拖动手柄
+		const handleBoxes = [];
+		const handles = surface.locator("[data-item-move-handle]");
+		for (let h = 0; h < (await handles.count()); h += 1) {
+			handleBoxes.push(await handles.nth(h).boundingBox());
+		}
+		const allDimLoc = surface.locator("[data-spec-dim-label]");
+		const allDims = [];
+		for (let i = 0; i < (await allDimLoc.count()); i += 1) {
+			const loc = allDimLoc.nth(i);
+			allDims.push({
+				text: ((await loc.textContent()) ?? "").trim(),
+				box: await loc.boundingBox(),
+			});
+		}
+		assert.ok(allDims.length >= 6, `expected >= 6 dim labels across 3 items, got ${allDims.length}`);
+		for (let i = 0; i < allDims.length; i += 1) {
+			for (let j = i + 1; j < allDims.length; j += 1) {
+				assertBoxesDoNotOverlap(
+					allDims[i].box,
+					allDims[j].box,
+					`suite dim "${allDims[i].text}" (#${i}) vs "${allDims[j].text}" (#${j})`,
+				);
+			}
+			for (let k = 0; k < itemBoxes.length; k += 1) {
+				assertBoxesDoNotOverlap(
+					allDims[i].box,
+					itemBoxes[k],
+					`suite dim "${allDims[i].text}" vs item #${k}`,
+				);
+			}
+			for (let h = 0; h < handleBoxes.length; h += 1) {
+				assertBoxesDoNotOverlap(
+					allDims[i].box,
+					handleBoxes[h],
+					`suite dim "${allDims[i].text}" vs handle #${h}`,
+				);
+			}
+		}
+
+		assert.deepEqual(pageErrors, []);
+	} finally {
+		await page.close();
+	}
+});
+
 

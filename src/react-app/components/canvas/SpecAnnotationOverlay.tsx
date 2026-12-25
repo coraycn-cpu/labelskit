@@ -7,8 +7,10 @@ import { withParamDefaults } from "../../../shared/item-params";
 import type { DesignItemParams } from "../../../shared/design";
 import { CANVAS_PX_PER_MM } from "../../../shared/canvas-ui";
 import {
+	computeFoldGuideGeometryMm,
 	computeSewGuideGeometryMm,
 	resolveFixMethodForItem,
+	resolveFoldMethodForItem,
 } from "../../../shared/sew-guide-geometry";
 
 interface SpecAnnotationOverlayProps {
@@ -19,6 +21,8 @@ interface SpecAnnotationOverlayProps {
 }
 
 const SPEC_RED = "#b91c1c";
+const FOLD_OCHRE = "#b88a44";
+const PIP_SLATE = "#5b6472";
 const GUIDE_GREY = "#9ca3af";
 
 /**
@@ -37,12 +41,14 @@ function SpecDimText({
 	y,
 	textAnchor,
 	fontSize,
+	color = SPEC_RED,
 	children,
 }: {
 	x: number;
 	y: number;
 	textAnchor: "start" | "middle" | "end";
 	fontSize: number;
+	color?: string;
 	children: string;
 }) {
 	return (
@@ -51,7 +57,7 @@ function SpecDimText({
 			y={y}
 			textAnchor={textAnchor}
 			fill="none"
-			stroke={SPEC_RED}
+			stroke={color}
 			strokeWidth={SPEC_DIM_STROKE_WIDTH * (fontSize / SPEC_DIM_LABEL_FONT_SIZE)}
 			strokeLinejoin="round"
 			strokeLinecap="round"
@@ -82,10 +88,11 @@ function dimArrowH(
 	x2: number,
 	label: string,
 	key: string,
+	color = SPEC_RED,
 ) {
 	const mid = (x1 + x2) / 2;
 	return (
-		<g key={key} stroke={SPEC_RED} fill={SPEC_RED} strokeWidth={0.75}>
+		<g key={key} stroke={color} fill={color} strokeWidth={0.75}>
 			<line x1={x1} y1={y} x2={x2} y2={y} />
 			<polygon points={`${x1},${y} ${x1 + 4},${y - 2.5} ${x1 + 4},${y + 2.5}`} />
 			<polygon points={`${x2},${y} ${x2 - 4},${y - 2.5} ${x2 - 4},${y + 2.5}`} />
@@ -94,6 +101,7 @@ function dimArrowH(
 				y={y - 4}
 				textAnchor="middle"
 				fontSize={SPEC_DIM_LABEL_FONT_SIZE}
+				color={color}
 			>
 				{label}
 			</SpecDimText>
@@ -108,10 +116,11 @@ function dimArrowV(
 	label: string,
 	key: string,
 	labelSide: "left" | "right" = "right",
+	color = SPEC_RED,
 ) {
 	const mid = (y1 + y2) / 2;
 	return (
-		<g key={key} stroke={SPEC_RED} fill={SPEC_RED} strokeWidth={0.75}>
+		<g key={key} stroke={color} fill={color} strokeWidth={0.75}>
 			<line x1={x} y1={y1} x2={x} y2={y2} />
 			<polygon points={`${x},${y1} ${x - 2.5},${y1 + 4} ${x + 2.5},${y1 + 4}`} />
 			<polygon points={`${x},${y2} ${x - 2.5},${y2 - 4} ${x + 2.5},${y2 - 4}`} />
@@ -120,6 +129,7 @@ function dimArrowV(
 				y={mid + 3}
 				textAnchor={labelSide === "left" ? "end" : "start"}
 				fontSize={SPEC_DIM_LABEL_FONT_SIZE}
+				color={color}
 			>
 				{label}
 			</SpecDimText>
@@ -143,6 +153,11 @@ export function SpecAnnotationOverlay({
 		p.materialType,
 		p.wovenTaxonomy?.fixMethod,
 	);
+	const foldMethod = resolveFoldMethodForItem(
+		p.materialType,
+		p.wovenTaxonomy?.wovenFoldMethod,
+		p.foldMethod,
+	);
 	const sewGeom = computeSewGuideGeometryMm({
 		widthMm: w,
 		heightMm: h,
@@ -150,6 +165,13 @@ export function SpecAnnotationOverlay({
 		foldBackMm: foldBack,
 		seamAllowanceMm: seam,
 		sewGuideOffsetMm: p.sewGuideOffsetMm,
+	});
+	const foldGeom = computeFoldGuideGeometryMm({
+		widthMm: w,
+		heightMm: h,
+		foldMethod,
+		fixMethod,
+		foldBackMm: foldBack,
 	});
 	const isSize = p.materialType === "single_end_size_label";
 	const pxW = mm(w);
@@ -159,15 +181,30 @@ export function SpecAnnotationOverlay({
 	const pipLabel = sizePip > 0 ? `可见高 ${sizePip}mm` : "";
 	const bottomCaption = [
 		p.sewPlacement ? `车缝：${p.sewPlacement}` : "",
-		foldBack > 0 ? `折回 ${foldBack}mm` : "",
+		foldGeom.label,
 	]
 		.filter(Boolean)
 		.join(" · ");
 
-	/** 红色 mm 标注仅一条路径：标外箭头 + SpecDimText；关「尺寸」时全部隐藏，保留灰色引导线。 */
+	/** 尺寸/折位/可见高标注仅一条路径：标外箭头 + SpecDimText；关「尺寸」时全部隐藏，保留标内引导线。 */
 	const showDimLabels = showExternalDimensions;
 
 	const extPad = showDimLabels ? 36 : 0;
+	const hasTopSeam =
+		showDimLabels &&
+		seam > 0 &&
+		(sewGeom.edge === "left" ||
+			sewGeom.edge === "right" ||
+			sewGeom.edge === "both_ends" ||
+			sewGeom.edge === "four");
+	const foldArrowTopY = hasTopSeam && w < 22 ? -24 : -12;
+	const showPip = isSize && sizePip > 0 && sizePip < h;
+	const pipX =
+		seam > 0 && sewGeom.edge === "top"
+			? Math.abs(mm(sizePip) / 2 - mm(sewGeom.effectiveSeamDepthMm) / 2) >= 14
+				? pxW + 22
+				: pxW + 52
+			: pxW + 12;
 
 	return (
 		<svg
@@ -211,7 +248,7 @@ export function SpecAnnotationOverlay({
 
 				{showDimLabels && seam > 0 && sewGeom.edge === "top"
 					? dimArrowV(
-							pxW + 14,
+							pxW + 10,
 							0,
 							mm(sewGeom.effectiveSeamDepthMm),
 							seamLabel,
@@ -220,7 +257,7 @@ export function SpecAnnotationOverlay({
 					: null}
 				{showDimLabels && seam > 0 && sewGeom.edge === "bottom"
 					? dimArrowV(
-							pxW + 14,
+							pxW + 10,
 							pxH - mm(sewGeom.effectiveSeamDepthMm),
 							pxH,
 							seamLabel,
@@ -250,25 +287,47 @@ export function SpecAnnotationOverlay({
 						)
 					: null}
 
-				{showDimLabels && sizePip > 0 && isSize
+				{showDimLabels && foldGeom.endFoldBackMm > 0
+					? sewGeom.edge === "right"
+						? dimArrowH(
+								foldArrowTopY,
+								0,
+								mm(foldGeom.endFoldBackMm),
+								foldGeom.label,
+								"dim-fold",
+								FOLD_OCHRE,
+							)
+						: dimArrowH(
+								foldArrowTopY,
+								mm(w - foldGeom.endFoldBackMm),
+								pxW,
+								foldGeom.label,
+								"dim-fold",
+								FOLD_OCHRE,
+							)
+					: null}
+
+				{showDimLabels && showPip
 					? dimArrowV(
-							-12,
+							pipX,
 							0,
-							mm(Math.min(sizePip, h)),
+							mm(sizePip),
 							pipLabel,
 							"dim-pip",
-							"left",
+							"right",
+							PIP_SLATE,
 						)
 					: null}
 
-				{sizePip > 0 && isSize ? (
+				{showPip ? (
 					<line
+						data-spec-pip-line
 						x1={2}
-						y1={mm(Math.min(sizePip, h))}
+						y1={mm(sizePip)}
 						x2={pxW - 2}
-						y2={mm(Math.min(sizePip, h))}
-						stroke={GUIDE_GREY}
-						strokeWidth={0.75}
+						y2={mm(sizePip)}
+						stroke={PIP_SLATE}
+						strokeWidth={0.8}
 						strokeDasharray="4 3"
 					/>
 				) : null}
@@ -295,6 +354,19 @@ export function SpecAnnotationOverlay({
 						stroke="#a24f3f"
 						strokeWidth={0.8}
 						strokeDasharray="3 2"
+					/>
+				))}
+				{foldGeom.lines.map((line, idx) => (
+					<line
+						key={`spec-fold-${line.kind}-${idx}`}
+						data-spec-fold-line={line.kind}
+						x1={mm(line.x1)}
+						y1={mm(line.y1)}
+						x2={mm(line.x2)}
+						y2={mm(line.y2)}
+						stroke={FOLD_OCHRE}
+						strokeWidth={line.kind === "fold_edge" ? 1.6 : 1.0}
+						strokeDasharray={line.kind === "fold_edge" ? "5 2.5" : "4 2.5"}
 					/>
 				))}
 

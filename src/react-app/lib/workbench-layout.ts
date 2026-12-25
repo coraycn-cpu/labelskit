@@ -6,8 +6,8 @@ import {
 import type { DesignItemRecord } from "../../shared/design";
 import { SUITE_ROLE_ORDER, suiteRoleFor } from "../../shared/suite-roles";
 
-const GAP_MM = 18;
-const START = { xMm: 12, yMm: 14 };
+const GAP_MM = 30;
+const START = { xMm: 18, yMm: 16 };
 
 export function placeWorkbenchItems(
 	items: DesignItemRecord[],
