@@ -1483,16 +1483,19 @@ test("browser: 视觉几何审计 — 车缝针迹与辅助线严格在标签内
 		await cfgPhys.waitFor();
 		const cfgPhysBox = await cfgPhys.boundingBox();
 		assert.equal(await cfgPhys.locator("[data-sew-guide-zone]").count(), 0);
+		assert.equal(await cfgPhys.locator("[data-sew-guide-line]").count(), 0);
 		assert.equal(await cfgPhys.locator("[data-sew-stitch]").count(), 2);
 		for (const side of ["left", "right"]) {
 			const stitchBox = await cfgPhys.locator(`[data-sew-stitch="${side}"]`).boundingBox();
 			assertBoxStrictlyInside(stitchBox, cfgPhysBox, `configure tee sewn stitch:${side}`, 1, 0);
 		}
 
-		// 开启车缝位辅助
+		// 开启车缝位辅助：只显示禁印区与红色边界线，不再叠平行针迹线
 		await page.locator("[data-configure-toggle-sew-guides]").click();
 		assert.equal(await cfgPhys.locator("[data-sew-guide-zone]").count(), 2);
+		assert.equal(await cfgPhys.locator("[data-sew-guide-line]").count(), 2);
 		assert.equal(await cfgPhys.locator("[data-sew-guide-label]").count(), 1);
+		assert.equal(await cfgPhys.locator("[data-sew-stitch]").count(), 0);
 		for (const side of ["left", "right"]) {
 			const zoneBox = await cfgPhys.locator(`[data-sew-guide-zone="${side}"]`).boundingBox();
 			assertBoxStrictlyInside(zoneBox, cfgPhysBox, `configure tee sewn zone:${side}`);
@@ -1503,13 +1506,14 @@ test("browser: 视觉几何审计 — 车缝针迹与辅助线严格在标签内
 			"configure tee sewn badge",
 		);
 
-		// 切到规格线稿
+		// 切到规格线稿：仅保留禁印区与边界线（无针迹线）
 		await page.getByRole("button", { name: "规格线稿", exact: true }).click();
 		const cfgSchem = page.locator("[data-configure-schematic]");
 		await cfgSchem.waitFor();
 		const cfgSchemLabelBox = await cfgSchem.locator("[data-configure-schematic-label]").boundingBox();
 		assert.equal(await cfgSchem.locator("[data-sew-guide-zone]").count(), 2);
-		assert.equal(await cfgSchem.locator("[data-sew-stitch]").count(), 2);
+		assert.equal(await cfgSchem.locator("[data-sew-guide-line]").count(), 2);
+		assert.equal(await cfgSchem.locator("[data-sew-stitch]").count(), 0);
 		for (const side of ["left", "right"]) {
 			assertBoxStrictlyInside(
 				await cfgSchem.locator(`[data-sew-guide-zone="${side}"]`).boundingBox(),
@@ -1517,9 +1521,9 @@ test("browser: 视觉几何审计 — 车缝针迹与辅助线严格在标签内
 				`configure tee schematic zone:${side}`,
 			);
 			assertBoxStrictlyInside(
-				await cfgSchem.locator(`[data-sew-stitch="${side}"]`).boundingBox(),
+				await cfgSchem.locator(`[data-sew-guide-line="${side}"]`).boundingBox(),
 				cfgSchemLabelBox,
-				`configure tee schematic stitch:${side}`,
+				`configure tee schematic seam line:${side}`,
 				1,
 				0,
 			);
@@ -1555,10 +1559,12 @@ test("browser: 视觉几何审计 — 车缝针迹与辅助线严格在标签内
 			);
 		}
 
-		// 画板开启车缝位辅助
+		// 画板开启车缝位辅助：只保留禁印区+边界线+标签，隐藏平行针迹线
 		await page.locator("[data-toggle-sew-guides]").click();
 		assert.equal(await active.locator("[data-sew-guide-zone]").count(), 2);
+		assert.equal(await active.locator("[data-sew-guide-line]").count(), 2);
 		assert.equal(await active.locator("[data-sew-guide-label]").count(), 1);
+		assert.equal(await active.locator("[data-sew-stitch]").count(), 0);
 		for (const side of ["left", "right"]) {
 			assertBoxStrictlyInside(
 				await active.locator(`[data-sew-guide-zone="${side}"]`).boundingBox(),
@@ -1572,9 +1578,12 @@ test("browser: 视觉几何审计 — 车缝针迹与辅助线严格在标签内
 			"canvas sewn badge",
 		);
 
-		// 画板规格线稿
+		// 画板规格线稿：仅两层（缝份区 + 安全区），无针迹线，且仅 3 条外部红字标注
 		await page.getByRole("button", { name: "规格线稿", exact: true }).click();
 		const activeSpecBox = await active.boundingBox();
+		assert.equal(await active.locator("[data-spec-seam-zone]").count(), 2);
+		assert.equal(await active.locator("[data-spec-seam-line]").count(), 2);
+		assert.equal(await active.locator("[data-sew-stitch]").count(), 0);
 		for (const side of ["left", "right"]) {
 			assertBoxStrictlyInside(
 				await active.locator(`[data-spec-seam-zone="${side}"]`).boundingBox(),
@@ -1585,7 +1594,7 @@ test("browser: 视觉几何审计 — 车缝针迹与辅助线严格在标签内
 		const moveHandleBox = await page.locator("[data-item-move-handle]").first().boundingBox();
 		const dimLabels = active.locator("[data-spec-dim-label]");
 		const dimLabelCount = await dimLabels.count();
-		assert.ok(dimLabelCount >= 4, `expected at least 4 spec dim labels, got ${dimLabelCount}`);
+		assert.equal(dimLabelCount, 3, `expected exactly 3 spec dim labels, got ${dimLabelCount}`);
 		for (let i = 0; i < dimLabelCount; i += 1) {
 			const dimLabel = dimLabels.nth(i);
 			const text = ((await dimLabel.textContent()) ?? "").trim();
@@ -1595,6 +1604,10 @@ test("browser: 视觉几何审计 — 车缝针迹与辅助线严格在标签内
 				assertBoxesDoNotOverlap(dimBox, moveHandleBox, `spec dim "${text}" vs move handle`);
 			}
 		}
+		assert.match(
+			(await active.locator("[data-spec-bottom-caption]").textContent()) ?? "",
+			/折回\s*5mm/,
+		);
 
 		// 3. /configure?scene=care (25x60 洗水标 上端缝)
 		await page.goto(`${origin}/configure?scene=care`);
@@ -1631,6 +1644,7 @@ test("browser: 视觉几何审计 — 车缝针迹与辅助线严格在标签内
 			await page.locator("[data-detail-toggle-sew-guides]").click();
 			const detailZones = detailSurface.locator("[data-sew-guide-zone]");
 			assert.ok((await detailZones.count()) > 0, "detail toggle should render seam zones");
+			assert.equal(await detailSurface.locator("[data-sew-stitch]").count(), 0);
 			for (let i = 0; i < (await detailZones.count()); i += 1) {
 				assertBoxStrictlyInside(
 					await detailZones.nth(i).boundingBox(),

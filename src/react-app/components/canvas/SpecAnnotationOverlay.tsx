@@ -20,7 +20,6 @@ interface SpecAnnotationOverlayProps {
 
 const SPEC_RED = "#b91c1c";
 const GUIDE_GREY = "#9ca3af";
-const GUIDE_FILL = "color-mix(in srgb, #9ca3af 12%, transparent)";
 
 /**
  * 规格线稿红色尺寸字：不用 var(--font-body)（DM Sans 未加载 100/200，会回落到 400 显粗）。
@@ -152,23 +151,23 @@ export function SpecAnnotationOverlay({
 		seamAllowanceMm: seam,
 		sewGuideOffsetMm: p.sewGuideOffsetMm,
 	});
-	const isDoubleEnd = p.materialType === "double_end_main_label";
 	const isSize = p.materialType === "single_end_size_label";
 	const pxW = mm(w);
 	const pxH = mm(h);
 
-	const foldLabel =
-		foldBack > 0 ? `折回 ${foldBack}mm` : "";
 	const seamLabel = seam > 0 ? `缝份 ${seam}mm` : "";
 	const pipLabel = sizePip > 0 ? `可见高 ${sizePip}mm` : "";
+	const bottomCaption = [
+		p.sewPlacement ? `车缝：${p.sewPlacement}` : "",
+		foldBack > 0 ? `折回 ${foldBack}mm` : "",
+	]
+		.filter(Boolean)
+		.join(" · ");
 
 	/** 红色 mm 标注仅一条路径：标外箭头 + SpecDimText；关「尺寸」时全部隐藏，保留灰色引导线。 */
 	const showDimLabels = showExternalDimensions;
 
 	const extPad = showDimLabels ? 36 : 0;
-	const foldArrowY = pxH + 26;
-	const hasTopSeamArrow =
-		showDimLabels && seam > 0 && sewGeom.edge === "top";
 
 	return (
 		<svg
@@ -207,29 +206,6 @@ export function SpecAnnotationOverlay({
 							`成品高 ${h}mm`,
 							"dim-h",
 							"left",
-						)
-					: null}
-
-				{showDimLabels && foldBack > 0 && isDoubleEnd
-					? dimArrowH(foldArrowY, 0, mm(foldBack), foldLabel, "dim-fb-l")
-					: null}
-				{showDimLabels && foldBack > 0 && isDoubleEnd
-					? dimArrowH(
-							sewGeom.edge === "right" ? foldArrowY : -12,
-							mm(w - foldBack),
-							pxW,
-							foldLabel,
-							"dim-fb-r",
-						)
-					: null}
-
-				{showDimLabels && foldBack > 0 && !isDoubleEnd
-					? dimArrowV(
-							hasTopSeamArrow ? pxW + 46 : pxW + 14,
-							0,
-							mm(Math.min(foldBack, h * 0.35)),
-							foldLabel,
-							"dim-fb-t",
 						)
 					: null}
 
@@ -285,44 +261,6 @@ export function SpecAnnotationOverlay({
 						)
 					: null}
 
-				{foldBack > 0 && isDoubleEnd ? (
-					<>
-						<rect
-							x={0}
-							y={0}
-							width={mm(foldBack)}
-							height={pxH}
-							fill={GUIDE_FILL}
-							stroke={GUIDE_GREY}
-							strokeWidth={0.75}
-							strokeDasharray="3 2"
-						/>
-						<rect
-							x={mm(w - foldBack)}
-							y={0}
-							width={mm(foldBack)}
-							height={pxH}
-							fill={GUIDE_FILL}
-							stroke={GUIDE_GREY}
-							strokeWidth={0.75}
-							strokeDasharray="3 2"
-						/>
-					</>
-				) : null}
-
-				{foldBack > 0 && !isDoubleEnd ? (
-					<rect
-						x={0}
-						y={0}
-						width={pxW}
-						height={mm(Math.min(foldBack, h * 0.35))}
-						fill={GUIDE_FILL}
-						stroke={GUIDE_GREY}
-						strokeWidth={0.75}
-						strokeDasharray="3 2"
-					/>
-				) : null}
-
 				{sizePip > 0 && isSize ? (
 					<line
 						x1={2}
@@ -359,30 +297,17 @@ export function SpecAnnotationOverlay({
 						strokeDasharray="3 2"
 					/>
 				))}
-				{sewGeom.stitchLines.map((line) => (
-					<line
-						key={`spec-stitch-${line.side}`}
-						data-sew-stitch={line.side}
-						x1={mm(line.x1)}
-						y1={mm(line.y1)}
-						x2={mm(line.x2)}
-						y2={mm(line.y2)}
-						stroke="#5a534a"
-						strokeWidth={0.7}
-						strokeDasharray="2.5 2"
-						opacity={0.7}
-					/>
-				))}
 
-				{p.sewPlacement ? (
+				{bottomCaption ? (
 					<text
+						data-spec-bottom-caption
 						x={pxW / 2}
-						y={pxH + (showDimLabels ? 40 : 22)}
+						y={pxH + (showDimLabels ? 28 : 18)}
 						textAnchor="middle"
 						fill="#6b7280"
 						style={{ fontSize: 8 }}
 					>
-						车缝：{p.sewPlacement}
+						{bottomCaption}
 					</text>
 				) : null}
 
