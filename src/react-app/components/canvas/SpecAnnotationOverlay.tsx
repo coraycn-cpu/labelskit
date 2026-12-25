@@ -6,6 +6,10 @@
 import { withParamDefaults } from "../../../shared/item-params";
 import type { DesignItemParams } from "../../../shared/design";
 import { CANVAS_PX_PER_MM } from "../../../shared/canvas-ui";
+import {
+	computeSewGuideGeometryMm,
+	resolveFixMethodForItem,
+} from "../../../shared/sew-guide-geometry";
 
 interface SpecAnnotationOverlayProps {
 	params: DesignItemParams;
@@ -135,7 +139,18 @@ export function SpecAnnotationOverlay({
 	const foldBack = p.foldBackMm ?? 0;
 	const sizePip = p.sizePipMm ?? 0;
 	const seam = p.seamAllowanceMm ?? 0;
-	const seamDrawMm = seam > 0 ? Math.min(seam, h * 0.4) : 0;
+	const fixMethod = resolveFixMethodForItem(
+		p.materialType,
+		p.wovenTaxonomy?.fixMethod,
+	);
+	const sewGeom = computeSewGuideGeometryMm({
+		widthMm: w,
+		heightMm: h,
+		fixMethod,
+		foldBackMm: foldBack,
+		seamAllowanceMm: seam,
+		sewGuideOffsetMm: p.sewGuideOffsetMm,
+	});
 	const isDoubleEnd = p.materialType === "double_end_main_label";
 	const isSize = p.materialType === "single_end_size_label";
 	const pxW = mm(w);
@@ -151,11 +166,14 @@ export function SpecAnnotationOverlay({
 
 	const extPad = showDimLabels ? 36 : 0;
 	const foldArrowY = pxH + 26;
+	const hasTopSeamArrow =
+		showDimLabels && seam > 0 && sewGeom.edge === "top";
 
 	return (
 		<svg
 			className="pointer-events-none absolute z-10 overflow-visible"
-			style={{ left: -extPad, top: -extPad }}
+			// 父容器带 1px border 且为 border-box，偏移 -1px 让 (0,0)..(pxW,pxH) 与标签外框严丝合缝
+			style={{ left: -extPad - 1, top: -extPad - 1 }}
 			width={pxW + extPad * 2}
 			height={pxH + extPad * 2}
 			aria-hidden
@@ -205,7 +223,7 @@ export function SpecAnnotationOverlay({
 
 				{showDimLabels && foldBack > 0 && !isDoubleEnd
 					? dimArrowV(
-							pxW + 14,
+							hasTopSeamArrow ? pxW + 46 : pxW + 14,
 							0,
 							mm(Math.min(foldBack, h * 0.35)),
 							foldLabel,
@@ -213,8 +231,45 @@ export function SpecAnnotationOverlay({
 						)
 					: null}
 
-				{showDimLabels && seam > 0
-					? dimArrowV(pxW + 14, 0, mm(seamDrawMm), seamLabel, "dim-sa")
+				{showDimLabels && seam > 0 && sewGeom.edge === "top"
+					? dimArrowV(
+							pxW + 14,
+							0,
+							mm(sewGeom.effectiveSeamDepthMm),
+							seamLabel,
+							"dim-sa",
+						)
+					: null}
+				{showDimLabels && seam > 0 && sewGeom.edge === "bottom"
+					? dimArrowV(
+							pxW + 14,
+							pxH - mm(sewGeom.effectiveSeamDepthMm),
+							pxH,
+							seamLabel,
+							"dim-sa",
+						)
+					: null}
+				{showDimLabels &&
+				seam > 0 &&
+				(sewGeom.edge === "left" ||
+					sewGeom.edge === "both_ends" ||
+					sewGeom.edge === "four")
+					? dimArrowH(
+							-12,
+							0,
+							mm(sewGeom.effectiveSeamDepthMm),
+							seamLabel,
+							"dim-sa",
+						)
+					: null}
+				{showDimLabels && seam > 0 && sewGeom.edge === "right"
+					? dimArrowH(
+							-12,
+							pxW - mm(sewGeom.effectiveSeamDepthMm),
+							pxW,
+							seamLabel,
+							"dim-sa",
+						)
 					: null}
 
 				{showDimLabels && sizePip > 0 && isSize
@@ -277,17 +332,44 @@ export function SpecAnnotationOverlay({
 					/>
 				) : null}
 
-				{seam > 0 ? (
+				{sewGeom.seamZones.map((zone) => (
+					<rect
+						key={`spec-seam-zone-${zone.side}`}
+						data-spec-seam-zone={zone.side}
+						x={mm(zone.x)}
+						y={mm(zone.y)}
+						width={mm(zone.width)}
+						height={mm(zone.height)}
+						fill="rgba(162, 79, 63, 0.11)"
+					/>
+				))}
+				{sewGeom.seamBoundaryLines.map((line) => (
 					<line
-						x1={0}
-						y1={mm(seamDrawMm)}
-						x2={pxW}
-						y2={mm(seamDrawMm)}
-						stroke={GUIDE_GREY}
-						strokeWidth={0.75}
+						key={`spec-seam-line-${line.side}`}
+						data-spec-seam-line={line.side}
+						x1={mm(line.x1)}
+						y1={mm(line.y1)}
+						x2={mm(line.x2)}
+						y2={mm(line.y2)}
+						stroke="#a24f3f"
+						strokeWidth={0.8}
 						strokeDasharray="3 2"
 					/>
-				) : null}
+				))}
+				{sewGeom.stitchLines.map((line) => (
+					<line
+						key={`spec-stitch-${line.side}`}
+						data-sew-stitch={line.side}
+						x1={mm(line.x1)}
+						y1={mm(line.y1)}
+						x2={mm(line.x2)}
+						y2={mm(line.y2)}
+						stroke="#5a534a"
+						strokeWidth={0.7}
+						strokeDasharray="2.5 2"
+						opacity={0.7}
+					/>
+				))}
 
 				{p.sewPlacement ? (
 					<text

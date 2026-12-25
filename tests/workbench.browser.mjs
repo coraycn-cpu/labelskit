@@ -1431,3 +1431,190 @@ test("后台新建材质/空白标/套装/常规商品与前台全链路实时�
 		await page.close();
 	}
 });
+
+function assertBoxStrictlyInside(childBox, parentBox, label, minInsetX = 0, minInsetY = 0) {
+	const tol = 0.5;
+	assert.ok(childBox, `${label}: child bounding box missing`);
+	assert.ok(parentBox, `${label}: parent bounding box missing`);
+	assert.ok(
+		childBox.width > 0 || childBox.height > 0,
+		`${label}: child box has zero extent (${childBox.width}x${childBox.height})`,
+	);
+	const cLeft = childBox.x;
+	const cRight = childBox.x + childBox.width;
+	const cTop = childBox.y;
+	const cBottom = childBox.y + childBox.height;
+	const pLeft = parentBox.x;
+	const pRight = parentBox.x + parentBox.width;
+	const pTop = parentBox.y;
+	const pBottom = parentBox.y + parentBox.height;
+	assert.ok(
+		cLeft >= pLeft + minInsetX - tol &&
+			cRight <= pRight - minInsetX + tol &&
+			cTop >= pTop + minInsetY - tol &&
+			cBottom <= pBottom - minInsetY + tol,
+		`${label}: child ${JSON.stringify(childBox)} escapes parent ${JSON.stringify(parentBox)} (minInset ${minInsetX}, ${minInsetY})`,
+	);
+}
+
+test("browser: 视觉几何审计 — 车缝针迹与辅助线严格在标签内且配置器/画板/详情页一致", { timeout: 45_000 }, async () => {
+	const page = await newPage();
+	const pageErrors = [];
+	page.on("pageerror", (err) => pageErrors.push(err.message));
+	try {
+		// 1. /configure?scene=tee (50x20 两端缝)
+		await page.goto(`${origin}/configure?scene=tee`);
+		const cfgPhys = page.locator("[data-configure-physical-label]");
+		await cfgPhys.waitFor();
+		const cfgPhysBox = await cfgPhys.boundingBox();
+		assert.equal(await cfgPhys.locator("[data-sew-guide-zone]").count(), 0);
+		assert.equal(await cfgPhys.locator("[data-sew-stitch]").count(), 2);
+		for (const side of ["left", "right"]) {
+			const stitchBox = await cfgPhys.locator(`[data-sew-stitch="${side}"]`).boundingBox();
+			assertBoxStrictlyInside(stitchBox, cfgPhysBox, `configure tee sewn stitch:${side}`, 1, 0);
+		}
+
+		// 开启车缝位辅助
+		await page.locator("[data-configure-toggle-sew-guides]").click();
+		assert.equal(await cfgPhys.locator("[data-sew-guide-zone]").count(), 2);
+		assert.equal(await cfgPhys.locator("[data-sew-guide-label]").count(), 1);
+		for (const side of ["left", "right"]) {
+			const zoneBox = await cfgPhys.locator(`[data-sew-guide-zone="${side}"]`).boundingBox();
+			assertBoxStrictlyInside(zoneBox, cfgPhysBox, `configure tee sewn zone:${side}`);
+		}
+		assertBoxStrictlyInside(
+			await cfgPhys.locator("[data-sew-guide-label]").boundingBox(),
+			cfgPhysBox,
+			"configure tee sewn badge",
+		);
+
+		// 切到规格线稿
+		await page.getByRole("button", { name: "规格线稿", exact: true }).click();
+		const cfgSchem = page.locator("[data-configure-schematic]");
+		await cfgSchem.waitFor();
+		const cfgSchemLabelBox = await cfgSchem.locator("[data-configure-schematic-label]").boundingBox();
+		assert.equal(await cfgSchem.locator("[data-sew-guide-zone]").count(), 2);
+		assert.equal(await cfgSchem.locator("[data-sew-stitch]").count(), 2);
+		for (const side of ["left", "right"]) {
+			assertBoxStrictlyInside(
+				await cfgSchem.locator(`[data-sew-guide-zone="${side}"]`).boundingBox(),
+				cfgSchemLabelBox,
+				`configure tee schematic zone:${side}`,
+			);
+			assertBoxStrictlyInside(
+				await cfgSchem.locator(`[data-sew-stitch="${side}"]`).boundingBox(),
+				cfgSchemLabelBox,
+				`configure tee schematic stitch:${side}`,
+				1,
+				0,
+			);
+		}
+
+		// 2. 保存进入 /canvas
+		await page.getByRole("button", { name: "保存并进入设计稿确认 →" }).click();
+		await page.waitForURL(/\/canvas\?projectId=/);
+		const active = page.locator("[data-canvas-active]");
+		await active.waitFor();
+		await page.getByRole("button", { name: "实缝效果", exact: true }).click();
+
+		const activeBox = await active.boundingBox();
+		assert.equal(await active.locator("[data-sew-guide-zone]").count(), 0);
+		assert.equal(await active.locator('[aria-label^="可编辑区"]').count(), 0);
+		assert.equal(await active.locator("[data-sew-stitch]").count(), 2);
+		for (const side of ["left", "right"]) {
+			assertBoxStrictlyInside(
+				await active.locator(`[data-sew-stitch="${side}"]`).boundingBox(),
+				activeBox,
+				`canvas sewn stitch:${side}`,
+				1,
+				0,
+			);
+		}
+		const canvasEls = active.locator("[data-canvas-element]");
+		const elCount = await canvasEls.count();
+		for (let i = 0; i < elCount; i += 1) {
+			assertBoxStrictlyInside(
+				await canvasEls.nth(i).boundingBox(),
+				activeBox,
+				`canvas element #${i}`,
+			);
+		}
+
+		// 画板开启车缝位辅助
+		await page.locator("[data-toggle-sew-guides]").click();
+		assert.equal(await active.locator("[data-sew-guide-zone]").count(), 2);
+		assert.equal(await active.locator("[data-sew-guide-label]").count(), 1);
+		for (const side of ["left", "right"]) {
+			assertBoxStrictlyInside(
+				await active.locator(`[data-sew-guide-zone="${side}"]`).boundingBox(),
+				activeBox,
+				`canvas sewn zone:${side}`,
+			);
+		}
+		assertBoxStrictlyInside(
+			await active.locator("[data-sew-guide-label]").boundingBox(),
+			activeBox,
+			"canvas sewn badge",
+		);
+
+		// 画板规格线稿
+		await page.getByRole("button", { name: "规格线稿", exact: true }).click();
+		const activeSpecBox = await active.boundingBox();
+		for (const side of ["left", "right"]) {
+			assertBoxStrictlyInside(
+				await active.locator(`[data-spec-seam-zone="${side}"]`).boundingBox(),
+				activeSpecBox,
+				`canvas spec zone:${side}`,
+			);
+		}
+
+		// 3. /configure?scene=care (25x60 洗水标 上端缝)
+		await page.goto(`${origin}/configure?scene=care`);
+		const carePhys = page.locator("[data-configure-physical-label]");
+		await carePhys.waitFor();
+		const careBox = await carePhys.boundingBox();
+		assert.equal(await carePhys.locator('[data-sew-stitch="top"]').count(), 1);
+		assertBoxStrictlyInside(
+			await carePhys.locator('[data-sew-stitch="top"]').boundingBox(),
+			careBox,
+			"configure care sewn stitch:top",
+			0,
+			1,
+		);
+
+		// 4. /styles -> 第一个空白标详情页 /products/:slug
+		await page.goto(`${origin}/styles`);
+		const firstProductLink = page.locator('a[href^="/products/"]').first();
+		await firstProductLink.waitFor();
+		await firstProductLink.click();
+		const detailSurface = page.locator("[data-detail-preview-surface]");
+		await detailSurface.waitFor();
+		const detailBox = await detailSurface.boundingBox();
+		const detailStitches = detailSurface.locator("[data-sew-stitch]");
+		const detailStitchCount = await detailStitches.count();
+		if (detailStitchCount > 0) {
+			for (let i = 0; i < detailStitchCount; i += 1) {
+				assertBoxStrictlyInside(
+					await detailStitches.nth(i).boundingBox(),
+					detailBox,
+					`detail sewn stitch #${i}`,
+				);
+			}
+			await page.locator("[data-detail-toggle-sew-guides]").click();
+			const detailZones = detailSurface.locator("[data-sew-guide-zone]");
+			assert.ok((await detailZones.count()) > 0, "detail toggle should render seam zones");
+			for (let i = 0; i < (await detailZones.count()); i += 1) {
+				assertBoxStrictlyInside(
+					await detailZones.nth(i).boundingBox(),
+					detailBox,
+					`detail sewn zone #${i}`,
+				);
+			}
+		}
+
+		assert.deepEqual(pageErrors, []);
+	} finally {
+		await page.close();
+	}
+});
+

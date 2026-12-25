@@ -44,11 +44,12 @@ import {
 	WOVEN_FOLD_IDS,
 	WOVEN_FOLD_LABELS,
 	formatWovenSpecSummary,
-	sewGuideEdgeForFix,
 	type FixMethod,
 	type InstallPlacement,
 	type WovenFoldMethod,
 } from "../../shared/woven-taxonomy";
+import { computeSewGuideGeometryMm } from "../../shared/sew-guide-geometry";
+import { SewGuideOverlaySvg } from "../components/SewGuideOverlaySvg";
 import { CareSymbolSvg } from "../components/canvas/CareSymbolSvg";
 import { PresetIconGlyph } from "../components/canvas/PresetIconGlyph";
 import {
@@ -348,6 +349,7 @@ export function ConfigurePage() {
 	const [sizeValue, setSizeValue] = useState<string>("M");
 	const [includeSuiteCompanions, setIncludeSuiteCompanions] = useState(false);
 	const [previewMode, setPreviewMode] = useState<PreviewMode>("physical");
+	const [showSewGuides, setShowSewGuides] = useState(false);
 	const [submitting, setSubmitting] = useState(false);
 	const [error, setError] = useState<string | null>(null);
 
@@ -958,8 +960,17 @@ export function ConfigurePage() {
 	const edY = padTop + schematicRegion.top * schematicScale;
 	const edW = Math.max(0, schematicRegion.width * schematicScale);
 	const edH = Math.max(0, schematicRegion.height * schematicScale);
-	const sewEdge = sewGuideEdgeForFix(fixMethod);
-	const sewInsetPx = Math.max(0, seamAllowanceMm * schematicScale);
+	const sewGeom = useMemo(
+		() =>
+			computeSewGuideGeometryMm({
+				widthMm,
+				heightMm,
+				fixMethod,
+				foldBackMm,
+				seamAllowanceMm,
+			}),
+		[widthMm, heightMm, fixMethod, foldBackMm, seamAllowanceMm],
+	);
 	const foldBackPx = Math.max(0, foldBackMm * schematicScale);
 
 	const cleanBrandText = (brandName.trim() || "YOUR BRAND").toUpperCase();
@@ -1612,10 +1623,33 @@ export function ConfigurePage() {
 							</button>
 						</div>
 
+						{previewMode === "physical" && sewGeom.edge !== "none" ? (
+							<div className="flex items-center justify-between border-b border-line bg-linen/45 px-3 py-1.5 text-[length:var(--text-mark)]">
+								<span className="text-brown/85">
+									默认显示真实针迹，开启辅助可查看缝份禁印区
+								</span>
+								<button
+									type="button"
+									data-configure-toggle-sew-guides
+									aria-pressed={showSewGuides}
+									title="在实缝效果中叠加车缝禁印区与车缝位辅助线（默认关闭）"
+									onClick={() => setShowSewGuides((v) => !v)}
+									className={`shrink-0 cursor-pointer rounded-[var(--radius-sm)] border px-2 py-0.5 text-[length:var(--text-mark)] transition-colors ${
+										showSewGuides
+											? "border-brick bg-brick/10 text-brick"
+											: "border-line bg-paper text-brown hover:border-brown"
+									}`}
+								>
+									车缝位辅助
+								</button>
+							</div>
+						) : null}
+
 						<div className="flex min-h-[260px] flex-col items-center justify-center p-6">
 							{previewMode === "physical" ? (
 								<div className="flex w-full flex-col items-center gap-3">
 									<div
+										data-configure-physical-label
 										className={`relative isolate flex flex-col items-center justify-center overflow-hidden border text-center shadow-sm ${
 											isCare ? "px-2 py-2.5" : "px-3.5 py-2.5"
 										}`}
@@ -1642,6 +1676,16 @@ export function ConfigurePage() {
 												}}
 											/>
 										) : null}
+										<SewGuideOverlaySvg
+											geometry={sewGeom}
+											widthMm={widthMm}
+											heightMm={heightMm}
+											pixelWidth={physW}
+											pixelHeight={physH}
+											darkSurface={darkTheme}
+											showSeamGuides={showSewGuides}
+											zIndexClass="z-20"
+										/>
 										<div
 											className={`relative z-10 w-full ${
 												isCare ? "px-1.5 py-1.5" : isSize ? "px-1.5 py-3" : "px-2.5 py-1.5"
@@ -1751,6 +1795,7 @@ export function ConfigurePage() {
 											</clipPath>
 										</defs>
 										<rect
+											data-configure-schematic-label
 											x={padLeft}
 											y={padTop}
 											width={sw}
@@ -1828,50 +1873,51 @@ export function ConfigurePage() {
 												opacity={0.8}
 											/>
 										) : null}
-										{sewInsetPx > 0 && sewEdge === "top" ? (
+										{sewGeom.seamZones.map((zone) => (
+											<rect
+												key={`cfg-zone-${zone.side}`}
+												data-sew-guide-zone={zone.side}
+												x={padLeft + zone.x * schematicScale}
+												y={padTop + zone.y * schematicScale}
+												width={zone.width * schematicScale}
+												height={zone.height * schematicScale}
+												fill={
+													darkTheme
+														? "rgba(218, 128, 108, 0.20)"
+														: "rgba(162, 79, 63, 0.13)"
+												}
+											/>
+										))}
+										{sewGeom.seamBoundaryLines.map((line) => (
 											<line
-												x1={padLeft}
-												y1={padTop + sewInsetPx}
-												x2={padLeft + sw}
-												y2={padTop + sewInsetPx}
-												stroke="#a24f3f"
+												key={`cfg-seam-line-${line.side}`}
+												data-sew-guide-line={line.side}
+												x1={padLeft + line.x1 * schematicScale}
+												y1={padTop + line.y1 * schematicScale}
+												x2={padLeft + line.x2 * schematicScale}
+												y2={padTop + line.y2 * schematicScale}
+												stroke={darkTheme ? "#e89b88" : "#a24f3f"}
 												strokeDasharray="3 2"
 												strokeWidth={0.9}
 											/>
-										) : null}
-										{sewInsetPx > 0 && sewEdge === "bottom" ? (
+										))}
+										{sewGeom.stitchLines.map((line) => (
 											<line
-												x1={padLeft}
-												y1={padTop + sh - sewInsetPx}
-												x2={padLeft + sw}
-												y2={padTop + sh - sewInsetPx}
-												stroke="#a24f3f"
+												key={`cfg-stitch-${line.side}`}
+												data-sew-stitch={line.side}
+												x1={padLeft + line.x1 * schematicScale}
+												y1={padTop + line.y1 * schematicScale}
+												x2={padLeft + line.x2 * schematicScale}
+												y2={padTop + line.y2 * schematicScale}
+												stroke={
+													darkTheme
+														? "rgba(251, 250, 246, 0.56)"
+														: "rgba(37, 36, 34, 0.45)"
+												}
 												strokeDasharray="3 2"
 												strokeWidth={0.9}
 											/>
-										) : null}
-										{sewInsetPx > 0 && sewEdge === "left" ? (
-											<line
-												x1={padLeft + sewInsetPx}
-												y1={padTop}
-												x2={padLeft + sewInsetPx}
-												y2={padTop + sh}
-												stroke="#a24f3f"
-												strokeDasharray="3 2"
-												strokeWidth={0.9}
-											/>
-										) : null}
-										{sewInsetPx > 0 && sewEdge === "right" ? (
-											<line
-												x1={padLeft + sw - sewInsetPx}
-												y1={padTop}
-												x2={padLeft + sw - sewInsetPx}
-												y2={padTop + sh}
-												stroke="#a24f3f"
-												strokeDasharray="3 2"
-												strokeWidth={0.9}
-											/>
-										) : null}
+										))}
 										{showFrame && edW > 6 && edH > 6 ? (
 											<rect
 												data-schematic-frame

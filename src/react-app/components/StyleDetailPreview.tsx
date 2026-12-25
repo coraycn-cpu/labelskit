@@ -1,7 +1,12 @@
 import { useState } from "react";
 import type { DetailPreviewMode, StyleDetailPayload } from "../../shared/design";
 import type { MaterialType, StyleFacePreview, StylePreview } from "../../shared/catalog";
+import {
+	computeSewGuideGeometryMm,
+	resolveFixMethodForItem,
+} from "../../shared/sew-guide-geometry";
 import { LabelFacePreviewDisplay } from "./LabelFacePreviewDisplay";
+import { SewGuideOverlaySvg } from "./SewGuideOverlaySvg";
 import { SwatchPreview } from "./SwatchPreview";
 
 const tabs: { id: DetailPreviewMode; label: string }[] = [
@@ -36,6 +41,7 @@ export function StyleDetailPreview({
 	materialTextureUrl,
 }: StyleDetailPreviewProps) {
 	const [mode, setMode] = useState<DetailPreviewMode>("flat");
+	const [showSewGuides, setShowSewGuides] = useState(false);
 	const { itemDefaults, extras } = detail;
 	const dark =
 		preview.tone === "ink" ||
@@ -52,6 +58,17 @@ export function StyleDetailPreview({
 	);
 	const w = previewWidthMm * scale;
 	const h = previewHeightMm * scale;
+	const fixMethod = resolveFixMethodForItem(
+		materialType,
+		itemDefaults.wovenTaxonomy?.fixMethod,
+	);
+	const sewGeom = computeSewGuideGeometryMm({
+		widthMm: previewWidthMm,
+		heightMm: previewHeightMm,
+		fixMethod,
+		foldBackMm: itemDefaults.foldBackMm,
+		seamAllowanceMm: itemDefaults.seamAllowanceMm,
+	});
 	const foldLineY = mode === "fold" && itemDefaults.wovenTaxonomy?.wovenFoldMethod === "center_fold" &&
 		previewWidthMm === itemDefaults.finishedWidthMm && previewHeightMm === itemDefaults.finishedHeightMm * 2
 		? h / 2 : undefined;
@@ -65,22 +82,40 @@ export function StyleDetailPreview({
 			) : null}
 			<div className="flex flex-wrap items-center justify-between gap-2">
 				<p className="font-display text-lg text-ink">样式预览</p>
-				<div className="flex gap-1 rounded-[var(--radius-sm)] border border-line p-0.5">
-					{tabs.map((tab) => (
+				<div className="flex flex-wrap items-center gap-2">
+					{mode === "flat" && sewGeom.edge !== "none" ? (
 						<button
-							key={tab.id}
 							type="button"
-							aria-pressed={mode === tab.id}
-							onClick={() => setMode(tab.id)}
-							className={`rounded-[var(--radius-sm)] px-2.5 py-1 text-[length:var(--text-mark)] ${
-								mode === tab.id
-									? "bg-brick text-paper"
-									: "text-brown hover:bg-linen"
+							data-detail-toggle-sew-guides
+							aria-pressed={showSewGuides}
+							title="在实缝效果中叠加车缝禁印区与车缝位辅助线（默认关闭）"
+							onClick={() => setShowSewGuides((v) => !v)}
+							className={`cursor-pointer rounded-[var(--radius-sm)] border px-2 py-1 text-[length:var(--text-mark)] transition-colors ${
+								showSewGuides
+									? "border-brick bg-brick/10 text-brick"
+									: "border-line bg-paper text-brown hover:border-brown"
 							}`}
 						>
-							{tab.label}
+							车缝位辅助
 						</button>
-					))}
+					) : null}
+					<div className="flex gap-1 rounded-[var(--radius-sm)] border border-line p-0.5">
+						{tabs.map((tab) => (
+							<button
+								key={tab.id}
+								type="button"
+								aria-pressed={mode === tab.id}
+								onClick={() => setMode(tab.id)}
+								className={`rounded-[var(--radius-sm)] px-2.5 py-1 text-[length:var(--text-mark)] ${
+									mode === tab.id
+										? "bg-brick text-paper"
+										: "text-brown hover:bg-linen"
+								}`}
+							>
+								{tab.label}
+							</button>
+						))}
+					</div>
 				</div>
 			</div>
 
@@ -135,6 +170,16 @@ export function StyleDetailPreview({
 									aria-label="安全区"
 								/>
 							) : null}
+							<SewGuideOverlaySvg
+								geometry={sewGeom}
+								widthMm={previewWidthMm}
+								heightMm={previewHeightMm}
+								pixelWidth={w}
+								pixelHeight={h}
+								darkSurface={dark}
+								showSeamGuides={mode === "fold" ? true : showSewGuides}
+								zIndexClass="z-20"
+							/>
 							<div className="relative z-10 flex h-full flex-col items-center justify-center gap-1 px-2 text-center">
 								<LabelFacePreviewDisplay
 									materialType={materialType}

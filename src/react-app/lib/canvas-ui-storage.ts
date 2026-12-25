@@ -34,6 +34,8 @@ export function loadCanvasUi(projectId: string): CanvasUiState {
 			showGrid: parsed.showGrid ?? DEFAULT_CANVAS_UI.showGrid,
 			showDimensions:
 				parsed.showDimensions ?? DEFAULT_CANVAS_UI.showDimensions,
+			showSewGuides:
+				parsed.showSewGuides ?? DEFAULT_CANVAS_UI.showSewGuides,
 			previewMode:
 				parsed.previewMode === "spec" || parsed.previewMode === "sewn"
 					? parsed.previewMode
