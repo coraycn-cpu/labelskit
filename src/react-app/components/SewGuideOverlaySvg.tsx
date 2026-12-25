@@ -1,4 +1,5 @@
 import type { CSSProperties } from "react";
+import { GUIDE_COLORS } from "../../shared/guide-legend";
 import type { SewGuideGeometryMm } from "../../shared/sew-guide-geometry";
 
 interface SewGuideOverlaySvgProps {
@@ -8,7 +9,7 @@ interface SewGuideOverlaySvgProps {
 	pixelWidth: number;
 	pixelHeight: number;
 	darkSurface: boolean;
-	/** 方案 A：实缝默认 false（仅针迹），开启后叠加缝份禁印区与「车缝位」标注 */
+	/** 方案 A：实缝默认 false（仅针迹），开启后叠加缝份禁印区与「缝份」标注 */
 	showSeamGuides: boolean;
 	showStitchLines?: boolean;
 	zIndexClass?: string;
@@ -45,18 +46,20 @@ export function SewGuideOverlaySvg({
 	const sy = svgH / heightMm;
 
 	const zoneFill = darkSurface
-		? "rgba(218, 128, 108, 0.20)"
-		: "rgba(162, 79, 63, 0.13)";
-	const boundaryStroke = darkSurface ? "#e89b88" : "#a24f3f";
+		? GUIDE_COLORS.seam.fillDark
+		: GUIDE_COLORS.seam.fill;
+	const boundaryStroke = darkSurface
+		? GUIDE_COLORS.seam.strokeDark
+		: GUIDE_COLORS.seam.stroke;
 	const stitchStroke = darkSurface
-		? "rgba(251, 250, 246, 0.56)"
-		: "rgba(37, 36, 34, 0.42)";
+		? GUIDE_COLORS.stitch.strokeDark
+		: GUIDE_COLORS.stitch.stroke;
 
 	const primary = showSeamGuides ? geometry.seamZones[0] : undefined;
 	const showBadge = Boolean(primary) && svgW >= 64 && svgH >= 44;
 	const badgeText = primary
 		? svgW < 92
-			? "车缝位"
+			? "缝份"
 			: primary.label
 		: "";
 
@@ -140,8 +143,8 @@ export function SewGuideOverlaySvg({
 								y2={line.y2 * sy}
 								stroke={boundaryStroke}
 								strokeWidth={1}
-								strokeDasharray="3 2"
-								strokeOpacity={0.85}
+								strokeDasharray={GUIDE_COLORS.seam.dasharray}
+								strokeOpacity={0.9}
 							/>
 						))
 					: null}
@@ -155,8 +158,8 @@ export function SewGuideOverlaySvg({
 								x2={line.x2 * sx}
 								y2={line.y2 * sy}
 								stroke={stitchStroke}
-								strokeWidth={1.1}
-								strokeDasharray="3.5 2.5"
+								strokeWidth={1.25}
+								strokeDasharray={GUIDE_COLORS.stitch.dasharray}
 								strokeLinecap="round"
 							/>
 						))
@@ -165,8 +168,12 @@ export function SewGuideOverlaySvg({
 			{showBadge && badgeStyle ? (
 				<span
 					data-sew-guide-label
-					style={badgeStyle}
-					className="pointer-events-none absolute whitespace-nowrap rounded-xs border border-brick/40 bg-paper/92 px-1 py-0 text-[9px] font-medium leading-[1.35] text-brick"
+					style={{
+						...badgeStyle,
+						color: GUIDE_COLORS.seam.stroke,
+						borderColor: "rgba(194, 65, 75, 0.45)",
+					}}
+					className="pointer-events-none absolute whitespace-nowrap rounded-xs border bg-paper/95 px-1 py-0 text-[9px] font-medium leading-[1.35]"
 				>
 					{badgeText}
 				</span>

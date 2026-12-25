@@ -61,6 +61,7 @@ import {
 	primaryLogoImageParamKey,
 } from "../../../shared/item-definition";
 import { deriveEditableRegionMm, hasPrintableEditableRegion } from "../../../shared/canvas-editable-region";
+import { GUIDE_COLORS } from "../../../shared/guide-legend";
 import {
 	computeSewGuideGeometryMm,
 	resolveFixMethodForItem,
@@ -1559,19 +1560,27 @@ function CanvasLabelItem({
 						aria-hidden
 					/>
 					<div
-						className="pointer-events-none absolute border border-dashed border-brown/45"
+						className="pointer-events-none absolute border border-dashed"
 						style={{
 							left: mmToPx(editableRegion.left),
 							top: mmToPx(editableRegion.top),
 							width: mmToPx(editableRegion.width),
 							height: mmToPx(editableRegion.height),
+							borderColor: darkLabel
+								? GUIDE_COLORS.safeArea.strokeDark
+								: GUIDE_COLORS.safeArea.stroke,
 						}}
 						aria-label={`可编辑区 ${editableRegion.width.toFixed(1)}×${editableRegion.height.toFixed(1)} mm`}
 					>
 						{editableRegion.width >= 14 && editableRegion.height >= 10 ? (
 							<span
 								data-editable-region-tag
-								className="pointer-events-none absolute left-0.5 top-0 text-[7px] leading-tight text-brown/60"
+								style={{
+									color: darkLabel
+										? GUIDE_COLORS.safeArea.strokeDark
+										: GUIDE_COLORS.safeArea.stroke,
+								}}
+								className="pointer-events-none absolute left-0.5 top-0 text-[7px] leading-tight"
 							>
 								可印区
 							</span>

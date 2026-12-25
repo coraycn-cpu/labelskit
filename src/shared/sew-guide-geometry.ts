@@ -101,19 +101,16 @@ export function computeSewGuideGeometryMm(
 				: [edge];
 
 	const baseStitchInset = clamp(Math.min(w, h) * 0.08, 1.0, 1.8);
-	const singleEdgeMode =
-		edge === "top" || edge === "bottom" || edge === "left" || edge === "right";
 	const zoneLabel =
-		rawSeam > 0 ? `车缝位 ${Number(rawSeam.toFixed(1))}mm` : "车缝位";
+		rawSeam > 0 ? `缝份 ${Number(rawSeam.toFixed(1))}mm` : "缝份";
 
 	const insetForAxis = (axisLen: number, isOppositePair: boolean) => {
 		const maxDepth = axisLen * (isOppositePair ? 0.35 : 0.4);
 		let stitchInset: number;
 		if (rawOffset > 0) {
 			stitchInset = clamp(rawOffset, Math.min(0.8, maxDepth), maxDepth);
-		} else if (singleEdgeMode && rawSeam > 0) {
-			stitchInset = clamp(rawSeam, Math.min(1.0, maxDepth), maxDepth);
 		} else {
+			// 缝迹（落针走线）默认贴近成品边缘 1–1.8mm，不与缝份（夹缝余量区）混用
 			const fallback = Math.min(baseStitchInset, maxDepth * 0.7);
 			stitchInset =
 				rawSeam > 0 && rawSeam < baseStitchInset

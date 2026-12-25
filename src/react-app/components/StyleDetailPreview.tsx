@@ -1,12 +1,14 @@
 import { useState } from "react";
 import type { DetailPreviewMode, StyleDetailPayload } from "../../shared/design";
 import type { MaterialType, StyleFacePreview, StylePreview } from "../../shared/catalog";
+import { GUIDE_COLORS } from "../../shared/guide-legend";
 import {
 	computeFoldGuideGeometryMm,
 	computeSewGuideGeometryMm,
 	resolveFixMethodForItem,
 	resolveFoldMethodForItem,
 } from "../../shared/sew-guide-geometry";
+import { GuideLegend } from "./GuideLegend";
 import { LabelFacePreviewDisplay } from "./LabelFacePreviewDisplay";
 import { SewGuideOverlaySvg } from "./SewGuideOverlaySvg";
 import { SwatchPreview } from "./SwatchPreview";
@@ -178,21 +180,28 @@ export function StyleDetailPreview({
 											y1={line.y1 * scale}
 											x2={line.x2 * scale}
 											y2={line.y2 * scale}
-											stroke="#b88a44"
-											strokeWidth={1.2}
-											strokeDasharray="4 2.5"
+											stroke={
+												dark
+													? GUIDE_COLORS.fold.strokeDark
+													: GUIDE_COLORS.fold.stroke
+											}
+											strokeWidth={1.25}
+											strokeDasharray={GUIDE_COLORS.fold.creaseDasharray}
 										/>
 									))}
 								</svg>
 							) : null}
 							{mode === "fold" ? (
 								<div
-									className="absolute z-10 border border-dashed border-ochre/90"
+									className="pointer-events-none absolute z-10 border border-dashed"
 									style={{
 										left: Math.max(8, w * 0.08),
 										top: Math.max(8, h * 0.06),
 										right: Math.max(8, w * 0.08),
 										bottom: Math.max(8, h * 0.06),
+										borderColor: dark
+											? GUIDE_COLORS.safeArea.strokeDark
+											: GUIDE_COLORS.safeArea.stroke,
 									}}
 									aria-label="安全区"
 								/>
@@ -233,6 +242,11 @@ export function StyleDetailPreview({
 					</div>
 				)}
 			</div>
+
+			<GuideLegend
+				compact
+				keys={mode === "fold" ? ["seam", "fold", "safeArea"] : ["seam", "stitch", "safeArea"]}
+			/>
 
 			<p className="text-[length:var(--text-mark)] text-brown">
 				折线、安全区与实装定位仅作示意。进入画板后可在模板允许的区域内编辑稿件。

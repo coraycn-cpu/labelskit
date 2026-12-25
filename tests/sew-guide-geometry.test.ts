@@ -100,11 +100,24 @@ describe("computeSewGuideGeometryMm", () => {
 		});
 		expect(geom.stitchInsetMm).toBeGreaterThanOrEqual(1);
 		expect(geom.stitchInsetMm).toBeLessThanOrEqual(2);
-		expect(geom.seamZones[0]?.label).toBe("车缝位 3mm");
+		expect(geom.seamZones[0]?.label).toBe("缝份 3mm");
 		const leftStitch = geom.stitchLines.find((l) => l.side === "left")!;
 		const rightStitch = geom.stitchLines.find((l) => l.side === "right")!;
 		expect(leftStitch.x1).toBeCloseTo(geom.stitchInsetMm, 4);
 		expect(rightStitch.x1).toBeCloseTo(50 - geom.stitchInsetMm, 4);
+	});
+
+	test("single-edge care label decouples stitchInsetMm from large seamAllowanceMm", () => {
+		const geom = computeSewGuideGeometryMm({
+			widthMm: 40,
+			heightMm: 60,
+			fixMethod: "top_sew",
+			seamAllowanceMm: 8,
+		});
+		expect(geom.seamZones[0]?.height).toBeCloseTo(8, 4);
+		expect(geom.seamZones[0]?.label).toBe("缝份 8mm");
+		expect(geom.stitchInsetMm).toBeLessThanOrEqual(1.8);
+		expect(geom.stitchLines[0]?.y1).toBeCloseTo(geom.stitchInsetMm, 4);
 	});
 
 	test("respects explicit sewGuideOffsetMm when provided", () => {

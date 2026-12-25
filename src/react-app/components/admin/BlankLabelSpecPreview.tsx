@@ -16,6 +16,8 @@ import {
 	isRecommendedFix,
 	isWeakRecommendedFix,
 } from "../../../shared/woven-taxonomy";
+import { GUIDE_COLORS } from "../../../shared/guide-legend";
+import { GuideLegend } from "../GuideLegend";
 import { BlankLabelSchematicFace } from "./BlankLabelSchematicFace";
 
 interface BlankLabelSpecPreviewProps {
@@ -126,10 +128,10 @@ export function BlankLabelSpecPreview({ template }: BlankLabelSpecPreviewProps) 
 							y={y(band.y)}
 							width={band.w * scale}
 							height={band.h * scale}
-							fill="color-mix(in srgb, var(--color-brick) 12%, transparent)"
-							stroke="currentColor"
-							strokeDasharray="3 2"
-							strokeWidth={0.8}
+							fill={GUIDE_COLORS.fold.fill}
+							stroke={GUIDE_COLORS.fold.stroke}
+							strokeDasharray={GUIDE_COLORS.fold.dasharray}
+							strokeWidth={0.9}
 						/>
 					))}
 					{model.pressZone ? (
@@ -150,9 +152,9 @@ export function BlankLabelSpecPreview({ template }: BlankLabelSpecPreviewProps) 
 							y1={y(line.y1)}
 							x2={x(line.x2)}
 							y2={y(line.y2)}
-							stroke="var(--color-brown)"
-							strokeDasharray="3 2"
-							strokeWidth={0.9}
+							stroke={GUIDE_COLORS.seam.stroke}
+							strokeDasharray={GUIDE_COLORS.seam.dasharray}
+							strokeWidth={0.95}
 						/>
 					))}
 					{model.pipLine ? (
@@ -161,8 +163,8 @@ export function BlankLabelSpecPreview({ template }: BlankLabelSpecPreviewProps) 
 							y1={y(model.pipLine.y1)}
 							x2={x(model.pipLine.x2)}
 							y2={y(model.pipLine.y2)}
-							stroke="var(--color-ochre)"
-							strokeDasharray="4 3"
+							stroke={GUIDE_COLORS.pip.stroke}
+							strokeDasharray={GUIDE_COLORS.pip.dasharray}
 							strokeWidth={1}
 						/>
 					) : null}
@@ -173,8 +175,10 @@ export function BlankLabelSpecPreview({ template }: BlankLabelSpecPreviewProps) 
 							y1={y(line.y1)}
 							x2={x(line.x2)}
 							y2={y(line.y2)}
-							stroke="var(--color-moss)"
-							strokeWidth={1.5}
+							stroke={GUIDE_COLORS.stitch.stroke}
+							strokeDasharray={GUIDE_COLORS.stitch.dasharray}
+							strokeLinecap="round"
+							strokeWidth={1.25}
 						/>
 					))}
 					{faceLayout.printable ? (
@@ -185,10 +189,10 @@ export function BlankLabelSpecPreview({ template }: BlankLabelSpecPreviewProps) 
 								width={faceLayout.region.w * scale}
 								height={faceLayout.region.h * scale}
 								fill="none"
-								stroke="var(--color-brown)"
-								strokeOpacity={0.25}
-								strokeDasharray="2 2"
-								strokeWidth={0.6}
+								stroke={GUIDE_COLORS.safeArea.stroke}
+								strokeOpacity={0.85}
+								strokeDasharray={GUIDE_COLORS.safeArea.dasharray}
+								strokeWidth={0.8}
 							/>
 							<BlankLabelSchematicFace
 								materialType={template.materialType}
@@ -206,9 +210,9 @@ export function BlankLabelSpecPreview({ template }: BlankLabelSpecPreviewProps) 
 							y1={y(line.y1)}
 							x2={x(line.x2)}
 							y2={y(line.y2)}
-							stroke="currentColor"
-							strokeDasharray="4 3"
-							strokeWidth={1}
+							stroke={GUIDE_COLORS.fold.stroke}
+							strokeDasharray={GUIDE_COLORS.fold.creaseDasharray}
+							strokeWidth={1.1}
 						/>
 					))}
 					<DimH
@@ -227,7 +231,7 @@ export function BlankLabelSpecPreview({ template }: BlankLabelSpecPreviewProps) 
 						<text
 							x={x(0)}
 							y={padT - 8}
-							fill="var(--color-brown)"
+							fill={GUIDE_COLORS.fold.stroke}
 							fontSize={9}
 						>
 							折位 {model.foldBackMm} mm
@@ -237,7 +241,7 @@ export function BlankLabelSpecPreview({ template }: BlankLabelSpecPreviewProps) 
 						<text
 							x={x(0)}
 							y={y(model.heightMm) + 42}
-							fill="var(--color-brown)"
+							fill={GUIDE_COLORS.seam.stroke}
 							fontSize={9}
 						>
 							缝份 {model.seamAllowanceMm} mm
@@ -247,7 +251,7 @@ export function BlankLabelSpecPreview({ template }: BlankLabelSpecPreviewProps) 
 						<text
 							x={x(model.widthMm) + 8}
 							y={y(model.sizePipMm) + 3}
-							fill="var(--color-ochre)"
+							fill={GUIDE_COLORS.pip.stroke}
 							fontSize={9}
 						>
 							可见高 {model.sizePipMm} mm
@@ -301,6 +305,7 @@ export function BlankLabelSpecPreview({ template }: BlankLabelSpecPreviewProps) 
 			<p className="text-[length:var(--text-mark)] text-brown">
 				成品轮廓内为标面示意（成分/护理符号或主唛默认文案）；轮廓外为尺寸、折位、缝份与车缝。右侧仍在同一张示意图内标安装位置；样片核对栏原文不进入此图。
 			</p>
+			<GuideLegend compact className="pt-1" />
 		</div>
 	);
 }
