@@ -5,6 +5,7 @@ import { defaultFoldLabelForTaxonomy, resolveWovenTaxonomyFromSpec, sewingShapeF
 import type { ProductTemplateRecord } from "./template-admin";
 import {
 	FIX_METHOD_LABELS, INSTALL_PLACEMENT_LABELS, LABEL_KIND_LABELS, WOVEN_FOLD_LABELS,
+	type LabelKind,
 	type WovenTaxonomyFields,
 } from "./woven-taxonomy";
 
@@ -129,4 +130,37 @@ export function applySampleAnalysis(
 		};
 	}
 	return patch;
+}
+
+const CARE_SAMPLE_TEXT_PATTERN =
+	/洗涤说明|最高洗涤温度|不可漂白|干洗|安全类别|执行标准|成分\s*\d+%/;
+
+/** 提取实物案例图 R2 key 中 UUID 前缀后的可读文件名。 */
+export function extractSampleAssetFileName(
+	assetKey: string | null | undefined,
+): string {
+	const trimmed = assetKey?.trim();
+	if (!trimmed) return "";
+	const base = trimmed.split("/").pop() ?? "";
+	return base.replace(
+		/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}-/i,
+		"",
+	);
+}
+
+/** 识别样片参考内容是否与当前标种明显不符（例如洗水标照片误挂到主唛/码标）。 */
+export function detectSampleReferenceMismatch(
+	labelKind: LabelKind,
+	reference: SampleReference | undefined,
+): string | null {
+	if (labelKind === "care" || !reference) return null;
+	const hasComposition = Boolean(reference.composition?.trim());
+	const hasCareIcon = Boolean(
+		reference.iconIds?.some((id) => id.startsWith("care_")),
+	);
+	const hasCareText = Boolean(
+		reference.printedText && CARE_SAMPLE_TEXT_PATTERN.test(reference.printedText),
+	);
+	if (!hasComposition && !hasCareIcon && !hasCareText) return null;
+	return `当前实物案例图的识别内容偏向「洗水标」（含成分或洗涤说明），与当前标种「${LABEL_KIND_LABELS[labelKind]}」不符，请更换对应标种的实物图或移除后重新上传。`;
 }

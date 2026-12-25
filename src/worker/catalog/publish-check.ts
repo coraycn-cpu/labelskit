@@ -10,6 +10,9 @@ import {
 	resolveWovenTaxonomyFromSpec,
 	syncMaterialTypeFromTaxonomy,
 } from "../../shared/sewing-spec";
+import { buildBlankLabelPreview } from "../../shared/blank-label-preview";
+import { resolveSchematicFaceLayout } from "../../shared/schematic-face-layout";
+import { detectSampleReferenceMismatch } from "../../shared/sample-analysis";
 import { taxonomyPublishErrors } from "../../shared/woven-taxonomy";
 
 export function runPublishCheck(input: {
@@ -52,6 +55,42 @@ export function runPublishCheck(input: {
 			template.defaultMaterial,
 		),
 	);
+
+	if (
+		template.sewingSpec?.finishedWidthMm > 0 &&
+		template.sewingSpec?.finishedHeightMm > 0
+	) {
+		const previewModel = buildBlankLabelPreview(template);
+		const faceLayout = resolveSchematicFaceLayout(
+			template.materialType,
+			template.sewingSpec,
+			previewModel,
+		);
+		if (!faceLayout.printable) {
+			errors.push(
+				"成品尺寸、折位或缝份导致正面可印区不足，请调大成品尺寸或减小折位/缝份后再发布",
+			);
+		}
+		if (
+			(taxonomy.wovenFoldMethod === "end_fold" ||
+				taxonomy.wovenFoldMethod === "manhattan_fold" ||
+				taxonomy.wovenFoldMethod === "m_fold") &&
+			(template.sewingSpec.foldBackMm ?? 0) >
+				template.sewingSpec.finishedWidthMm * 0.35
+		) {
+			warnings.push(
+				`折位余量（${template.sewingSpec.foldBackMm} mm）超过成品宽度的 35%，示意图将按上限折算显示`,
+			);
+		}
+	}
+
+	const sampleMismatch = detectSampleReferenceMismatch(
+		taxonomy.labelKind,
+		template.sewingSpec?.sampleReference,
+	);
+	if (sampleMismatch) {
+		warnings.push(sampleMismatch);
+	}
 
 	const expectedMt = syncMaterialTypeFromTaxonomy(taxonomy);
 	if (template.materialType !== expectedMt) {

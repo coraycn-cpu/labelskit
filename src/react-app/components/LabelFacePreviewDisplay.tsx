@@ -141,15 +141,19 @@ export function LabelFacePreviewDisplay({
 
 	return (
 		<div
-			className={schematic ? schematicRoot : `text-center ${className}`}
+			className={
+				schematic
+					? schematicRoot
+					: `flex flex-col items-center text-center ${className}`
+			}
 			data-face-preview="main"
 		>
-			<span className={markClass} style={markStyle}>
+			<span className={`${markClass} block`} style={markStyle}>
 				{face.logoText}
 			</span>
 			{face.subtitle ? (
 				<span
-					className={`mt-0.5 ${metaClass} ${schematic ? "text-brown" : ""} opacity-75`}
+					className={`mt-0.5 block ${metaClass} ${schematic ? "text-brown" : ""} opacity-75`}
 					style={metaStyle}
 				>
 					{face.subtitle}

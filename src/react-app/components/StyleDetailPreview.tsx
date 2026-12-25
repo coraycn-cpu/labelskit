@@ -57,8 +57,8 @@ export function StyleDetailPreview({
 			: itemDefaults.finishedHeightMm;
 	const previewWidthMm = mode === "fold" ? itemDefaults.expandedWidthMm : itemDefaults.finishedWidthMm;
 	const scale = Math.min(
-		1,
-		280 / Math.max(previewWidthMm, previewHeightMm, 1),
+		4.5,
+		260 / Math.max(previewWidthMm, previewHeightMm, 1),
 	);
 	const w = previewWidthMm * scale;
 	const h = previewHeightMm * scale;
@@ -259,6 +259,11 @@ export function StyleDetailPreview({
 					kind={materialType}
 					badge={badge}
 					materialTextureUrl={materialTextureUrl}
+					fixMethod={fixMethod}
+					dimensionsMm={{
+						widthMm: itemDefaults.finishedWidthMm,
+						heightMm: itemDefaults.finishedHeightMm,
+					}}
 				/>
 			</div>
 		</div>

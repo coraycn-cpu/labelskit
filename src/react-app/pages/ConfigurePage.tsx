@@ -325,10 +325,13 @@ export function ConfigurePage() {
 		initialScene.id === "care" ? "mat-satin-label" : "mat-damask-woven",
 	);
 	const [backendMaterials, setBackendMaterials] = useState<MaterialRecord[]>([]);
+	const [materialsLoaded, setMaterialsLoaded] = useState(false);
 	const [catalogStyles, setCatalogStyles] = useState<StyleCard[]>([]);
+	const [catalogLoaded, setCatalogLoaded] = useState(false);
 	const [templateDetailCache, setTemplateDetailCache] = useState<
 		Record<string, StyleDetailResponse>
 	>({});
+	const [failedDetailIds, setFailedDetailIds] = useState<Record<string, true>>({});
 	const [selectedTemplateId, setSelectedTemplateId] = useState<string | null>(
 		null,
 	);
@@ -367,6 +370,9 @@ export function ConfigurePage() {
 			})
 			.catch(() => {
 				/* 回退标准种子材料 */
+			})
+			.finally(() => {
+				if (!cancelled) setMaterialsLoaded(true);
 			});
 		void fetchCatalog()
 			.then((res) => {
@@ -376,6 +382,9 @@ export function ConfigurePage() {
 			})
 			.catch(() => {
 				/* 无目录时回退场景预设 */
+			})
+			.finally(() => {
+				if (!cancelled) setCatalogLoaded(true);
 			});
 		void fetchProductTypes()
 			.then((payload) => {
@@ -476,29 +485,43 @@ export function ConfigurePage() {
 	);
 
 	useEffect(() => {
-		const missing = matchingTemplates.filter((t) => !templateDetailCache[t.id]);
+		const missing = matchingTemplates.filter(
+			(t) => !templateDetailCache[t.id] && !failedDetailIds[t.id],
+		);
 		if (missing.length === 0) return;
 		let cancelled = false;
 		void Promise.all(
 			missing.map((t) =>
 				fetchStyleDetail(t.id)
-					.then((detail) => [t.id, detail] as const)
-					.catch(() => null),
+					.then((detail) => ({ id: t.id, detail }))
+					.catch(() => ({ id: t.id, detail: null })),
 			),
 		).then((entries) => {
 			if (cancelled) return;
 			const next: Record<string, StyleDetailResponse> = {};
+			const failed: Record<string, true> = {};
 			for (const entry of entries) {
-				if (entry) next[entry[0]] = entry[1];
+				if (entry.detail) next[entry.id] = entry.detail;
+				else failed[entry.id] = true;
 			}
 			if (Object.keys(next).length > 0) {
 				setTemplateDetailCache((prev) => ({ ...prev, ...next }));
+			}
+			if (Object.keys(failed).length > 0) {
+				setFailedDetailIds((prev) => ({ ...prev, ...failed }));
 			}
 		});
 		return () => {
 			cancelled = true;
 		};
-	}, [matchingTemplates, templateDetailCache]);
+	}, [matchingTemplates, templateDetailCache, failedDetailIds]);
+
+	const templatesLoading =
+		!materialsLoaded ||
+		!catalogLoaded ||
+		matchingTemplates.some(
+			(t) => !templateDetailCache[t.id] && !failedDetailIds[t.id],
+		);
 
 	const printableTemplates = useMemo(
 		() =>
@@ -528,6 +551,7 @@ export function ConfigurePage() {
 	const selectedTemplateDetail = selectedTemplateEntry?.detail ?? null;
 
 	useEffect(() => {
+		if (!materialsLoaded) return;
 		if (!selectedTemplateDetail) {
 			if (lastSyncedTemplateIdRef.current !== null && matchingTemplates.length === 0) {
 				lastSyncedTemplateIdRef.current = null;
@@ -564,7 +588,7 @@ export function ConfigurePage() {
 		) {
 			setMaterialId(selectedTemplateDetail.style.materialId);
 		}
-	}, [selectedTemplateDetail, matchingTemplates.length, availableMaterials]);
+	}, [materialsLoaded, selectedTemplateDetail, matchingTemplates.length, availableMaterials]);
 
 	const effectiveMoq = selectedTemplateDetail?.detail.itemDefaults.moq ?? 100;
 	const effectiveRefPriceCents =
@@ -634,21 +658,30 @@ export function ConfigurePage() {
 	const regionTooSmall = schematicRegion.width < 6 || schematicRegion.height < 6;
 
 	const liveQuote = useMemo(() => {
-		const params = buildCustomItemParams(materialType, {
-			...sharedItemParams,
-			paramConfirmations: {
-				material: true,
-				dimensions: true,
-				process: true,
-				sewPlacement: true,
-			},
-		});
+		const confirmed = {
+			material: true,
+			dimensions: true,
+			process: true,
+			sewPlacement: true,
+		};
+		const params = selectedTemplateDetail
+			? {
+					...selectedTemplateDetail.detail.itemDefaults,
+					quantity: Math.max(effectiveMoq, qty),
+					material: activeMaterial.name,
+					materialId: activeMaterial.id,
+					paramConfirmations: confirmed,
+				}
+			: buildCustomItemParams(materialType, {
+					...sharedItemParams,
+					paramConfirmations: confirmed,
+				});
 		const quote = computeProjectQuote([
 			{
 				id: "configure-preview",
 				projectId: "configure-preview",
-				templateId: null,
-				source: "custom",
+				templateId: selectedTemplateDetail?.style.id ?? null,
+				source: selectedTemplateDetail ? "template" : "custom",
 				materialType,
 				name: activeMaterial.name,
 				params,
@@ -658,15 +691,30 @@ export function ConfigurePage() {
 			},
 		]);
 		return { quote, line: quote.itemLines[0] };
-	}, [materialType, sharedItemParams, activeMaterial.name]);
+	}, [
+		selectedTemplateDetail,
+		effectiveMoq,
+		qty,
+		activeMaterial.id,
+		activeMaterial.name,
+		materialType,
+		sharedItemParams,
+	]);
 
 	const qtyTierLines = useMemo(
 		() =>
 			QTY_OPTIONS.map((tierQty) => {
-				const params = buildCustomItemParams(materialType, {
-					...sharedItemParams,
-					quantity: tierQty,
-				});
+				const params = selectedTemplateDetail
+					? {
+							...selectedTemplateDetail.detail.itemDefaults,
+							quantity: tierQty,
+							material: activeMaterial.name,
+							materialId: activeMaterial.id,
+						}
+					: buildCustomItemParams(materialType, {
+							...sharedItemParams,
+							quantity: tierQty,
+						});
 				const line = computeItemQuoteLine({
 					id: `tier-${tierQty}`,
 					materialType,
@@ -675,7 +723,13 @@ export function ConfigurePage() {
 				});
 				return { qty: tierQty, line };
 			}),
-		[materialType, sharedItemParams, activeMaterial.name],
+		[
+			selectedTemplateDetail,
+			materialType,
+			sharedItemParams,
+			activeMaterial.id,
+			activeMaterial.name,
+		],
 	);
 
 	function handleSelectTemplate(entry: { tpl: StyleCard; detail: StyleDetailResponse }) {
@@ -2242,12 +2296,18 @@ export function ConfigurePage() {
 								<span className="text-[length:var(--text-body)] font-medium text-ink">
 									预计总价
 								</span>
-								<span
-									data-configure-total
-									className="font-display text-2xl tabular-nums text-brick"
-								>
-									{formatUsd(liveQuote.quote.projectTotalCents)}
-								</span>
+								{templatesLoading ? (
+									<span className="text-[length:var(--text-meta)] text-brown">
+										加载模板报价…
+									</span>
+								) : (
+									<span
+										data-configure-total
+										className="font-display text-2xl tabular-nums text-brick"
+									>
+										{formatUsd(liveQuote.quote.projectTotalCents)}
+									</span>
+								)}
 							</div>
 
 							{error ? (
@@ -2258,7 +2318,7 @@ export function ConfigurePage() {
 
 							<button
 								type="button"
-								disabled={submitting || regionTooSmall}
+								disabled={submitting || templatesLoading || regionTooSmall}
 								onClick={createProjectAndOpen}
 								className="h-11 w-full cursor-pointer rounded-[var(--radius-sm)] bg-brick text-[length:var(--text-body)] font-medium text-paper transition-opacity hover:opacity-90 disabled:opacity-50"
 							>

@@ -26,12 +26,14 @@ interface BlankLabelTaxonomyFieldsProps {
 	selected: ProductTemplateRecord;
 	materialOptions: { id: string; name: string }[];
 	patchSelected: (patch: Partial<ProductTemplateRecord>) => void;
+	stepLabel?: string;
 }
 
 export function BlankLabelTaxonomyFields({
 	selected,
 	materialOptions,
 	patchSelected,
+	stepLabel = "02 · 标种、材质与工艺配置",
 }: BlankLabelTaxonomyFieldsProps) {
 	const taxonomy = resolveWovenTaxonomyFromSpec(
 		selected.materialType,
@@ -91,9 +93,9 @@ export function BlankLabelTaxonomyFields({
 	);
 
 	return (
-		<div className="sm:col-span-2 space-y-4 rounded-[var(--radius-sm)] border border-dashed border-line bg-linen/30 p-3">
-			<p className="text-[length:var(--text-mark)] uppercase tracking-[0.1em] text-ochre">
-				织唛分类（标种 / 材质 / 折叠 / 固定 / 安装位置）
+		<div className="space-y-4 rounded-[var(--radius-sm)] border border-line bg-linen/20 p-4">
+			<p className="text-[length:var(--text-mark)] font-medium text-ochre">
+				{stepLabel}
 			</p>
 
 			<div className="grid gap-3 sm:grid-cols-2">

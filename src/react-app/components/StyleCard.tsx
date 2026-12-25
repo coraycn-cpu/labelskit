@@ -32,6 +32,8 @@ export function StyleCard({
 				kind={style.materialType}
 				badge={style.isPlaceholder ? "吊牌 · 占位" : materialLabel}
 				materialTextureUrl={materialTextureUrl}
+				fixMethod={style.wovenTaxonomy?.fixMethod}
+				sizeLabel={style.defaultSize}
 			/>
 			<div className="flex flex-1 flex-col gap-2 p-4">
 				<div className="flex flex-wrap items-center gap-1.5">
