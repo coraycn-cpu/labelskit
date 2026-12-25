@@ -100,19 +100,19 @@ export function CustomerSpecsDrawer({
 					<dd className="text-ink">
 						{p.finishedWidthMm}×{p.finishedHeightMm} mm
 					</dd>
-					<dt>材料</dt>
+					<dt>材质</dt>
 					<dd className="text-ink">{p.material || "—"}</dd>
 					<dt>车缝位置</dt>
 					<dd className="text-ink">{p.sewPlacement || "—"}</dd>
 					{(p.foldBackMm ?? 0) > 0 ? (
 						<>
-							<dt>Fold Back</dt>
+							<dt>折位余量 (Fold Back)</dt>
 							<dd className="text-ink">{p.foldBackMm} mm / 侧</dd>
 						</>
 					) : null}
 					{(p.sizePipMm ?? 0) > 0 ? (
 						<>
-							<dt>Size Pip</dt>
+							<dt>码标可见高 (Size Pip)</dt>
 							<dd className="text-ink">{p.sizePipMm} mm</dd>
 						</>
 					) : null}

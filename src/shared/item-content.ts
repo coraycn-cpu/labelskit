@@ -1,10 +1,14 @@
 /** Editable label content (Phase 5) — separate from production params. */
 
-import type { MaterialType } from "./catalog";
+import type { MaterialType, StylePreview } from "./catalog";
 import type { ItemUploadSource } from "./upload-source";
 import type { ParamImageAsset } from "./param-images";
 import type { CanvasElementsMap } from "./canvas-element-layout";
 import { resolveBlankLabelFacePreview } from "./blank-label-face-preview";
+import {
+	baseColorForStyleTone,
+	defaultTextColorForBaseColor,
+} from "./canvas-color-swatches";
 import type { SampleReference } from "./sample-analysis";
 import {
 	defaultTextStyleForField,
@@ -311,6 +315,7 @@ export function blankCustomerContentFields(): Pick<
 
 function presetTextStylesForMaterial(
 	materialType: MaterialType,
+	defaultColor?: string,
 ): TextStylesMap {
 	const fields: TextStyleField[] = [];
 	switch (materialType) {
@@ -326,7 +331,8 @@ function presetTextStylesForMaterial(
 	}
 	const map: TextStylesMap = {};
 	for (const field of fields) {
-		map[field] = defaultTextStyleForField(field);
+		const baseStyle = defaultTextStyleForField(field);
+		map[field] = defaultColor ? { ...baseStyle, color: defaultColor } : baseStyle;
 	}
 	return map;
 }
@@ -336,12 +342,16 @@ export function buildCompanyPresetContent(
 	materialType: MaterialType,
 	brandMark: string,
 	sampleReference?: SampleReference,
+	previewTone?: StylePreview["tone"],
 ): NonNullable<ItemContent["companyPresetContent"]> {
 	const mark = brandMark.trim() || "样式参考";
+	const textColor = previewTone
+		? defaultTextColorForBaseColor(baseColorForStyleTone(previewTone))
+		: undefined;
 	const base = {
 		logoText: mark,
 		brandName: mark,
-		textStyles: presetTextStylesForMaterial(materialType),
+		textStyles: presetTextStylesForMaterial(materialType, textColor),
 	};
 	const face = resolveBlankLabelFacePreview(materialType, brandMark, {
 		sampleReference,
@@ -442,6 +452,7 @@ export function templateItemContent(
 	brandMark: string,
 	languages: string[],
 	sampleReference?: SampleReference,
+	previewTone?: StylePreview["tone"],
 ): ItemContent {
 	const blank = blankCustomerContentFields();
 	const langs = languages.length ? languages : ["English"];
@@ -450,10 +461,19 @@ export function templateItemContent(
 		...base,
 		...blank,
 		languages: langs,
+		...(previewTone
+			? {
+					canvasVisual: {
+						...(base.canvasVisual ?? {}),
+						baseColor: baseColorForStyleTone(previewTone),
+					},
+				}
+			: {}),
 		companyPresetContent: buildCompanyPresetContent(
 			materialType,
 			brandMark,
 			sampleReference,
+			previewTone,
 		),
 	};
 }

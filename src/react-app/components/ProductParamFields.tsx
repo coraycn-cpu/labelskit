@@ -124,7 +124,7 @@ export function ProductParamFields({
 				{showLanguages ? (
 					<label className="block">
 						<span className="text-[length:var(--text-mark)] text-brown">
-							语言版本（洗水唛）
+							语言版本（洗水标）
 						</span>
 						<input
 							className="mt-0.5 w-full border border-line bg-paper px-2 py-1 text-ink"

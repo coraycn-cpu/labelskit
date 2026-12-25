@@ -17,7 +17,7 @@ export const SUITE_ROLE_ORDER: SuiteRole[] = ["main", "size", "care"];
 export const SUITE_ROLE_LABELS: Record<SuiteRole, string> = {
 	main: "主唛",
 	size: "码标",
-	care: "洗标",
+	care: "洗水标",
 };
 
 export function suiteRoleFor(materialType: MaterialType): SuiteRole {

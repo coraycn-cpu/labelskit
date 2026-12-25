@@ -1,4 +1,4 @@
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { Hono } from "hono";
 import { BLANK_LABEL_PHYSICAL_CASE_SLOT, physicalCaseAssetKeyFromSpec, publishSampleAsset } from "../../shared/blank-label";
 import type { SampleAnalysisResult, SampleDraftGuard } from "../../shared/sample-analysis";
@@ -49,11 +49,11 @@ import {
 	syncMaterialTypeFromTaxonomy,
 } from "../../shared/sewing-spec";
 import {
-	DEFAULT_MAIN_LABEL_TAXONOMY,
 	INSTALL_PLACEMENT_LABELS,
 	isFixMethod,
 	isLabelKind,
 } from "../../shared/woven-taxonomy";
+import { SUITE_ROLE_ORDER, suiteRoleFor } from "../../shared/suite-roles";
 import type {
 	ParameterPresetRecord,
 	PublishCheckResult,
@@ -93,13 +93,6 @@ import {
 } from "../middleware/admin-auth";
 
 export const adminRoutes = new Hono<{ Bindings: SampleVisionEnv }>();
-
-function defaultFoldForType(materialType: MaterialType): string {
-	const spec = defaultTemplateSewingSpec(materialType);
-	return defaultFoldLabelForTaxonomy(
-		resolveWovenTaxonomyFromSpec(materialType, spec),
-	);
-}
 
 function finalizeSewingSpecForWrite(
 	materialType: MaterialType,
@@ -147,10 +140,12 @@ adminRoutes.post("/materials", async (c) => {
 	const body = await c.req.json<MaterialWritableBody>();
 	try {
 		const material = await createMaterial(db, body);
+		invalidatePublishedCatalogCache();
 		return c.json({ material }, 201);
 	} catch (err) {
 		const msg = err instanceof Error ? err.message : "material_create_failed";
-		return c.json({ error: msg }, 400);
+		const status = msg === "slug_already_exists" ? 409 : 400;
+		return c.json({ error: msg }, status);
 	}
 });
 
@@ -159,18 +154,31 @@ adminRoutes.patch("/materials/:id", async (c) => {
 	const body = await c.req.json<MaterialWritableBody>();
 	try {
 		const material = await updateMaterial(db, c.req.param("id"), body);
+		invalidatePublishedCatalogCache();
 		return c.json({ material });
 	} catch (err) {
 		const msg = err instanceof Error ? err.message : "material_update_failed";
-		const status = msg === "material_not_found" ? 404 : 400;
+		const status =
+			msg === "material_not_found"
+				? 404
+				: msg === "slug_already_exists"
+					? 409
+					: 400;
 		return c.json({ error: msg }, status);
 	}
 });
 
 adminRoutes.delete("/materials/:id", async (c) => {
 	const db = createDb(c.env.DB);
-	await deleteMaterial(db, c.req.param("id"));
-	return c.json({ ok: true });
+	try {
+		await deleteMaterial(db, c.req.param("id"));
+		invalidatePublishedCatalogCache();
+		return c.json({ ok: true });
+	} catch (err) {
+		const msg = err instanceof Error ? err.message : "material_delete_failed";
+		const status = msg === "material_in_use" ? 409 : 400;
+		return c.json({ error: msg }, status);
+	}
 });
 
 adminRoutes.post("/materials/:id/image", async (c) => {
@@ -184,6 +192,7 @@ adminRoutes.post("/materials/:id/image", async (c) => {
 	try {
 		await ensureCatalogReady(db);
 		const material = await uploadMaterialImage(db, c.env, id, file);
+		invalidatePublishedCatalogCache();
 		return c.json({ material });
 	} catch (err) {
 		const msg = err instanceof Error ? err.message : "upload_failed";
@@ -264,10 +273,7 @@ adminRoutes.post("/templates", async (c) => {
 	const baseMt = body.materialType ?? "double_end_main_label";
 	const sewingSpec = finalizeSewingSpecForWrite(
 		baseMt,
-		body.sewingSpec ?? {
-			...defaultTemplateSewingSpec(baseMt),
-			...DEFAULT_MAIN_LABEL_TAXONOMY,
-		},
+		body.sewingSpec ?? defaultTemplateSewingSpec(baseMt),
 	);
 	delete sewingSpec.publicSampleAssetKeys;
 	delete sewingSpec.sampleReference;
@@ -284,77 +290,83 @@ adminRoutes.post("/templates", async (c) => {
 			resolveWovenTaxonomyFromSpec(materialType, sewingSpec)
 				.installPlacement
 		];
-	await db.insert(schema.productTemplates).values({
-		id,
-		slug,
-		name: body.name,
-		materialType,
-		materialId: body.materialId ?? null,
-		styleTagsJson: JSON.stringify(body.styleTags ?? ["minimal"]),
-		garmentTypesJson: JSON.stringify(body.garmentTypes ?? ["tee"]),
-		previewJson: JSON.stringify(
-			body.preview ?? { brandMark: body.name, tone: "paper" },
-		),
-		defaultMaterial: body.defaultMaterial ?? "",
-		defaultSize:
-			body.defaultSize ??
-			`${sewingSpec.finishedWidthMm}×${sewingSpec.finishedHeightMm}mm`,
-		defaultFold,
-		defaultSewPlacement: defaultPlacement,
-		sewingSpecJson: JSON.stringify(sewingSpec),
-		moq: body.moq ?? 50,
-		referencePriceCents: body.referencePriceCents ?? 0,
-		supportsSuite: body.supportsSuite ?? false,
-		suiteMaterialsJson: JSON.stringify(body.suiteMaterials ?? []),
-		isPlaceholder: body.isPlaceholder ?? false,
-		status: "draft",
-		activeVersionId: versionId,
-		activeVersion: 1,
-		createdAt: now,
-		updatedAt: now,
-	});
+	try {
+		await db.insert(schema.productTemplates).values({
+			id,
+			slug,
+			name: body.name,
+			materialType,
+			materialId: body.materialId ?? null,
+			styleTagsJson: JSON.stringify(body.styleTags ?? ["minimal"]),
+			garmentTypesJson: JSON.stringify(body.garmentTypes ?? ["tee"]),
+			previewJson: JSON.stringify(
+				body.preview ?? { brandMark: body.name, tone: "paper" },
+			),
+			defaultMaterial: body.defaultMaterial ?? "",
+			defaultSize:
+				body.defaultSize ??
+				`${sewingSpec.finishedWidthMm}×${sewingSpec.finishedHeightMm}mm`,
+			defaultFold,
+			defaultSewPlacement: defaultPlacement,
+			sewingSpecJson: JSON.stringify(sewingSpec),
+			moq: body.moq ?? 50,
+			referencePriceCents: body.referencePriceCents ?? 0,
+			supportsSuite: body.supportsSuite ?? false,
+			suiteMaterialsJson: JSON.stringify(body.suiteMaterials ?? []),
+			isPlaceholder: body.isPlaceholder ?? false,
+			status: "draft",
+			activeVersionId: versionId,
+			activeVersion: 1,
+			createdAt: now,
+			updatedAt: now,
+		});
 
-	await db.insert(schema.templateVersions).values({
-		id: versionId,
-		templateId: id,
-		version: 1,
-		status: "draft",
-		changelog: "初始版本",
-	});
+		await db.insert(schema.templateVersions).values({
+			id: versionId,
+			templateId: id,
+			version: 1,
+			status: "draft",
+			changelog: "初始版本",
+		});
 
-	await db.insert(schema.parameterPresets).values({
-		id: newId("pp"),
-		templateId: id,
-		versionId,
-		name: "默认方案",
-		kind: "default",
-		isDefault: true,
-		itemParamsJson: JSON.stringify({
-			material: body.defaultMaterial ?? "",
-			foldMethod: body.defaultFold ?? defaultFoldForType(body.materialType),
-			sewPlacement:
-				body.defaultSewPlacement ?? sewingSpec.sewPlacement ?? "",
-			finishedWidthMm: sewingSpec.finishedWidthMm,
-			finishedHeightMm: sewingSpec.finishedHeightMm,
-			foldBackMm: sewingSpec.foldBackMm,
-			sizePipMm: sewingSpec.sizePipMm,
-			seamAllowanceMm: sewingSpec.seamAllowanceMm,
-		}),
-		displaySize:
-			body.defaultSize ??
-			`${sewingSpec.finishedWidthMm}×${sewingSpec.finishedHeightMm}mm`,
-		displayMaterial: body.defaultMaterial,
-		sortOrder: 0,
-	});
+		await db.insert(schema.parameterPresets).values({
+			id: newId("pp"),
+			templateId: id,
+			versionId,
+			name: "默认方案",
+			kind: "default",
+			isDefault: true,
+			itemParamsJson: JSON.stringify({
+				material: body.defaultMaterial ?? "",
+				foldMethod: defaultFold,
+				sewPlacement: defaultPlacement || sewingSpec.sewPlacement || "",
+				finishedWidthMm: sewingSpec.finishedWidthMm,
+				finishedHeightMm: sewingSpec.finishedHeightMm,
+				foldBackMm: sewingSpec.foldBackMm,
+				sizePipMm: sewingSpec.sizePipMm,
+				seamAllowanceMm: sewingSpec.seamAllowanceMm,
+			}),
+			displaySize:
+				body.defaultSize ??
+				`${sewingSpec.finishedWidthMm}×${sewingSpec.finishedHeightMm}mm`,
+			displayMaterial: body.defaultMaterial,
+			sortOrder: 0,
+		});
 
-	await db.insert(schema.templates).values({
-		id,
-		slug,
-		name: body.name,
-		materialType: body.materialType,
-		status: "draft",
-		defaultParamsJson: "{}",
-	});
+		await db.insert(schema.templates).values({
+			id,
+			slug,
+			name: body.name,
+			materialType,
+			status: "draft",
+			defaultParamsJson: "{}",
+		});
+	} catch (err) {
+		if (/UNIQUE constraint failed/i.test(String(err instanceof Error ? err.message : err))) {
+			return c.json({ error: "slug_already_exists" }, 409);
+		}
+		throw err;
+	}
 
 	const template = await getAdminTemplate(db, id);
 	return c.json({ template }, 201);
@@ -424,18 +436,30 @@ adminRoutes.patch("/templates/:id", async (c) => {
 		} else {
 			mergedSpec.sampleReference = previousReference;
 		}
-		if (
-			(!mergedSpec.sizePresets || mergedSpec.sizePresets.length === 0) &&
-			mergedSpec.finishedWidthMm &&
-			mergedSpec.finishedHeightMm
-		) {
-			mergedSpec.sizePresets = [
-				{
-					label: `${mergedSpec.finishedWidthMm}×${mergedSpec.finishedHeightMm}`,
-					widthMm: mergedSpec.finishedWidthMm,
-					heightMm: mergedSpec.finishedHeightMm,
-				},
-			];
+		if (mergedSpec.finishedWidthMm && mergedSpec.finishedHeightMm) {
+			const primaryPreset = {
+				label: `${mergedSpec.finishedWidthMm}×${mergedSpec.finishedHeightMm}`,
+				widthMm: mergedSpec.finishedWidthMm,
+				heightMm: mergedSpec.finishedHeightMm,
+			};
+			const existingPresets = mergedSpec.sizePresets ?? [];
+			const dimsChanged =
+				mergedSpec.finishedWidthMm !== stored.sewingSpec.finishedWidthMm ||
+				mergedSpec.finishedHeightMm !== stored.sewingSpec.finishedHeightMm;
+			if (existingPresets.length === 0) {
+				mergedSpec.sizePresets = [primaryPreset];
+			} else if (dimsChanged) {
+				if (existingPresets.length <= 1) {
+					mergedSpec.sizePresets = [primaryPreset];
+				} else {
+					const rest = existingPresets.filter(
+						(p) =>
+							p.widthMm !== mergedSpec.finishedWidthMm ||
+							p.heightMm !== mergedSpec.finishedHeightMm,
+					);
+					mergedSpec.sizePresets = [primaryPreset, ...rest];
+				}
+			}
 		}
 		patch.sewingSpecJson = JSON.stringify(mergedSpec);
 		const taxonomy = resolveWovenTaxonomyFromSpec(mt, mergedSpec);
@@ -483,20 +507,37 @@ adminRoutes.patch("/templates/:id", async (c) => {
 	}
 	if (body.isPlaceholder != null) patch.isPlaceholder = body.isPlaceholder;
 
-	const [saved] = await db
-		.update(schema.productTemplates)
-		.set(patch)
-		.where(guard ? and(
-			eq(schema.productTemplates.id, templateId),
-			eq(schema.productTemplates.status, "draft"),
-			eq(schema.productTemplates.updatedAt, existing.updatedAt),
-			eq(schema.productTemplates.sewingSpecJson, existing.sewingSpecJson),
-		) : eq(schema.productTemplates.id, templateId))
-		.returning({ id: schema.productTemplates.id });
+	let saved: { id: string } | undefined;
+	try {
+		[saved] = await db
+			.update(schema.productTemplates)
+			.set(patch)
+			.where(guard ? and(
+				eq(schema.productTemplates.id, templateId),
+				eq(schema.productTemplates.status, "draft"),
+				eq(schema.productTemplates.updatedAt, existing.updatedAt),
+				eq(schema.productTemplates.sewingSpecJson, existing.sewingSpecJson),
+			) : eq(schema.productTemplates.id, templateId))
+			.returning({ id: schema.productTemplates.id });
+	} catch (err) {
+		if (/UNIQUE constraint failed/i.test(String(err instanceof Error ? err.message : err))) {
+			return c.json({ error: "slug_already_exists" }, 409);
+		}
+		throw err;
+	}
 	if (!saved) return c.json({ error: guard ? "sample_draft_changed" : "template_not_found" }, guard ? 409 : 404);
 
 	const template = await getAdminTemplate(db, templateId);
 	if (template) {
+		await db
+			.update(schema.templates)
+			.set({
+				slug: template.slug,
+				name: template.name,
+				materialType: template.materialType,
+				updatedAt: new Date(),
+			})
+			.where(eq(schema.templates.id, templateId));
 		const presets = await listPresetsForTemplate(db, templateId);
 		const defaultPreset = presets.find((p) => p.isDefault) ?? presets[0];
 		if (defaultPreset) {
@@ -1116,8 +1157,14 @@ adminRoutes.post("/retail-goods", async (c) => {
 	const body = await c.req.json<import("../../shared/retail-goods").RetailGoodWritableBody>();
 	if (!body.name?.trim()) return c.json({ error: "name_required" }, 400);
 	await ensureCatalogReady(db);
-	const good = await createRetailGood(db, body);
-	return c.json({ good });
+	try {
+		const good = await createRetailGood(db, body);
+		return c.json({ good });
+	} catch (err) {
+		const msg = err instanceof Error ? err.message : "goods_create_failed";
+		const status = msg === "slug_already_exists" ? 409 : 400;
+		return c.json({ error: msg }, status);
+	}
 });
 
 adminRoutes.patch("/retail-goods/:id", async (c) => {
@@ -1125,9 +1172,15 @@ adminRoutes.patch("/retail-goods/:id", async (c) => {
 	const id = c.req.param("id");
 	const body = await c.req.json<import("../../shared/retail-goods").RetailGoodWritableBody>();
 	await ensureCatalogReady(db);
-	const good = await updateRetailGood(db, id, body);
-	if (!good) return c.json({ error: "goods_not_found" }, 404);
-	return c.json({ good });
+	try {
+		const good = await updateRetailGood(db, id, body);
+		if (!good) return c.json({ error: "goods_not_found" }, 404);
+		return c.json({ good });
+	} catch (err) {
+		const msg = err instanceof Error ? err.message : "goods_update_failed";
+		const status = msg === "slug_already_exists" ? 409 : 400;
+		return c.json({ error: msg }, status);
+	}
 });
 
 adminRoutes.delete("/retail-goods/:id", async (c) => {
@@ -1179,35 +1232,220 @@ adminRoutes.patch("/retail-orders/:id", async (c) => {
 	return c.json({ order });
 });
 
+async function resolveSuiteMembers(
+	db: ReturnType<typeof createDb>,
+	memberTemplateIds: string[],
+): Promise<{
+	memberIds: string[];
+	materials: MaterialType[];
+	publishedCount: number;
+}> {
+	const uniqueIds = Array.from(
+		new Set(memberTemplateIds.map((id) => id.trim()).filter(Boolean)),
+	);
+	if (uniqueIds.length === 0) {
+		return { memberIds: [], materials: [], publishedCount: 0 };
+	}
+	const rows = await db
+		.select({
+			id: schema.productTemplates.id,
+			materialType: schema.productTemplates.materialType,
+			status: schema.productTemplates.status,
+		})
+		.from(schema.productTemplates)
+		.where(inArray(schema.productTemplates.id, uniqueIds))
+		.all();
+	const roleOrder = (mt: MaterialType) => SUITE_ROLE_ORDER.indexOf(suiteRoleFor(mt));
+	const ordered = rows
+		.map((r) => ({
+			id: r.id,
+			materialType: migrateLegacyMaterialType(r.materialType),
+			status: r.status,
+		}))
+		.sort((a, b) => roleOrder(a.materialType) - roleOrder(b.materialType));
+	return {
+		memberIds: ordered.map((r) => r.id),
+		materials: ordered.map((r) => r.materialType),
+		publishedCount: ordered.filter((r) => r.status === "published").length,
+	};
+}
+
+function slugifySuiteName(name: string, id: string): string {
+	const base = name
+		.trim()
+		.toLowerCase()
+		.replace(/\s+/g, "-")
+		.replace(/[^a-z0-9-]/g, "")
+		.replace(/-+/g, "-")
+		.replace(/^-|-$/g, "")
+		.slice(0, 48);
+	return base || `suite-${id.replace(/^suite-/, "").slice(0, 12)}`;
+}
+
 adminRoutes.get("/suites", async (c) => {
 	const db = createDb(c.env.DB);
 	const suites = await listAdminSuites(db);
 	return c.json({ suites });
 });
 
+adminRoutes.post("/suites", async (c) => {
+	const db = createDb(c.env.DB);
+	await ensureCatalogReady(db);
+	const body = await c.req.json<{
+		name?: string;
+		slug?: string;
+		styleTags?: StyleTag[];
+		garmentTypes?: GarmentType[];
+		preview?: StylePreview;
+		memberTemplateIds?: string[];
+		moq?: number;
+		referencePriceLabel?: string;
+		referencePriceCents?: number;
+		status?: "draft" | "published";
+	}>();
+	const name = body.name?.trim() ?? "";
+	if (!name) return c.json({ error: "name_required" }, 400);
+	const id = newId("suite");
+	const slug = body.slug?.trim() || slugifySuiteName(name, id);
+	const resolved = await resolveSuiteMembers(
+		db,
+		Array.isArray(body.memberTemplateIds) ? body.memberTemplateIds : [],
+	);
+	const status = body.status === "published" ? "published" : "draft";
+	if (status === "published" && resolved.publishedCount === 0) {
+		return c.json({ error: "suite_needs_published_members" }, 400);
+	}
+	const now = new Date();
+	try {
+		await db.insert(schema.styleSuites).values({
+			id,
+			slug,
+			name,
+			styleTagsJson: JSON.stringify(body.styleTags ?? ["minimal"]),
+			garmentTypesJson: JSON.stringify(body.garmentTypes ?? ["tee"]),
+			previewJson: JSON.stringify(
+				body.preview ?? { brandMark: name, subtitle: "", tone: "paper" },
+			),
+			materialsJson: JSON.stringify(resolved.materials),
+			memberTemplateIdsJson: JSON.stringify(resolved.memberIds),
+			moq: Math.max(1, body.moq ?? 50),
+			referencePriceLabel: body.referencePriceLabel?.trim() || "套装参考价",
+			referencePriceCents: Math.max(0, body.referencePriceCents ?? 0),
+			status,
+			createdAt: now,
+			updatedAt: now,
+		});
+	} catch (err) {
+		if (/UNIQUE constraint failed/i.test(String(err instanceof Error ? err.message : err))) {
+			return c.json({ error: "slug_already_exists" }, 409);
+		}
+		throw err;
+	}
+	invalidatePublishedCatalogCache();
+	const suites = await listAdminSuites(db);
+	const suite = suites.find((s) => s.id === id);
+	return c.json({ suite }, 201);
+});
+
 adminRoutes.patch("/suites/:id", async (c) => {
 	const db = createDb(c.env.DB);
+	await ensureCatalogReady(db);
 	const id = c.req.param("id");
+	const existing = await db
+		.select()
+		.from(schema.styleSuites)
+		.where(eq(schema.styleSuites.id, id))
+		.get();
+	if (!existing) return c.json({ error: "suite_not_found" }, 404);
 	const body = await c.req.json<{
 		status?: "draft" | "published";
 		name?: string;
+		slug?: string;
+		styleTags?: StyleTag[];
+		garmentTypes?: GarmentType[];
+		preview?: StylePreview;
+		memberTemplateIds?: string[];
 		moq?: number;
+		referencePriceLabel?: string;
 		referencePriceCents?: number;
 	}>();
 	const patch: Partial<typeof schema.styleSuites.$inferInsert> = {
 		updatedAt: new Date(),
 	};
-	if (body.status != null) patch.status = body.status;
-	if (body.name != null) patch.name = body.name;
-	if (body.moq != null) patch.moq = body.moq;
-	if (body.referencePriceCents != null) {
-		patch.referencePriceCents = body.referencePriceCents;
+	if (body.name != null) {
+		const trimmed = body.name.trim();
+		if (!trimmed) return c.json({ error: "name_required" }, 400);
+		patch.name = trimmed;
 	}
-	await db.update(schema.styleSuites).set(patch).where(eq(schema.styleSuites.id, id));
+	if (body.slug != null) {
+		const trimmed = body.slug.trim();
+		if (trimmed) patch.slug = trimmed;
+	}
+	if (body.styleTags != null) patch.styleTagsJson = JSON.stringify(body.styleTags);
+	if (body.garmentTypes != null) {
+		patch.garmentTypesJson = JSON.stringify(body.garmentTypes);
+	}
+	if (body.preview != null) patch.previewJson = JSON.stringify(body.preview);
+	let effectivePublishedCount: number | null = null;
+	if (body.memberTemplateIds != null) {
+		const resolved = await resolveSuiteMembers(db, body.memberTemplateIds);
+		patch.memberTemplateIdsJson = JSON.stringify(resolved.memberIds);
+		patch.materialsJson = JSON.stringify(resolved.materials);
+		effectivePublishedCount = resolved.publishedCount;
+	}
+	if (body.moq != null) patch.moq = Math.max(1, body.moq);
+	if (body.referencePriceLabel != null) {
+		patch.referencePriceLabel = body.referencePriceLabel.trim() || "套装参考价";
+	}
+	if (body.referencePriceCents != null) {
+		patch.referencePriceCents = Math.max(0, body.referencePriceCents);
+	}
+	const nextStatus = body.status ?? (existing.status === "published" ? "published" : "draft");
+	if (nextStatus === "published") {
+		if (effectivePublishedCount === null) {
+			let currentIds: string[] = [];
+			try {
+				currentIds = JSON.parse(existing.memberTemplateIdsJson) as string[];
+			} catch {
+				currentIds = [];
+			}
+			effectivePublishedCount = (await resolveSuiteMembers(db, currentIds)).publishedCount;
+		}
+		if (effectivePublishedCount === 0) {
+			return c.json({ error: "suite_needs_published_members" }, 400);
+		}
+	}
+	if (body.status != null) patch.status = body.status;
+	try {
+		await db.update(schema.styleSuites).set(patch).where(eq(schema.styleSuites.id, id));
+	} catch (err) {
+		if (/UNIQUE constraint failed/i.test(String(err instanceof Error ? err.message : err))) {
+			return c.json({ error: "slug_already_exists" }, 409);
+		}
+		throw err;
+	}
 	invalidatePublishedCatalogCache();
 	const suites = await listAdminSuites(db);
 	const suite = suites.find((s) => s.id === id);
 	return c.json({ suite });
+});
+
+adminRoutes.delete("/suites/:id", async (c) => {
+	const db = createDb(c.env.DB);
+	await ensureCatalogReady(db);
+	const id = c.req.param("id");
+	const existing = await db
+		.select()
+		.from(schema.styleSuites)
+		.where(eq(schema.styleSuites.id, id))
+		.get();
+	if (!existing) return c.json({ error: "suite_not_found" }, 404);
+	if (existing.status === "published") {
+		return c.json({ error: "cannot_delete_published" }, 400);
+	}
+	await db.delete(schema.styleSuites).where(eq(schema.styleSuites.id, id));
+	invalidatePublishedCatalogCache();
+	return c.json({ ok: true });
 });
 
 /** Dev bootstrap: re-import mock seed if catalog empty (idempotent). */

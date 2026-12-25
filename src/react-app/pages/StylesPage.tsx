@@ -139,7 +139,7 @@ function CustomSuiteBuilder({ defaultOpen = false }: { defaultOpen?: boolean }) 
 						自选三件套
 					</h2>
 					<p className="text-[length:var(--text-meta)] text-brown">
-						主唛、码标、洗标各选一款，在同一个画板中定制。
+						主唛、码标、洗水标各选一款，在同一个画板中定制。
 					</p>
 				</div>
 				<button
@@ -313,6 +313,7 @@ export function StylesPage() {
 						meta={meta}
 						filters={filters}
 						onChange={handleFilterChange}
+						materials={materials}
 					/>
 				) : null}
 

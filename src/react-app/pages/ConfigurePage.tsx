@@ -1,7 +1,10 @@
 import { useEffect, useMemo, useState, type ChangeEvent } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import type { MaterialType } from "../../shared/catalog";
-import { isDarkBaseColor } from "../../shared/canvas-color-swatches";
+import {
+	defaultTextColorForBaseColor,
+	isDarkBaseColor,
+} from "../../shared/canvas-color-swatches";
 import { presetIconIdForCareSymbol } from "../../shared/care-symbol-glyphs";
 import {
 	CARE_SYMBOL_LABELS,
@@ -215,8 +218,10 @@ const FALLBACK_MATERIALS: MaterialOption[] = STANDARD_WOVEN_MATERIAL_SEEDS.map(
 );
 
 const THEMES = [
-	{ id: "paper", name: "米白黑字", bg: "#fbfaf6", fg: "#252422", border: "#cfc8bb" },
-	{ id: "ink", name: "炭黑暗金", bg: "#252422", fg: "#e7d8b8", border: "#4b3830" },
+	{ id: "paper", name: "本白黑字", bg: "#f5f2eb", fg: "#252422", border: "#cfc8bb" },
+	{ id: "ink", name: "炭黑暗金", bg: "#1a1a1a", fg: "#e7d8b8", border: "#4b3830" },
+	{ id: "navy", name: "藏青米字", bg: "#1e3a5f", fg: "#fbfaf6", border: "#162b47" },
+	{ id: "bleach", name: "漂白黑字", bg: "#fafafa", fg: "#252422", border: "#cfc8bb" },
 	{ id: "moss", name: "苔绿米字", bg: "#536457", fg: "#fbfaf6", border: "#3d4d42" },
 	{ id: "brick", name: "砖红奶白", bg: "#a24f3f", fg: "#fbfaf6", border: "#843d30" },
 ] as const;
@@ -236,18 +241,7 @@ const PORTRAIT_SIZES = [
 const QTY_OPTIONS = [100, 500, 1000, 3000] as const;
 
 function foldDisplayLabel(fold: WovenFoldMethod): string {
-	switch (fold) {
-		case "end_fold":
-			return "两端折";
-		case "center_fold":
-			return "中折";
-		case "straight_cut":
-			return "平标";
-		case "loop_fold":
-			return "顶缝折";
-		default:
-			return "单端折";
-	}
+	return WOVEN_FOLD_LABELS[fold];
 }
 
 function fontStyleToCanvasSpec(id: FontStyleId): Pick<TextStyle, "fontFamily" | "bold"> {
@@ -328,7 +322,7 @@ export function ConfigurePage() {
 
 	const [compId, setCompId] = useState<string>("cotton100");
 	const [materialId, setMaterialId] = useState<string>(
-		initialScene.id === "care" ? "mat-satin-print" : "mat-damask-woven",
+		initialScene.id === "care" ? "mat-satin-label" : "mat-damask-woven",
 	);
 	const [backendMaterials, setBackendMaterials] = useState<MaterialRecord[]>([]);
 	const [productTypeSpecs, setProductTypeSpecs] = useState<
@@ -389,7 +383,7 @@ export function ConfigurePage() {
 		TRACKING_OPTIONS.find((t) => t.id === trackingId) ?? TRACKING_OPTIONS[1];
 	const activeComp =
 		COMPOSITIONS.find((c) => c.id === compId) ?? COMPOSITIONS[0];
-	const availableMaterials = useMemo<MaterialOption[]>(() => {
+	const availableMaterials = useMemo<(MaterialOption & { colors?: MaterialRecord["colors"] })[]>(() => {
 		if (backendMaterials.length === 0) return FALLBACK_MATERIALS;
 		const filtered = backendMaterials.filter(
 			(m) =>
@@ -411,11 +405,36 @@ export function ConfigurePage() {
 				desc: m.description || m.composition || "标准标签材质",
 				baseCents: materialBaseCents(m),
 				imageAssetKey: m.imageAssetKey,
+				colors: m.colors,
 			}));
 	}, [backendMaterials, materialType]);
 	const activeMaterial =
 		availableMaterials.find((m) => m.id === materialId) ?? availableMaterials[0];
-	const activeTheme = THEMES.find((t) => t.id === themeId) ?? THEMES[0];
+	const themeOptions = useMemo(() => {
+		const out: Array<{
+			id: string;
+			name: string;
+			bg: string;
+			fg: string;
+			border: string;
+		}> = THEMES.map((t) => ({ ...t }));
+		for (const c of activeMaterial.colors ?? []) {
+			const hex = c.swatch?.trim();
+			if (!hex || !/^#[0-9a-f]{6}$/i.test(hex)) continue;
+			if (out.some((item) => item.bg.toLowerCase() === hex.toLowerCase())) continue;
+			const fg = defaultTextColorForBaseColor(hex);
+			out.push({
+				id: `mat-color-${hex.slice(1).toLowerCase()}`,
+				name: c.label || hex,
+				bg: hex,
+				fg,
+				border: fg === "#FBFAF6" ? "rgba(251,250,246,0.35)" : "#cfc8bb",
+			});
+		}
+		return out;
+	}, [activeMaterial.colors]);
+	const activeTheme =
+		themeOptions.find((t) => t.id === themeId) ?? themeOptions[0];
 	const darkTheme = isDarkBaseColor(activeTheme.bg);
 
 	const activeSpec =
@@ -555,13 +574,23 @@ export function ConfigurePage() {
 		setFoldBackMm(scene.foldBackMm);
 		setSeamAllowanceMm(scene.seamAllowanceMm);
 		setOrientation(scene.w >= scene.h ? "landscape" : "portrait");
-		if (scene.id === "care" && materialId === "mat-damask-woven") {
-			setMaterialId("mat-satin-label");
+		const compat = backendMaterials.filter(
+			(m) =>
+				m.compatibleProductTypes.length === 0 ||
+				m.compatibleProductTypes.includes(scene.materialType),
+		);
+		const currentCompat = compat.length === 0 || compat.some((m) => m.id === materialId);
+		if (scene.id === "care" && (!currentCompat || materialId === "mat-damask-woven")) {
+			const preferred =
+				compat.find((m) => m.id === "mat-satin-label") ?? compat[0];
+			setMaterialId(preferred?.id ?? "mat-satin-label");
 		} else if (
 			(scene.id === "tee" || scene.id === "shirt" || scene.id === "size") &&
-			materialId === "mat-satin-label"
+			(!currentCompat || materialId === "mat-satin-label")
 		) {
-			setMaterialId("mat-damask-woven");
+			const preferred =
+				compat.find((m) => m.id === "mat-damask-woven") ?? compat[0];
+			setMaterialId(preferred?.id ?? "mat-damask-woven");
 		}
 	}
 
@@ -1302,15 +1331,16 @@ export function ConfigurePage() {
 								<p className="mb-1.5 text-[length:var(--text-mark)] text-brown">
 									底色与配色
 								</p>
-								<div className="flex items-center gap-2">
-									{THEMES.map((t) => (
+								<div className="flex flex-wrap items-center gap-2">
+									{themeOptions.map((t) => (
 										<button
 											key={t.id}
 											type="button"
 											title={t.name}
+											aria-label={`底色：${t.name}`}
 											onClick={() => setThemeId(t.id)}
 											className={`h-8 w-8 cursor-pointer rounded-full border-2 transition-transform ${
-												themeId === t.id ? "scale-110 border-brick" : "border-line"
+												activeTheme.id === t.id ? "scale-110 border-brick" : "border-line"
 											}`}
 											style={{ backgroundColor: t.bg }}
 										/>

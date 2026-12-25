@@ -203,6 +203,10 @@ export async function getRetailGoodByIdOrSlug(
 	return row ? rowToGood(row) : null;
 }
 
+function isUniqueConstraintError(err: unknown): boolean {
+	return /UNIQUE constraint failed/i.test(String(err instanceof Error ? err.message : err));
+}
+
 export async function createRetailGood(
 	db: Db,
 	body: RetailGoodWritableBody,
@@ -226,7 +230,12 @@ export async function createRetailGood(
 		createdAt: now,
 		updatedAt: now,
 	};
-	await db.insert(schema.retailGoods).values(row);
+	try {
+		await db.insert(schema.retailGoods).values(row);
+	} catch (err) {
+		if (isUniqueConstraintError(err)) throw new Error("slug_already_exists");
+		throw err;
+	}
 	return rowToGood(row);
 }
 
@@ -256,7 +265,12 @@ export async function updateRetailGood(
 	if (body.imageAssetKey !== undefined) patch.imageAssetKey = body.imageAssetKey;
 	if (body.sortOrder != null) patch.sortOrder = body.sortOrder;
 	if (body.status != null) patch.status = body.status;
-	await db.update(schema.retailGoods).set(patch).where(eq(schema.retailGoods.id, id));
+	try {
+		await db.update(schema.retailGoods).set(patch).where(eq(schema.retailGoods.id, id));
+	} catch (err) {
+		if (isUniqueConstraintError(err)) throw new Error("slug_already_exists");
+		throw err;
+	}
 	const next = await db
 		.select()
 		.from(schema.retailGoods)

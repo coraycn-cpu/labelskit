@@ -507,23 +507,35 @@ export function ProductDetailPage() {
 			{detail?.kind === "suite" ? (
 				<div className="grid gap-6 lg:grid-cols-[1fr_1fr]">
 					<div className="border border-line bg-paper p-3">
-						<SwatchPreview
-							preview={
-								previewBrand
-									? { ...detail.item.preview, brandMark: previewBrand }
-									: detail.item.preview
-							}
-							kind="suite"
-							badge="品牌套装"
-							materialTextureUrl={resolveMaterialTextureUrl(materials, {
-								materialId: "mat-damask-woven",
-								materialName: "织唛",
-							})}
-							secondaryTextureUrl={resolveMaterialTextureUrl(materials, {
-								materialId: "mat-satin-label",
-								materialName: "缎面标签",
-							})}
-						/>
+						{(() => {
+							const mainMember = detail.members.find(
+								(m) =>
+									m.materialType === "double_end_main_label" ||
+									m.materialType === "single_end_main_label",
+							);
+							const careMember = detail.members.find(
+								(m) => m.materialType === "single_end_care_label",
+							);
+							return (
+								<SwatchPreview
+									preview={
+										previewBrand
+											? { ...detail.item.preview, brandMark: previewBrand }
+											: detail.item.preview
+									}
+									kind="suite"
+									badge="品牌套装"
+									materialTextureUrl={resolveMaterialTextureUrl(materials, {
+										materialId: mainMember?.materialId ?? "mat-damask-woven",
+										materialName: mainMember?.defaultMaterial ?? "织唛",
+									})}
+									secondaryTextureUrl={resolveMaterialTextureUrl(materials, {
+										materialId: careMember?.materialId ?? "mat-satin-label",
+										materialName: careMember?.defaultMaterial ?? "缎面标签",
+									})}
+								/>
+							);
+						})()}
 					</div>
 					<div className="space-y-4 border border-line bg-paper p-6">
 						<h1 className="font-display text-[length:var(--text-hero)]">

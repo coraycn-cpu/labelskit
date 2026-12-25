@@ -7,6 +7,7 @@ import {
 	CANVAS_BASE_COLOR_SWATCHES,
 	inferBaseColorFromMaterial,
 } from "../../../shared/canvas-color-swatches";
+import type { MaterialColorOption } from "../../../shared/materials";
 import type { DesignItemRecord } from "../../../shared/design";
 import type { PreviewRenderMode } from "../../../shared/canvas-ui";
 import { Link } from "react-router-dom";
@@ -17,6 +18,7 @@ interface LiteEditorBarProps {
 	onPreviewModeChange: (mode: PreviewRenderMode) => void;
 	onBaseColorChange?: (hex: string) => void;
 	onBorderFrameChange?: (enabled: boolean) => void;
+	materialColors?: readonly MaterialColorOption[];
 }
 
 export function LiteEditorBar({
@@ -25,6 +27,7 @@ export function LiteEditorBar({
 	onPreviewModeChange,
 	onBaseColorChange,
 	onBorderFrameChange,
+	materialColors,
 }: LiteEditorBarProps) {
 	const currentBg = (
 		item.content.canvasVisual?.baseColor ??
@@ -32,6 +35,16 @@ export function LiteEditorBar({
 		(item.materialType === "single_end_care_label" ? "#fafafa" : "#f5f2eb")
 	).toLowerCase();
 	const hasBorderFrame = Boolean(item.content.canvasVisual?.borderFrame);
+	const mergedSwatches: { value: string; label: string }[] = [
+		...CANVAS_BASE_COLOR_SWATCHES,
+	];
+	for (const color of materialColors ?? []) {
+		const swatch = color.swatch?.trim();
+		if (!swatch || !/^#[0-9a-f]{6}$/i.test(swatch)) continue;
+		if (!mergedSwatches.some((s) => s.value.toLowerCase() === swatch.toLowerCase())) {
+			mergedSwatches.push({ value: swatch, label: color.label || swatch });
+		}
+	}
 
 	return (
 		<div className="flex flex-wrap items-center gap-3 border-b border-line bg-linen/40 px-3 py-2 text-[length:var(--text-mark)]">
@@ -61,7 +74,7 @@ export function LiteEditorBar({
 			{onBaseColorChange ? (
 				<div className="flex flex-wrap items-center gap-1" role="group" aria-label="标面底色">
 					<span className="text-brown">底色</span>
-					{CANVAS_BASE_COLOR_SWATCHES.map((swatch) => {
+					{mergedSwatches.map((swatch) => {
 						const active = currentBg === swatch.value.toLowerCase();
 						return (
 							<button
