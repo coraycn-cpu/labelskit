@@ -29,6 +29,10 @@ export interface DesignProjectContext {
 	orderMode?: "sample_first" | "bulk_direct";
 	/** 客户提交时的工艺/颜色/交期备注 */
 	customerNote?: string;
+	/** 客户联系人 */
+	contactName?: string;
+	/** 客户联系方式（微信 / 手机 / 邮箱） */
+	contactInfo?: string;
 }
 
 /** Per-item production parameters (PDR §7.4, §8.3). */
@@ -191,6 +195,8 @@ export interface ProjectListEntry {
 	styleCode?: string;
 	orderMode?: "sample_first" | "bulk_direct";
 	customerNote?: string;
+	contactName?: string;
+	contactInfo?: string;
 	itemCount: number;
 	createdAt: string;
 	updatedAt: string;
@@ -279,6 +285,10 @@ export interface SubmitProjectBody {
 	orderMode?: "sample_first" | "bulk_direct";
 	/** 客户备注（工艺/颜色/交期说明） */
 	customerNote?: string;
+	/** 客户联系人 */
+	contactName?: string;
+	/** 客户联系方式（微信 / 手机 / 邮箱） */
+	contactInfo?: string;
 }
 
 export interface SubmitProjectResponse {

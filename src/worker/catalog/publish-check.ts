@@ -41,7 +41,7 @@ export function runPublishCheck(input: {
 	}
 	if (template.moq < 1) errors.push("MOQ 必须大于 0");
 	if (template.referencePriceCents < 1) {
-		warnings.push("参考单价为 0，前端将显示异常价格");
+		errors.push("参考单价必须大于 0（不能为 $0.00）");
 	}
 
 	const taxonomy = resolveWovenTaxonomyFromSpec(

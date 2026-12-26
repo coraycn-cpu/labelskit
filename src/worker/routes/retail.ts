@@ -32,6 +32,9 @@ retailRoutes.post("/orders", async (c) => {
 	if (!body?.goodsId || !body.quantity) {
 		return c.json({ error: "invalid_body" }, 400);
 	}
+	if (!body.contactName?.trim() || !body.contactEmail?.trim()) {
+		return c.json({ error: "contact_required" }, 400);
+	}
 	const db = createDb(c.env.DB);
 	await seedRetailGoodsIfEmpty(db);
 	try {

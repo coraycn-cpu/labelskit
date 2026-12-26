@@ -64,6 +64,7 @@ export function CustomStartPage() {
 	const [templateDetailCache, setTemplateDetailCache] = useState<
 		Record<string, StyleDetailResponse>
 	>({});
+	const [detailFailedIds, setDetailFailedIds] = useState<string[]>([]);
 	const [selectedTemplateId, setSelectedTemplateId] = useState<string | null>(
 		null,
 	);
@@ -107,7 +108,13 @@ export function CustomStartPage() {
 	);
 
 	useEffect(() => {
-		if (!selectedTemplate || templateDetailCache[selectedTemplate.id]) return;
+		if (
+			!selectedTemplate ||
+			templateDetailCache[selectedTemplate.id] ||
+			detailFailedIds.includes(selectedTemplate.id)
+		) {
+			return;
+		}
 		let cancelled = false;
 		void fetchStyleDetail(selectedTemplate.id)
 			.then((detail) => {
@@ -119,16 +126,27 @@ export function CustomStartPage() {
 				}
 			})
 			.catch(() => {
-				/* 回退模板卡片摘要 */
+				if (!cancelled) {
+					setDetailFailedIds((prev) =>
+						prev.includes(selectedTemplate.id)
+							? prev
+							: [...prev, selectedTemplate.id],
+					);
+				}
 			});
 		return () => {
 			cancelled = true;
 		};
-	}, [selectedTemplate, templateDetailCache]);
+	}, [selectedTemplate, templateDetailCache, detailFailedIds]);
 
 	const selectedDetail = selectedTemplate
 		? (templateDetailCache[selectedTemplate.id] ?? null)
 		: null;
+	const loadingDetail = Boolean(
+		selectedTemplate &&
+			!selectedDetail &&
+			!detailFailedIds.includes(selectedTemplate.id),
+	);
 
 	const moq = selectedDetail?.detail.itemDefaults.moq ?? selectedTemplate?.moq ?? 50;
 	const effectiveQty = Math.max(moq, quantity || moq);
@@ -144,6 +162,8 @@ export function CustomStartPage() {
 			const parsedSize = parseSizeLabelMm(selectedTemplate.defaultSize);
 			return buildCustomItemParams(materialType, {
 				quantity: effectiveQty,
+				moq: selectedTemplate.moq,
+				referencePriceCents: selectedTemplate.referencePriceCents,
 				...(parsedSize
 					? {
 							finishedWidthMm: parsedSize.widthMm,
@@ -501,54 +521,64 @@ export function CustomStartPage() {
 				</div>
 			)}
 
-			<div className="space-y-1.5 rounded-[var(--radius-sm)] border border-line bg-linen/30 p-3 text-[length:var(--text-mark)]">
-				<p className="font-medium text-ink">
-					{tab === "template" ? "锁定规格（只读）" : "初始画板规格（只读）"}
-				</p>
-				<dl className="grid gap-x-4 gap-y-1 text-brown sm:grid-cols-2">
-					<div>
-						<dt className="inline">成品尺寸：</dt>
-						<dd className="inline tabular-nums text-ink">
-							{previewParams.finishedWidthMm} × {previewParams.finishedHeightMm} mm
-						</dd>
-					</div>
-					<div>
-						<dt className="inline">材质：</dt>
-						<dd className="inline text-ink">{previewParams.material || selectedTemplate?.defaultMaterial || "—"}</dd>
-					</div>
-					<div>
-						<dt className="inline">折叠方式：</dt>
-						<dd className="inline text-ink">{WOVEN_FOLD_LABELS[lockedFold]}</dd>
-					</div>
-					<div>
-						<dt className="inline">固定方式：</dt>
-						<dd className="inline text-ink">{FIX_METHOD_LABELS[lockedFix]}</dd>
-					</div>
-					<div>
-						<dt className="inline">安装位置：</dt>
-						<dd className="inline text-ink">{INSTALL_PLACEMENT_LABELS[lockedInstall]}</dd>
-					</div>
-					<div>
-						<dt className="inline">缝份 / 起订量：</dt>
-						<dd className="inline tabular-nums text-ink">
-							{previewParams.seamAllowanceMm ?? 0} mm · MOQ {moq} pcs
-						</dd>
-					</div>
-				</dl>
-				<p className="text-[11px] text-brown/85">
-					折位、固定方式与成品尺寸由后台模板统一设置，确保生产对齐。
-				</p>
-				<p className="border-t border-dashed border-line pt-1 text-brown">
-					参考单价{" "}
-					<span className="tabular-nums text-ink">
-						{formatUsd(liveQuote.line.unitCents)} / pc
-					</span>
-					（阶梯 {liveQuote.line.tierLabel}） · 预计总价{" "}
-					<span data-custom-total className="font-medium tabular-nums text-brick">
-						{formatUsd(liveQuote.quote.projectTotalCents)}
-					</span>
-				</p>
-			</div>
+			{tab === "template" ? (
+				<div className="space-y-1.5 rounded-[var(--radius-sm)] border border-line bg-linen/30 p-3 text-[length:var(--text-mark)]">
+					<p className="font-medium text-ink">锁定规格（只读）</p>
+					{loadingTemplates || loadingDetail ? (
+						<p className="text-brown" data-custom-quote-loading="">
+							加载模板报价…
+						</p>
+					) : !selectedTemplate ? (
+						<p className="text-brown">当前物料类型暂无可用模板。</p>
+					) : (
+						<>
+							<dl className="grid gap-x-4 gap-y-1 text-brown sm:grid-cols-2">
+								<div>
+									<dt className="inline">成品尺寸：</dt>
+									<dd className="inline tabular-nums text-ink">
+										{previewParams.finishedWidthMm} × {previewParams.finishedHeightMm} mm
+									</dd>
+								</div>
+								<div>
+									<dt className="inline">材质：</dt>
+									<dd className="inline text-ink">{previewParams.material || selectedTemplate.defaultMaterial || "—"}</dd>
+								</div>
+								<div>
+									<dt className="inline">折叠方式：</dt>
+									<dd className="inline text-ink">{WOVEN_FOLD_LABELS[lockedFold]}</dd>
+								</div>
+								<div>
+									<dt className="inline">固定方式：</dt>
+									<dd className="inline text-ink">{FIX_METHOD_LABELS[lockedFix]}</dd>
+								</div>
+								<div>
+									<dt className="inline">安装位置：</dt>
+									<dd className="inline text-ink">{INSTALL_PLACEMENT_LABELS[lockedInstall]}</dd>
+								</div>
+								<div>
+									<dt className="inline">缝份 / 起订量：</dt>
+									<dd className="inline tabular-nums text-ink">
+										{previewParams.seamAllowanceMm ?? 0} mm · MOQ {moq} pcs
+									</dd>
+								</div>
+							</dl>
+							<p className="text-[11px] text-brown/85">
+								折位、固定方式与成品尺寸由后台模板统一设置，确保生产对齐。
+							</p>
+							<p className="border-t border-dashed border-line pt-1 text-brown">
+								参考单价{" "}
+								<span data-custom-unit-price="" className="tabular-nums text-ink">
+									{formatUsd(liveQuote.line.unitCents)} / pc
+								</span>
+								（阶梯 {liveQuote.line.tierLabel}） · 预计总价{" "}
+								<span data-custom-total="" className="font-medium tabular-nums text-brick">
+									{formatUsd(liveQuote.quote.projectTotalCents)}
+								</span>
+							</p>
+						</>
+					)}
+				</div>
+			) : null}
 
 			<button
 				type="button"

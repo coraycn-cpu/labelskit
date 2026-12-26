@@ -208,7 +208,7 @@ export function BlankLabelSamplePanel({
 									if (file) onUpload(file);
 								}} />
 						</label>
-						{assetKey && onRemove ? (
+						{assetKey && onRemove && isDraft ? (
 							<button
 								type="button"
 								className="cursor-pointer rounded-[var(--radius-sm)] border border-brick/40 bg-paper px-3 py-1.5 text-[length:var(--text-mark)] text-brick hover:bg-brick/5 disabled:opacity-50"
@@ -235,7 +235,7 @@ export function BlankLabelSamplePanel({
 						</p>
 					) : (
 						<p className="text-[length:var(--text-meta)] text-brown">
-							当前模板已发布：可直接更换或移除实物图；如需使用「AI 自动解析」或编辑样片内容参考，请先点击顶部「下架」转为草稿。
+							当前模板已发布：可直接更换图片；如需移除图片或使用「AI 自动解析」，请先点击顶部「下架」转为草稿。
 						</p>
 					)}
 				</div>

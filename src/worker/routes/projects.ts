@@ -14,6 +14,7 @@ import type {
 	DesignItemParams,
 	DesignProjectContext,
 	ProjectBundleResponse,
+	ProjectListEntry,
 	ProjectListResponse,
 	RegisterUploadBody,
 	SubmitProjectBody,
@@ -326,19 +327,31 @@ async function insertProjectRow(
 	};
 }
 
-projectRoutes.get("/", async (c) => {
-	const db = createDb(c.env.DB);
-	const limit = Math.min(
-		50,
-		Math.max(1, Number(c.req.query("limit") ?? "20") || 20),
-	);
-	const rows = await db
-		.select()
-		.from(schema.projects)
-		.orderBy(desc(schema.projects.updatedAt))
-		.limit(limit);
+export async function listProjectEntries(
+	db: ReturnType<typeof createDb>,
+	opts: { ids?: string[]; limit?: number },
+): Promise<ProjectListEntry[]> {
+	const limit = Math.min(100, Math.max(1, opts.limit ?? 50));
+	const ids = opts.ids
+		? Array.from(new Set(opts.ids.map((id) => id.trim()).filter(Boolean))).slice(
+				0,
+				50,
+			)
+		: undefined;
+	if (ids && ids.length === 0) return [];
+	const rows = ids
+		? await db
+				.select()
+				.from(schema.projects)
+				.where(inArray(schema.projects.id, ids))
+				.orderBy(desc(schema.projects.updatedAt))
+		: await db
+				.select()
+				.from(schema.projects)
+				.orderBy(desc(schema.projects.updatedAt))
+				.limit(limit);
 
-	const projects = await Promise.all(
+	return Promise.all(
 		rows.map(async (row) => {
 			const items = await db
 				.select({ id: schema.designItems.id })
@@ -362,13 +375,32 @@ projectRoutes.get("/", async (c) => {
 						? ctx.orderMode
 						: undefined,
 				customerNote: ctx.customerNote?.trim() || undefined,
+				contactName: ctx.contactName?.trim() || undefined,
+				contactInfo: ctx.contactInfo?.trim() || undefined,
 				itemCount: items.length,
 				createdAt: new Date(row.createdAt).toISOString(),
 				updatedAt: new Date(row.updatedAt).toISOString(),
 			};
 		}),
 	);
+}
 
+projectRoutes.get("/", async (c) => {
+	const rawIds = c.req.query("ids") ?? "";
+	const ids = Array.from(
+		new Set(
+			rawIds
+				.split(",")
+				.map((s) => s.trim())
+				.filter(Boolean),
+		),
+	).slice(0, 50);
+	if (ids.length === 0) {
+		const empty: ProjectListResponse = { projects: [] };
+		return c.json(empty);
+	}
+	const db = createDb(c.env.DB);
+	const projects = await listProjectEntries(db, { ids });
 	const response: ProjectListResponse = { projects };
 	return c.json(response);
 });
@@ -1264,8 +1296,19 @@ projectRoutes.post("/:projectId/submit", async (c) => {
 		typeof body.customerNote === "string"
 			? body.customerNote.trim().slice(0, 300)
 			: undefined;
+	const nextContactName =
+		typeof body.contactName === "string"
+			? body.contactName.trim().slice(0, 80)
+			: undefined;
+	const nextContactInfo =
+		typeof body.contactInfo === "string"
+			? body.contactInfo.trim().slice(0, 120)
+			: undefined;
 	const hasContextUpdate =
-		nextOrderMode !== undefined || nextCustomerNote !== undefined;
+		nextOrderMode !== undefined ||
+		nextCustomerNote !== undefined ||
+		nextContactName !== undefined ||
+		nextContactInfo !== undefined;
 	const nextContext: DesignProjectContext = hasContextUpdate
 		? {
 				...bundle.project.context,
@@ -1274,6 +1317,16 @@ projectRoutes.post("/:projectId/submit", async (c) => {
 					? nextCustomerNote
 						? { customerNote: nextCustomerNote }
 						: { customerNote: undefined }
+					: {}),
+				...(nextContactName !== undefined
+					? nextContactName
+						? { contactName: nextContactName }
+						: { contactName: undefined }
+					: {}),
+				...(nextContactInfo !== undefined
+					? nextContactInfo
+						? { contactInfo: nextContactInfo }
+						: { contactInfo: undefined }
 					: {}),
 			}
 		: bundle.project.context;

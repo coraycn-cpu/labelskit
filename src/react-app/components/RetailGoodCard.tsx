@@ -1,7 +1,7 @@
 import { Link } from "react-router-dom";
 import type { RetailGoodRecord } from "../../shared/retail-goods";
 import { RETAIL_GOOD_CATEGORY_LABELS } from "../../shared/retail-goods";
-import { formatReferencePrice } from "../lib/catalog-api";
+import { formatUsdCents } from "../lib/catalog-api";
 import { retailImageUrl } from "../lib/retail-api";
 
 export function RetailGoodCard({ good }: { good: RetailGoodRecord }) {
@@ -32,14 +32,14 @@ export function RetailGoodCard({ good }: { good: RetailGoodRecord }) {
 				</p>
 				<div className="mt-auto flex items-baseline justify-between gap-2 border-t border-line pt-3">
 					<span className="font-display text-ink">
-						{formatReferencePrice(good.unitPriceCents)}
+						{formatUsdCents(good.unitPriceCents)}
 						<span className="text-[length:var(--text-mark)] text-brown">
-							/ 件
+							{" "}/ 件
 						</span>
 					</span>
 					<Link
 						to={`/goods/${good.slug}`}
-						className="rounded-[var(--radius-sm)] bg-brick px-3 py-1.5 text-[length:var(--text-meta)] text-paper no-underline"
+						className="rounded-[var(--radius-sm)] bg-brick px-3 py-1.5 text-[length:var(--text-meta)] text-paper no-underline transition-opacity hover:text-paper hover:opacity-90"
 					>
 						查看并下单
 					</Link>

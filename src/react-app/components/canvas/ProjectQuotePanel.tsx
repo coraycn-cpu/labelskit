@@ -10,6 +10,10 @@ import {
 	type ProjectQuote,
 } from "../../../shared/quote";
 import {
+	loadCustomerContact,
+	saveCustomerContact,
+} from "../../lib/customer-contact";
+import {
 	downloadDesignExport,
 	explainProjectError,
 	submitProject,
@@ -48,6 +52,17 @@ export function ProjectQuotePanel({
 	const [submitting, setSubmitting] = useState(false);
 	const [error, setError] = useState<string | null>(null);
 	const [submitNote, setSubmitNote] = useState<string | null>(null);
+	const [contactFormOpen, setContactFormOpen] = useState(false);
+	const [contactName, setContactName] = useState(
+		() =>
+			bundle.project.context.contactName?.trim() ||
+			loadCustomerContact().contactName,
+	);
+	const [contactInfo, setContactInfo] = useState(
+		() =>
+			bundle.project.context.contactInfo?.trim() ||
+			loadCustomerContact().contactInfo,
+	);
 
 	const payload = useMemo(
 		() =>
@@ -62,12 +77,17 @@ export function ProjectQuotePanel({
 	const invalidCareItems = bundle.items.map((item) => ({ item, issues: itemCareIssues(item) }))
 		.filter(({ issues }) => issues.length > 0);
 
-	async function handleSubmit() {
-		if (waitingForDesignSave || canSubmitNow?.() === false || missingComposition.length || invalidCareItems.length) return;
+	async function performSubmit(name: string, info: string) {
 		setSubmitting(true);
 		setError(null);
 		try {
-			const res = await submitProject(projectId, { confirmQuote: true });
+			const res = await submitProject(projectId, {
+				confirmQuote: true,
+				contactName: name,
+				contactInfo: info,
+			});
+			saveCustomerContact({ contactName: name, contactInfo: info });
+			setContactFormOpen(false);
 			setSubmitNote(
 				`已提交人工确认（${projectStatusLabel(res.project.status)}），可导出设计文件`,
 			);
@@ -80,6 +100,18 @@ export function ProjectQuotePanel({
 		} finally {
 			setSubmitting(false);
 		}
+	}
+
+	async function handleSubmit() {
+		if (waitingForDesignSave || canSubmitNow?.() === false || missingComposition.length || invalidCareItems.length) return;
+		const trimmedName = contactName.trim();
+		const trimmedInfo = contactInfo.trim();
+		if (!trimmedName || !trimmedInfo) {
+			setContactFormOpen(true);
+			setError("请先填写联系人与联系方式（微信 / 手机 / 邮箱）。");
+			return;
+		}
+		await performSubmit(trimmedName, trimmedInfo);
 	}
 
 	async function handleExport() {
@@ -137,6 +169,47 @@ export function ProjectQuotePanel({
 					</button>
 				</div>
 			</div>
+			{contactFormOpen ? (
+				<div
+					data-canvas-contact-form=""
+					className="mt-2 flex flex-wrap items-center gap-2 rounded-[var(--radius-sm)] border border-line bg-paper px-2.5 py-2 text-[length:var(--text-mark)]"
+				>
+					<input
+						aria-label="联系人"
+						placeholder="联系人 *"
+						maxLength={80}
+						value={contactName}
+						onChange={(e) => setContactName(e.target.value)}
+						className="w-36 rounded-[var(--radius-sm)] border border-line bg-paper px-2 py-1 text-ink outline-none focus:border-brick"
+					/>
+					<input
+						aria-label="联系方式"
+						placeholder="微信 / 手机 / 邮箱 *"
+						maxLength={120}
+						value={contactInfo}
+						onChange={(e) => setContactInfo(e.target.value)}
+						className="min-w-[12rem] flex-1 rounded-[var(--radius-sm)] border border-line bg-paper px-2 py-1 text-ink outline-none focus:border-brick"
+					/>
+					<button
+						type="button"
+						disabled={submitting || !contactName.trim() || !contactInfo.trim()}
+						onClick={() => void performSubmit(contactName.trim(), contactInfo.trim())}
+						className="cursor-pointer rounded-[var(--radius-sm)] bg-brick px-3 py-1 font-medium text-paper disabled:cursor-not-allowed disabled:opacity-40"
+					>
+						{submitting ? "提交中…" : "确认并提交"}
+					</button>
+					<button
+						type="button"
+						onClick={() => {
+							setContactFormOpen(false);
+							setError(null);
+						}}
+						className="cursor-pointer rounded-[var(--radius-sm)] border border-line px-2.5 py-1 text-brown hover:border-brown"
+					>
+						取消
+					</button>
+				</div>
+			) : null}
 			{waitingForDesignSave && (
 				<p className="mt-1 text-[length:var(--text-mark)] text-brown">保存所有物料后可提交人工确认并导出项目数据。</p>
 			)}

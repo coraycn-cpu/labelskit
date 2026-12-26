@@ -20,6 +20,7 @@ import type {
 import type { ProjectQuoteResponse } from "../../shared/quote";
 import type { WorkOrderBundle } from "../../shared/work-order";
 import { userFacingThrownError } from "../../shared/api-errors";
+import { recordMyProjectId } from "./my-projects";
 import {
 	factoryArtworkFilename,
 	FACTORY_ARTWORK_WARNINGS,
@@ -40,80 +41,104 @@ export function explainProjectError(message: string): string {
 	return userFacingThrownError(message);
 }
 
-export function listProjects(
-	limit = 20,
-): Promise<ProjectListResponse> {
-	return getJson(`/api/projects?limit=${encodeURIComponent(String(limit))}`);
+export function listProjects(ids?: string[]): Promise<ProjectListResponse> {
+	const clean = Array.from(
+		new Set((ids ?? []).map((id) => id.trim()).filter(Boolean)),
+	).slice(0, 50);
+	if (clean.length === 0) {
+		return Promise.resolve({ projects: [] });
+	}
+	return getJson(`/api/projects?ids=${encodeURIComponent(clean.join(","))}`);
+}
+
+function trackProject<T extends { project: { id: string } }>(
+	promise: Promise<T>,
+): Promise<T> {
+	return promise.then((res) => {
+		recordMyProjectId(res.project.id);
+		return res;
+	});
 }
 
 export function createProjectFromDetail(
 	body: CreateProjectFromDetailBody,
 ): Promise<CreateProjectResponse> {
-	return getJson("/api/projects/from-detail", {
-		method: "POST",
-		headers: { "Content-Type": "application/json" },
-		body: JSON.stringify(body),
-	});
+	return trackProject(
+		getJson("/api/projects/from-detail", {
+			method: "POST",
+			headers: { "Content-Type": "application/json" },
+			body: JSON.stringify(body),
+		}),
+	);
 }
 
 export function createProjectFromSuite(
 	body: CreateProjectFromSuiteBody,
 ): Promise<CreateProjectResponse> {
-	return getJson("/api/projects/from-suite", {
-		method: "POST",
-		headers: { "Content-Type": "application/json" },
-		body: JSON.stringify(body),
-	});
+	return trackProject(
+		getJson("/api/projects/from-suite", {
+			method: "POST",
+			headers: { "Content-Type": "application/json" },
+			body: JSON.stringify(body),
+		}),
+	);
 }
 
 export function createProjectFromSelection(
 	body: CreateProjectFromSelectionBody,
 ): Promise<CreateProjectResponse> {
-	return getJson("/api/projects/from-selection", {
-		method: "POST",
-		headers: { "Content-Type": "application/json" },
-		body: JSON.stringify(body),
-	});
+	return trackProject(
+		getJson("/api/projects/from-selection", {
+			method: "POST",
+			headers: { "Content-Type": "application/json" },
+			body: JSON.stringify(body),
+		}),
+	);
 }
 
 export function createProjectFromCustom(
 	body: CreateProjectFromCustomBody,
 ): Promise<CreateProjectResponse> {
-	return getJson("/api/projects/from-custom", {
-		method: "POST",
-		headers: { "Content-Type": "application/json" },
-		body: JSON.stringify(body),
-	});
+	return trackProject(
+		getJson("/api/projects/from-custom", {
+			method: "POST",
+			headers: { "Content-Type": "application/json" },
+			body: JSON.stringify(body),
+		}),
+	);
 }
 
 export function createProjectFromUpload(
 	body: CreateProjectFromUploadBody,
 ): Promise<CreateProjectResponse> {
-	return getJson("/api/projects/from-upload", {
-		method: "POST",
-		headers: { "Content-Type": "application/json" },
-		body: JSON.stringify(body),
-	});
+	return trackProject(
+		getJson("/api/projects/from-upload", {
+			method: "POST",
+			headers: { "Content-Type": "application/json" },
+			body: JSON.stringify(body),
+		}),
+	);
 }
 
 export function copyProject(
 	projectId: string,
 	body?: CopyProjectBody,
 ): Promise<ProjectBundleResponse> {
-	return getJson(
-		`/api/projects/${encodeURIComponent(projectId)}/copy`,
-		{
+	return trackProject(
+		getJson(`/api/projects/${encodeURIComponent(projectId)}/copy`, {
 			method: "POST",
 			headers: { "Content-Type": "application/json" },
 			body: JSON.stringify(body ?? {}),
-		},
+		}),
 	);
 }
 
 export function fetchProjectBundle(
 	projectId: string,
 ): Promise<ProjectBundleResponse> {
-	return getJson(`/api/projects/${encodeURIComponent(projectId)}`);
+	return trackProject(
+		getJson(`/api/projects/${encodeURIComponent(projectId)}`),
+	);
 }
 
 export class ItemSaveConflict extends Error {

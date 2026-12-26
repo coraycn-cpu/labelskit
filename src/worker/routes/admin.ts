@@ -37,6 +37,7 @@ import {
 } from "../catalog/retail-goods-store";
 import type { RetailOrderStatus } from "../../shared/retail-goods";
 import type { MaterialWritableBody } from "../../shared/materials";
+import { listProjectEntries } from "./projects";
 import {
 	migrateLegacyMaterialType,
 	PRODUCT_TYPE_IDS,
@@ -52,7 +53,10 @@ import {
 	INSTALL_PLACEMENT_LABELS,
 	isFixMethod,
 	isLabelKind,
+	taxonomyPublishErrors,
 } from "../../shared/woven-taxonomy";
+import { buildBlankLabelPreview } from "../../shared/blank-label-preview";
+import { resolveSchematicFaceLayout } from "../../shared/schematic-face-layout";
 import { SUITE_ROLE_ORDER, suiteRoleFor } from "../../shared/suite-roles";
 import type {
 	ParameterPresetRecord,
@@ -508,6 +512,63 @@ adminRoutes.patch("/templates/:id", async (c) => {
 	}
 	if (body.isPlaceholder != null) patch.isPlaceholder = body.isPlaceholder;
 
+	if (existing.status === "published") {
+		const candidateRow: typeof existing = {
+			...existing,
+			slug: patch.slug ?? existing.slug,
+			name: patch.name ?? existing.name,
+			materialType: patch.materialType ?? existing.materialType,
+			materialId: patch.materialId !== undefined ? patch.materialId : existing.materialId,
+			defaultMaterial: patch.defaultMaterial ?? existing.defaultMaterial,
+			defaultSize: patch.defaultSize ?? existing.defaultSize,
+			defaultFold: patch.defaultFold ?? existing.defaultFold,
+			defaultSewPlacement: patch.defaultSewPlacement ?? existing.defaultSewPlacement,
+			sewingSpecJson: patch.sewingSpecJson ?? existing.sewingSpecJson,
+			previewJson: patch.previewJson ?? existing.previewJson,
+			moq: patch.moq ?? existing.moq,
+			referencePriceCents: patch.referencePriceCents ?? existing.referencePriceCents,
+		};
+		const candidate = rowToProductTemplate(candidateRow);
+		const liveErrors: string[] = [];
+		if (!candidate.name.trim()) liveErrors.push("空白标名称不能为空");
+		if (!candidate.slug.trim()) liveErrors.push("slug 不能为空");
+		if (candidate.moq < 1) liveErrors.push("MOQ 必须大于 0");
+		if (candidate.referencePriceCents < 1) {
+			liveErrors.push("参考单价必须大于 0（不能为 $0.00）");
+		}
+		if (
+			!candidate.sewingSpec?.finishedWidthMm ||
+			!candidate.sewingSpec?.finishedHeightMm
+		) {
+			liveErrors.push("须填写成品宽×高 (mm)");
+		} else {
+			const faceLayout = resolveSchematicFaceLayout(
+				candidate.materialType,
+				candidate.sewingSpec,
+				buildBlankLabelPreview(candidate),
+			);
+			if (!faceLayout.printable) {
+				liveErrors.push(
+					"成品尺寸、折位或缝份导致正面可印区不足，请调大尺寸或减小折位/缝份",
+				);
+			}
+		}
+		const candTaxonomy = resolveWovenTaxonomyFromSpec(
+			candidate.materialType,
+			candidate.sewingSpec,
+		);
+		liveErrors.push(
+			...taxonomyPublishErrors(
+				candTaxonomy,
+				candidate.materialId,
+				candidate.defaultMaterial,
+			),
+		);
+		if (liveErrors.length > 0) {
+			return c.json({ error: "published_template_invalid", errors: liveErrors }, 400);
+		}
+	}
+
 	let saved: { id: string } | undefined;
 	try {
 		[saved] = await db
@@ -620,6 +681,9 @@ adminRoutes.delete("/templates/:id/physical-case-image", async (c) => {
 	} catch (err) {
 		const msg = err instanceof Error ? err.message : "delete_failed";
 		if (msg === "template_not_found") return c.json({ error: msg }, 404);
+		if (msg === "cannot_remove_published_sample_image") {
+			return c.json({ error: msg }, 400);
+		}
 		throw err;
 	}
 });
@@ -1225,6 +1289,14 @@ adminRoutes.post("/retail-goods/:id/image", async (c) => {
 		if (msg === "image_required") return c.json({ error: msg }, 400);
 		throw err;
 	}
+});
+
+adminRoutes.get("/projects", async (c) => {
+	const db = createDb(c.env.DB);
+	await ensureCatalogReady(db);
+	const limit = Math.min(100, Math.max(1, Number(c.req.query("limit") ?? "50") || 50));
+	const projects = await listProjectEntries(db, { limit });
+	return c.json({ projects });
 });
 
 adminRoutes.get("/retail-orders", async (c) => {

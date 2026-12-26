@@ -396,7 +396,7 @@ test("可读印字即使被标成 unclear 或缺少包装也保留；没有印�
 	assert.deepEqual(unclearBlank.data.findings, {});
 });
 
-test("DELETE 实物案例图清除当前图片和 sampleReference，并保留鉴权与历史公开键", async () => {
+test("DELETE 实物案例图在已发布时拒绝移除，下架后清除当前图片和 sampleReference 并保留历史公开键", async () => {
 	const d = await draft("删除实物图测试");
 	const uploaded = await upload(d.id);
 	assert.equal((await api(`${pathFor(d.id)}/physical-case-image`, undefined, "DELETE", {})).status, 401);
@@ -410,10 +410,97 @@ test("DELETE 实物案例图清除当前图片和 sampleReference，并保留鉴
 	}, "PATCH");
 	assert.equal(withRef.status, 200);
 	assert.equal((await api(`${pathFor(d.id)}/publish`, {})).status, 200);
+	const blocked = await api(`${pathFor(d.id)}/physical-case-image`, undefined, "DELETE");
+	assert.equal(blocked.status, 400);
+	assert.equal(blocked.data.error, "cannot_remove_published_sample_image");
+	assert.equal((await api(`${pathFor(d.id)}/unpublish`, {})).status, 200);
 	const cleared = await api(`${pathFor(d.id)}/physical-case-image`, undefined, "DELETE");
 	assert.equal(cleared.status, 200);
 	assert.equal(cleared.data.template.sewingSpec.diagramAssetKeys.physicalReference, undefined);
 	assert.equal(cleared.data.template.sewingSpec.sampleReference, undefined);
 	assert.ok(cleared.data.template.sewingSpec.publicSampleAssetKeys?.includes(asset(uploaded)));
 	assert.equal((await api(publicFile(asset(uploaded)), undefined, "GET", {})).status, 200);
+});
+
+test("Batch 1 API: $0 价格阻断发布与已发布保存、占位标隐藏、项目隐私隔离、常规订单联系必填与材质种子完整", async () => {
+	// 1. $0 price blocked on publish-check and PATCH of published template
+	const zeroDraft = await draft("零价拦截测试");
+	const uploadedZero = await upload(zeroDraft.id);
+	assert.equal((await api(pathFor(uploadedZero.id), { referencePriceCents: 0 }, "PATCH")).status, 200);
+	const checkZero = await api(`${pathFor(uploadedZero.id)}/publish-check`, {});
+	assert.equal(checkZero.status, 200);
+	assert.equal(checkZero.data.ok, false);
+	assert.ok(checkZero.data.errors.some((e) => e.includes("参考单价必须大于 0")));
+	const pubDraft = await draft("已发布零价拦截");
+	const uploadedPub = await upload(pubDraft.id);
+	assert.equal((await api(`${pathFor(uploadedPub.id)}/publish`, {})).status, 200);
+	const badPatch = await api(pathFor(uploadedPub.id), { referencePriceCents: 0 }, "PATCH");
+	assert.equal(badPatch.status, 400);
+	assert.equal(badPatch.data.error, "published_template_invalid");
+
+	// 2. isPlaceholder excluded from /api/catalog and /api/catalog/styles/:id
+	const ph = await draft("占位隐藏测试");
+	const uploadedPh = await upload(ph.id);
+	assert.equal((await api(pathFor(uploadedPh.id), { isPlaceholder: true }, "PATCH")).status, 200);
+	assert.equal((await api(`${pathFor(uploadedPh.id)}/publish`, {})).status, 200);
+	const catalog = await api("/api/catalog", undefined, "GET", {});
+	assert.equal(catalog.status, 200);
+	assert.equal(catalog.data.styles.some((s) => s.id === uploadedPh.id), false);
+	assert.equal((await api(`/api/catalog/styles/${uploadedPh.id}`, undefined, "GET", {})).status, 404);
+
+	// 3. Project list privacy isolation & admin /api/admin/projects auth + contact persistence
+	const created = await api("/api/projects/from-detail", {
+		sourceStyleId: uploadedPub.id,
+		projectContext: { brandName: "PRIVACY TEST" },
+	}, "POST", {});
+	assert.equal(created.status, 201);
+	const pid = created.data.project.id;
+	const submitted = await api(`/api/projects/${pid}/submit`, {
+		confirmQuote: false,
+		contactName: "张小姐",
+		contactInfo: "wechat-zhang",
+	}, "POST", {});
+	assert.equal(submitted.status, 200);
+	assert.equal(submitted.data.project.context.contactName, "张小姐");
+	assert.equal(submitted.data.project.context.contactInfo, "wechat-zhang");
+	const emptyList = await api("/api/projects", undefined, "GET", {});
+	assert.equal(emptyList.status, 200);
+	assert.deepEqual(emptyList.data.projects, []);
+	const scopedList = await api(`/api/projects?ids=${encodeURIComponent(pid)}`, undefined, "GET", {});
+	assert.equal(scopedList.status, 200);
+	assert.equal(scopedList.data.projects.length, 1);
+	assert.equal(scopedList.data.projects[0].contactName, "张小姐");
+	assert.equal((await api("/api/admin/projects", undefined, "GET", {})).status, 401);
+	const adminList = await api("/api/admin/projects?limit=50");
+	assert.equal(adminList.status, 200);
+	assert.ok(adminList.data.projects.some((p) => p.id === pid && p.contactInfo === "wechat-zhang"));
+
+	// 4. Retail order requires contact & blank slug regenerates
+	const missingContact = await api("/api/retail/orders", {
+		goodsId: "rg-poly-bag",
+		quantity: 100,
+	}, "POST", {});
+	assert.equal(missingContact.status, 400);
+	assert.equal(missingContact.data.error, "contact_required");
+	const validOrder = await api("/api/retail/orders", {
+		goodsId: "rg-poly-bag",
+		quantity: 100,
+		contactName: "王先生",
+		contactEmail: "13800000000",
+	}, "POST", {});
+	assert.equal(validOrder.status, 200);
+	const slugPatched = await api("/api/admin/retail-goods/rg-poly-bag", {
+		name: "通用OPP包装袋",
+		slug: "",
+	}, "PATCH");
+	assert.equal(slugPatched.status, 200);
+	assert.ok(slugPatched.data.good.slug.trim().length > 0);
+
+	// 5. materialSeed rows exist alongside standard woven materials
+	const mats = await api("/api/catalog/materials", undefined, "GET", {});
+	assert.equal(mats.status, 200);
+	const matIds = new Set(mats.data.materials.map((m) => m.id));
+	assert.ok(matIds.has("mat-damask-woven"));
+	assert.ok(matIds.has("mat-high-density"));
+	assert.ok(matIds.has("mat-satin-care"));
 });

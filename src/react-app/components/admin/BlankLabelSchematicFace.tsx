@@ -48,12 +48,20 @@ interface BlankLabelSchematicFaceProps {
 	labelOriginPx: { x: number; y: number };
 }
 
-function mmToPx(
+function mmToX(
 	mm: number,
 	scale: number,
 	origin: { x: number; y: number },
 ): number {
 	return origin.x + mm * scale;
+}
+
+function mmToY(
+	mm: number,
+	scale: number,
+	origin: { x: number; y: number },
+): number {
+	return origin.y + mm * scale;
 }
 
 /** 标面按画布默认字号（mm）等比例放大，不横向压扁。 */
@@ -64,7 +72,7 @@ export function BlankLabelSchematicFace({
 	scale,
 	labelOriginPx,
 }: BlankLabelSchematicFaceProps) {
-	const x = mmToPx(innerMm.x, scale, labelOriginPx);
+	const x = mmToX(innerMm.x, scale, labelOriginPx);
 	const w = innerMm.w * scale;
 	const cx = x + w / 2;
 	const faceKind =
@@ -111,7 +119,7 @@ export function BlankLabelSchematicFace({
 		return (
 			<g data-face-preview={faceKind}>
 				{rows.map((row, i) => {
-					const py = mmToPx(startMm + i * lineGapMm, scale, labelOriginPx);
+					const py = mmToY(startMm + i * lineGapMm, scale, labelOriginPx);
 					return (
 						<text
 							key={`care-${i}`}
@@ -128,8 +136,8 @@ export function BlankLabelSchematicFace({
 				})}
 				{symbols.length > 0 ? (
 					<foreignObject
-						x={mmToPx(innerMm.x, scale, labelOriginPx)}
-						y={mmToPx(startMm + textBlockMm, scale, labelOriginPx)}
+						x={mmToX(innerMm.x, scale, labelOriginPx)}
+						y={mmToY(startMm + textBlockMm, scale, labelOriginPx)}
 						width={w}
 						height={iconsBlockMm * scale}
 					>
@@ -207,7 +215,7 @@ export function BlankLabelSchematicFace({
 	return (
 		<g data-face-preview={faceKind}>
 			{lines.map((line, i) => {
-				const py = mmToPx(
+				const py = mmToY(
 					startMm + (i === 0 ? 0 : primaryMm + gapMm),
 					scale,
 					labelOriginPx,

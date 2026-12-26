@@ -14,7 +14,7 @@ import {
 	updateAdminRetailGood,
 	uploadAdminRetailGoodImage,
 } from "../../lib/admin-api";
-import { formatReferencePrice } from "../../lib/catalog-api";
+import { formatUsdCents } from "../../lib/catalog-api";
 import { retailImageUrl } from "../../lib/retail-api";
 
 const emptyDraft = (): RetailGoodWritableBody => ({
@@ -29,12 +29,34 @@ const emptyDraft = (): RetailGoodWritableBody => ({
 	imageAssetKey: null,
 });
 
-export function RetailGoodsPanel() {
+function draftFromGood(g: RetailGoodRecord): RetailGoodWritableBody {
+	return {
+		name: g.name,
+		slug: g.slug,
+		description: g.description,
+		category: g.category,
+		unitPriceCents: g.unitPriceCents,
+		moq: g.moq,
+		sortOrder: g.sortOrder,
+		status: g.status,
+		imageAssetKey: g.imageAssetKey,
+	};
+}
+
+export function RetailGoodsPanel({
+	onDirtyChange,
+}: {
+	onDirtyChange?: (dirty: boolean) => void;
+}) {
 	const [goods, setGoods] = useState<RetailGoodRecord[]>([]);
 	const [selectedId, setSelectedId] = useState<string | null>(null);
 	const [draft, setDraft] = useState<RetailGoodWritableBody>(emptyDraft());
+	const [savedSnapshot, setSavedSnapshot] = useState(() =>
+		JSON.stringify(emptyDraft()),
+	);
 	const [loading, setLoading] = useState(true);
 	const [saving, setSaving] = useState(false);
+	const [uploading, setUploading] = useState(false);
 	const [message, setMessage] = useState<string | null>(null);
 	const [error, setError] = useState<string | null>(null);
 	const [creating, setCreating] = useState(false);
@@ -56,18 +78,10 @@ export function RetailGoodsPanel() {
 				if (!initializedRef.current) {
 					initializedRef.current = true;
 					if (list[0]) {
+						const next = draftFromGood(list[0]);
 						setSelectedId(list[0].id);
-						setDraft({
-							name: list[0].name,
-							slug: list[0].slug,
-							description: list[0].description,
-							category: list[0].category,
-							unitPriceCents: list[0].unitPriceCents,
-							moq: list[0].moq,
-							sortOrder: list[0].sortOrder,
-							status: list[0].status,
-							imageAssetKey: list[0].imageAssetKey,
-						});
+						setDraft(next);
+						setSavedSnapshot(JSON.stringify(next));
 					}
 				}
 			})
@@ -86,30 +100,49 @@ export function RetailGoodsPanel() {
 		};
 	}, [refresh]);
 
+	const isDirty = Boolean(JSON.stringify(draft) !== savedSnapshot);
+
+	useEffect(() => {
+		onDirtyChange?.(isDirty);
+	}, [isDirty, onDirtyChange]);
+
+	useEffect(() => () => onDirtyChange?.(false), [onDirtyChange]);
+
 	const selected = goods.find((g) => g.id === selectedId) ?? null;
 	const previewUrl = retailImageUrl(draft.imageAssetKey);
 
-	function selectGood(g: RetailGoodRecord) {
+	function applyGood(g: RetailGoodRecord) {
+		const next = draftFromGood(g);
 		setCreating(false);
 		setSelectedId(g.id);
-		setDraft({
-			name: g.name,
-			slug: g.slug,
-			description: g.description,
-			category: g.category,
-			unitPriceCents: g.unitPriceCents,
-			moq: g.moq,
-			sortOrder: g.sortOrder,
-			status: g.status,
-			imageAssetKey: g.imageAssetKey,
-		});
+		setDraft(next);
+		setSavedSnapshot(JSON.stringify(next));
 		setMessage(null);
 	}
 
+	function selectGood(g: RetailGoodRecord) {
+		if (!creating && g.id === selectedId) return;
+		if (
+			isDirty &&
+			!window.confirm("当前商品有未保存的修改，确定放弃修改并切换吗？")
+		) {
+			return;
+		}
+		applyGood(g);
+	}
+
 	function startCreate() {
+		if (
+			isDirty &&
+			!window.confirm("当前商品有未保存的修改，确定放弃修改并新建吗？")
+		) {
+			return;
+		}
+		const empty = emptyDraft();
 		setCreating(true);
 		setSelectedId(null);
-		setDraft(emptyDraft());
+		setDraft(empty);
+		setSavedSnapshot(JSON.stringify(empty));
 		setMessage(null);
 	}
 
@@ -120,12 +153,12 @@ export function RetailGoodsPanel() {
 			if (creating || !selectedId) {
 				const { good } = await createAdminRetailGood(draft);
 				await refresh();
-				selectGood(good);
+				applyGood(good);
 				setMessage("已创建常规商品");
 			} else {
 				const { good } = await updateAdminRetailGood(selectedId, draft);
 				await refresh();
-				selectGood(good);
+				applyGood(good);
 				setMessage("已保存常规商品");
 			}
 		} catch (err: unknown) {
@@ -147,10 +180,12 @@ export function RetailGoodsPanel() {
 		try {
 			await deleteAdminRetailGood(selectedId);
 			const list = await refresh();
-			if (list[0]) selectGood(list[0]);
+			if (list[0]) applyGood(list[0]);
 			else {
+				const empty = emptyDraft();
 				setSelectedId(null);
-				setDraft(emptyDraft());
+				setDraft(empty);
+				setSavedSnapshot(JSON.stringify(empty));
 			}
 			setMessage("已删除常规商品");
 		} catch (err: unknown) {
@@ -170,12 +205,21 @@ export function RetailGoodsPanel() {
 			setMessage("请先保存商品再上传图片");
 			return;
 		}
-		setSaving(true);
+		setUploading(true);
 		setMessage(null);
 		try {
 			const { good } = await uploadAdminRetailGoodImage(id, file);
-			await refresh();
-			selectGood(good);
+			// Preserve unsaved form edits; only sync the server-assigned imageAssetKey.
+			setGoods((prev) => prev.map((row) => (row.id === good.id ? good : row)));
+			setDraft((prev) => ({ ...prev, imageAssetKey: good.imageAssetKey }));
+			setSavedSnapshot((prev) => {
+				try {
+					const parsed = JSON.parse(prev) as RetailGoodWritableBody;
+					return JSON.stringify({ ...parsed, imageAssetKey: good.imageAssetKey });
+				} catch {
+					return prev;
+				}
+			});
 			setMessage("已上传图片");
 		} catch (err: unknown) {
 			setMessage(
@@ -184,7 +228,7 @@ export function RetailGoodsPanel() {
 				),
 			);
 		} finally {
-			setSaving(false);
+			setUploading(false);
 		}
 	}
 
@@ -261,7 +305,7 @@ export function RetailGoodsPanel() {
 											</span>
 											<span className="mt-0.5 block text-[length:var(--text-mark)]">
 												{g.status === "published" ? "已发布" : "草稿"} ·{" "}
-												{formatReferencePrice(g.unitPriceCents)}
+												{formatUsdCents(g.unitPriceCents)} / 件
 											</span>
 										</span>
 									</button>
@@ -272,9 +316,16 @@ export function RetailGoodsPanel() {
 				</aside>
 				<div className="space-y-3 border border-line bg-paper p-5">
 					<div className="flex flex-wrap items-center justify-between gap-2 border-b border-line pb-3">
-						<h2 className="font-display text-xl text-ink">
-							{creating ? "新建常规商品" : draft.name || "商品详情"}
-						</h2>
+						<div className="flex flex-wrap items-center gap-2">
+							<h2 className="font-display text-xl text-ink">
+								{creating ? "新建常规商品" : draft.name || "商品详情"}
+							</h2>
+							{isDirty ? (
+								<span className="text-[length:var(--text-mark)] text-ochre">
+									有未保存修改
+								</span>
+							) : null}
+						</div>
 						{!creating && selected?.status === "published" ? (
 							<Link
 								to={`/goods/${encodeURIComponent(selected.slug)}`}
@@ -384,7 +435,7 @@ export function RetailGoodsPanel() {
 								}
 							/>
 							<span className="text-[length:var(--text-mark)] text-brown">
-								≈ {formatReferencePrice(draft.unitPriceCents ?? 0)}
+								≈ {formatUsdCents(draft.unitPriceCents ?? 0)} / 件
 							</span>
 						</label>
 						<label className="block">
@@ -425,10 +476,15 @@ export function RetailGoodsPanel() {
 						/>
 						<button
 							type="button"
-							className="cursor-pointer rounded-[var(--radius-sm)] border border-line bg-paper px-3 py-1.5 text-brown hover:border-brown"
+							disabled={saving || uploading || creating || !selectedId}
+							className="cursor-pointer rounded-[var(--radius-sm)] border border-line bg-paper px-3 py-1.5 text-brown hover:border-brown disabled:cursor-not-allowed disabled:opacity-50"
 							onClick={() => fileRef.current?.click()}
 						>
-							上传图片
+							{uploading
+								? "上传中…"
+								: creating || !selectedId
+									? "先创建保存后再上传图片"
+									: "上传图片"}
 						</button>
 						<span className="text-[length:var(--text-mark)] text-brown">
 							或填 asset key：

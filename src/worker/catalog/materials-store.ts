@@ -137,9 +137,14 @@ export async function ensureStandardWovenMaterials(db: Db): Promise<void> {
 export async function seedMaterialsIfEmpty(db: Db): Promise<void> {
 	await ensureMaterialsTable(db);
 	await ensureStandardWovenMaterials(db);
-	const existing = await db.select().from(schema.materials).all();
-	if (existing.length > 0) return;
+	const existing = await db
+		.select({ id: schema.materials.id, slug: schema.materials.slug })
+		.from(schema.materials)
+		.all();
+	const existingIds = new Set(existing.map((r) => r.id));
+	const existingSlugs = new Set(existing.map((r) => r.slug));
 	for (const m of materialSeed) {
+		if (existingIds.has(m.id) || existingSlugs.has(m.slug)) continue;
 		await db.insert(schema.materials).values({
 			id: m.id,
 			slug: m.slug,
@@ -151,6 +156,8 @@ export async function seedMaterialsIfEmpty(db: Db): Promise<void> {
 			compatibleProductTypesJson: JSON.stringify(m.compatibleProductTypes),
 			status: m.status,
 		});
+		existingIds.add(m.id);
+		existingSlugs.add(m.slug);
 	}
 }
 

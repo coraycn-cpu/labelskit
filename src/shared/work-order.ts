@@ -221,6 +221,13 @@ export function buildWorkOrderBundle(
 		notes: [
 			"生产辅助线（折线/安全区/车缝边）见各物料工单",
 			"MVP 工单交付：随设计导出包一并下发，不接工厂账号",
+			...(ctx.contactName?.trim() || ctx.contactInfo?.trim()
+				? [
+						`客户联系：${[ctx.contactName?.trim(), ctx.contactInfo?.trim()]
+							.filter(Boolean)
+							.join(" · ")}`,
+					]
+				: []),
 		],
 	};
 

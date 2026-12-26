@@ -255,7 +255,10 @@ export async function updateRetailGood(
 		updatedAt: new Date(),
 	};
 	if (body.name != null) patch.name = body.name.trim();
-	if (body.slug != null) patch.slug = body.slug.trim().slice(0, 64);
+	if (body.slug != null) {
+		const trimmedSlug = body.slug.trim();
+		patch.slug = (trimmedSlug || slugify(body.name?.trim() || existing.name)).slice(0, 64);
+	}
 	if (body.description != null) patch.description = body.description.trim();
 	if (body.category != null) patch.category = body.category;
 	if (body.unitPriceCents != null) {
