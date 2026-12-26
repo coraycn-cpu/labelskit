@@ -1,11 +1,22 @@
 import { Link } from "react-router-dom";
-import { templateCatalogHighlights } from "../../shared/product-types";
+import type { MaterialType } from "../../shared/catalog";
 import {
 	formatMoq,
 	formatReferencePrice,
 	type StyleCard as StyleCardData,
 } from "../lib/catalog-api";
 import { SwatchPreview } from "./SwatchPreview";
+
+function customerEditHint(materialType: MaterialType): string {
+	switch (materialType) {
+		case "single_end_care_label":
+			return "可改：面料成分、洗涤符号、护理文案、底色";
+		case "single_end_size_label":
+			return "可改：尺码文字、字体样式、底色配色";
+		default:
+			return "可改：品牌文字 / Logo 图、副标、底色配色";
+	}
+}
 
 interface StyleCardProps {
 	style: StyleCardData;
@@ -22,8 +33,6 @@ export function StyleCard({
 	materialLabels,
 	materialTextureUrl,
 }: StyleCardProps) {
-	const paramHints = templateCatalogHighlights(style.materialType);
-
 	return (
 		<article className="flex flex-col rounded-[var(--radius-sm)] border border-line bg-paper">
 			<SwatchPreview
@@ -78,11 +87,10 @@ export function StyleCard({
 							{style.defaultFold} · {style.defaultSewPlacement}
 						</dd>
 					</div>
-					<div className="space-y-0.5 border-t border-dashed border-line pt-2 text-[length:var(--text-mark)] text-brown/90">
-						<p>{paramHints.canvas}</p>
-						<p className="text-brown/75">{paramHints.form}</p>
-					</div>
 				</dl>
+				<p className="border-t border-dashed border-line pt-2 text-[length:var(--text-mark)] text-brown/85">
+					{customerEditHint(style.materialType)}
+				</p>
 
 				{style.supportsSuite &&
 				style.suiteMaterials &&

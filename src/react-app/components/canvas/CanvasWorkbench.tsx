@@ -62,6 +62,7 @@ import {
 import { foldFixPairHint, LABEL_KIND_LABELS } from "../../../shared/woven-taxonomy";
 import {
 	addProjectItem,
+	deleteProjectItem,
 	explainProjectError,
 	fetchProjectBundle,
 	patchDesignItemParams,
@@ -94,8 +95,18 @@ export function CanvasWorkbench({
 	projectId,
 	initialBundle,
 }: CanvasWorkbenchProps) {
-	const { bundle, bundleRef, update, edit, upload, queue, editKey, retry, hasConflict } =
-		useWorkbenchProject(projectId, initialBundle);
+	const {
+		bundle,
+		bundleRef,
+		update,
+		edit,
+		upload,
+		queue,
+		editKey,
+		retry,
+		discardItem,
+		hasConflict,
+	} = useWorkbenchProject(projectId, initialBundle);
 	const [ui, setUi] = useState<CanvasUiState>(() => {
 		const stored = loadCanvasUi(projectId);
 		const validSelection = initialBundle.items.some((i) => i.id === stored.selectedItemId);
@@ -109,6 +120,9 @@ export function CanvasWorkbench({
 	});
 	const [adding, setAdding] = useState(false);
 	const [addError, setAddError] = useState<string | null>(null);
+	const [removingId, setRemovingId] = useState<string | null>(null);
+	const [confirmRemoveId, setConfirmRemoveId] = useState<string | null>(null);
+	const [removeError, setRemoveError] = useState<string | null>(null);
 	const [pickerRole, setPickerRole] = useState<SuiteRole | null>(null);
 	const [pickedStyle, setPickedStyle] = useState<StyleCard | null>(null);
 	const [panMode, setPanMode] = useState(false);
@@ -444,6 +458,39 @@ export function CanvasWorkbench({
 				(i) => suiteRoleFor(i.materialType) === role,
 			),
 	);
+
+	async function removeItem(itemId: string) {
+		if (bundleRef.current.items.length <= 1 || removingId) return;
+		setRemovingId(itemId);
+		setRemoveError(null);
+		try {
+			const nextBundle = await deleteProjectItem(projectId, itemId);
+			discardItem(itemId);
+			needsFit.current = true;
+			update(() => nextBundle);
+			setUi((current) => {
+				const nextPositions = { ...(current.itemPositions ?? {}) };
+				delete nextPositions[itemId];
+				const nextSelected =
+					current.selectedItemId === itemId
+						? (nextBundle.items[0]?.id ?? null)
+						: current.selectedItemId;
+				return {
+					...current,
+					selectedItemId: nextSelected,
+					itemPositions: nextPositions,
+				};
+			});
+			setConfirmRemoveId(null);
+		} catch (err: unknown) {
+			setRemoveError(
+				explainProjectError(err instanceof Error ? err.message : "remove_failed"),
+			);
+		} finally {
+			setRemovingId(null);
+		}
+	}
+
 	const saveState = queue.status();
 	const projectIsSaved = () => queue.status() === "saved" && !addPending.current;
 
@@ -615,7 +662,21 @@ export function CanvasWorkbench({
 						selectedId={ui.selectedItemId}
 						productTypeSpecs={productTypeSpecs}
 						onSelect={selectItem}
+						canRemove={bundle.items.length > 1}
+						confirmRemoveId={confirmRemoveId}
+						removingId={removingId}
+						onRequestRemove={(id) => {
+							setRemoveError(null);
+							setConfirmRemoveId(id);
+						}}
+						onConfirmRemove={(id) => void removeItem(id)}
+						onCancelRemove={() => setConfirmRemoveId(null)}
 					/>
+					{removeError ? (
+						<p role="alert" className="mt-2 text-[length:var(--text-mark)] text-brick">
+							{removeError}
+						</p>
+					) : null}
 					<div className="mt-4 border-t border-line pt-3">
 						<p className="text-[length:var(--text-mark)] text-brown">
 							添加配套
@@ -1011,11 +1072,23 @@ function ItemList({
 	selectedId,
 	onSelect,
 	productTypeSpecs,
+	canRemove,
+	confirmRemoveId,
+	removingId,
+	onRequestRemove,
+	onConfirmRemove,
+	onCancelRemove,
 }: {
 	items: DesignItemRecord[];
 	selectedId: string | null;
 	onSelect: (id: string) => void;
 	productTypeSpecs: Record<MaterialType, ProductTypeSpec>;
+	canRemove: boolean;
+	confirmRemoveId: string | null;
+	removingId: string | null;
+	onRequestRemove: (id: string) => void;
+	onConfirmRemove: (id: string) => void;
+	onCancelRemove: () => void;
 }) {
 	return (
 		<ul className="space-y-1">
@@ -1025,26 +1098,64 @@ function ItemList({
 					item.content,
 					productTypeSpecs[item.materialType],
 				).some((g) => g.side === "customer");
+				const confirming = confirmRemoveId === item.id;
+				const busy = removingId === item.id;
 				return (
-					<li key={item.id}>
-						<button
-							type="button"
-							aria-pressed={item.id === selectedId}
-							onClick={() => onSelect(item.id)}
-							className={`w-full rounded-[var(--radius-sm)] border px-2 py-1.5 text-left text-[length:var(--text-mark)] ${
-								item.id === selectedId
-									? "border-brick bg-linen"
-									: "border-line hover:border-brown"
-							}`}
-						>
-							<span className="text-brown">
-								{LABEL_KIND_LABELS[suiteRoleFor(item.materialType)]}
-							</span>{" "}
-							· {item.params.templateName || item.name}
-							{customerPending ? (
-								<span className="ml-1 text-brick">· 待补</span>
+					<li key={item.id} className="space-y-1">
+						<div className="flex items-stretch gap-1">
+							<button
+								type="button"
+								aria-pressed={item.id === selectedId}
+								onClick={() => onSelect(item.id)}
+								className={`min-w-0 flex-1 rounded-[var(--radius-sm)] border px-2 py-1.5 text-left text-[length:var(--text-mark)] ${
+									item.id === selectedId
+										? "border-brick bg-linen"
+										: "border-line hover:border-brown"
+								}`}
+							>
+								<span className="text-brown">
+									{LABEL_KIND_LABELS[suiteRoleFor(item.materialType)]}
+								</span>{" "}
+								· {item.params.templateName || item.name}
+								{customerPending ? (
+									<span className="ml-1 text-brick">· 待补</span>
+								) : null}
+							</button>
+							{canRemove && !confirming ? (
+								<button
+									type="button"
+									data-remove-item={item.id}
+									disabled={removingId !== null}
+									onClick={() => onRequestRemove(item.id)}
+									className="shrink-0 cursor-pointer rounded-[var(--radius-sm)] border border-line px-1.5 text-[11px] text-brown hover:border-brick hover:text-brick disabled:opacity-40"
+									title="从本项目移除此物料"
+								>
+									移除
+								</button>
 							) : null}
-						</button>
+						</div>
+						{canRemove && confirming ? (
+							<div className="flex items-center justify-end gap-1.5 rounded-[var(--radius-sm)] border border-brick/30 bg-brick/5 px-2 py-1 text-[11px]">
+								<span className="mr-auto text-brick">确认移除？</span>
+								<button
+									type="button"
+									data-confirm-remove-item={item.id}
+									disabled={busy}
+									onClick={() => onConfirmRemove(item.id)}
+									className="cursor-pointer rounded-[var(--radius-sm)] bg-brick px-2 py-0.5 text-paper disabled:opacity-50"
+								>
+									{busy ? "移除中…" : "确认移除"}
+								</button>
+								<button
+									type="button"
+									disabled={busy}
+									onClick={onCancelRemove}
+									className="cursor-pointer rounded-[var(--radius-sm)] border border-line bg-paper px-2 py-0.5 text-brown hover:border-brown disabled:opacity-50"
+								>
+									取消
+								</button>
+							</div>
+						) : null}
 					</li>
 				);
 			})}

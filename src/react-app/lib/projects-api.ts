@@ -244,6 +244,18 @@ export function addProjectItem(
 	);
 }
 
+export function deleteProjectItem(
+	projectId: string,
+	itemId: string,
+): Promise<ProjectBundleResponse> {
+	return getJson(
+		`/api/projects/${encodeURIComponent(projectId)}/items/${encodeURIComponent(itemId)}`,
+		{
+			method: "DELETE",
+		},
+	);
+}
+
 export function fetchProjectQuote(
 	projectId: string,
 ): Promise<ProjectQuoteResponse> {

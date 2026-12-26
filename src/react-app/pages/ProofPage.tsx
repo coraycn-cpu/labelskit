@@ -21,16 +21,26 @@ import {
 	resolveMaterialTextureUrl,
 	type MaterialRecord,
 } from "../../shared/materials";
-import { resolveCanvasPreviewImages } from "../../shared/param-images";
+import {
+	paramImageFileUrl,
+	resolveCanvasPreviewImages,
+} from "../../shared/param-images";
 import { getCodeProductTypeSpec } from "../../shared/product-types";
 import { projectStatusLabel } from "../../shared/project-status";
 import type { ProjectQuoteResponse } from "../../shared/quote";
+import { collectPresetIconSlotIds } from "../../shared/canvas-element-layout";
+import {
+	computeSewGuideGeometryMm,
+	resolveFixMethodForItem,
+} from "../../shared/sew-guide-geometry";
 import {
 	resolveFontOption,
 	resolveTextStyle,
 	textStyleToCss,
 	type TextStyleField,
 } from "../../shared/text-styles";
+import { GuideLegend } from "../components/GuideLegend";
+import { SewGuideOverlaySvg } from "../components/SewGuideOverlaySvg";
 import { PresetIconGlyph } from "../components/canvas/PresetIconGlyph";
 import { fetchCatalogMaterials } from "../lib/catalog-api";
 import {
@@ -51,9 +61,11 @@ function formatUsd(cents: number): string {
 function ItemProofCard({
 	item,
 	materials,
+	showSewGuides,
 }: {
 	item: DesignItemRecord;
 	materials: readonly MaterialRecord[];
+	showSewGuides: boolean;
 }) {
 	const typeLabel = PRODUCT_TYPE_LABELS[item.materialType] ?? item.materialType;
 	const params = item.params;
@@ -81,6 +93,37 @@ function ItemProofCard({
 		: Math.min(240 / w, 180 / h);
 	const boxW = Math.max(isCare ? 136 : 84, Math.round(w * scale));
 	const boxH = Math.max(isCare ? 220 : 60, Math.round(h * scale));
+	const sewGeom = computeSewGuideGeometryMm({
+		widthMm: w,
+		heightMm: h,
+		fixMethod: resolveFixMethodForItem(
+			item.materialType,
+			params.wovenTaxonomy?.fixMethod,
+		),
+		foldBackMm: params.foldBackMm,
+		seamAllowanceMm: params.seamAllowanceMm,
+	});
+	const stitchInsetPx = Math.ceil(sewGeom.stitchInsetMm * scale) + 4;
+	const padTop = sewGeom.stitchLines.some((l) => l.side === "top")
+		? Math.max(isCare ? 10 : 8, stitchInsetPx)
+		: isCare
+			? 10
+			: 8;
+	const padBottom = sewGeom.stitchLines.some((l) => l.side === "bottom")
+		? Math.max(isCare ? 10 : 8, stitchInsetPx)
+		: isCare
+			? 10
+			: 8;
+	const padLeft = sewGeom.stitchLines.some((l) => l.side === "left")
+		? Math.max(isCare ? 8 : 12, stitchInsetPx)
+		: isCare
+			? 8
+			: 12;
+	const padRight = sewGeom.stitchLines.some((l) => l.side === "right")
+		? Math.max(isCare ? 8 : 12, stitchInsetPx)
+		: isCare
+			? 8
+			: 12;
 
 	const policy = canvasContentPolicy(item.materialType);
 	const spec = getCodeProductTypeSpec(item.materialType);
@@ -95,6 +138,28 @@ function ItemProofCard({
 			materialName: params.material,
 		});
 	const dismissed = new Set(content.dismissedCanvasElementKeys ?? []);
+	const extraIconImages = (content.paramImages ?? [])
+		.filter((img) => img.paramKey.startsWith("extraIcon_"))
+		.map((img) => ({
+			paramKey: img.paramKey,
+			url: paramImageFileUrl(img.assetKey),
+			fileName: img.fileName,
+		}));
+	const careLogoUrl =
+		(previewImages.logoUrl && !dismissed.has("logoImage")
+			? previewImages.logoUrl
+			: undefined) ?? extraIconImages[0]?.url;
+	const extraIconsExcludingCareLogo =
+		previewImages.logoUrl && !dismissed.has("logoImage")
+			? extraIconImages
+			: extraIconImages.slice(1);
+	const presetIconSlots = collectPresetIconSlotIds(content)
+		.map((slotId) => ({
+			slotId,
+			presetIconId: content.presetIconBySlot?.[slotId] ?? "",
+			color: content.presetIconColors?.[slotId] || defaultTextColor,
+		}))
+		.filter((entry) => Boolean(entry.presetIconId));
 	const extraTextEntries = (content.textSlotIds ?? [])
 		.map((id) => ({ id, text: content.textSlotText?.[id]?.trim() ?? "" }))
 		.filter((entry) => Boolean(entry.text));
@@ -140,20 +205,43 @@ function ItemProofCard({
 	const composition = effectiveContentText(content, "composition");
 	const careTextZh = effectiveContentText(content, "careTextZh");
 	const careSymbols = effectiveCareSymbols(content);
+	const presetIconsRow =
+		presetIconSlots.length > 0 ? (
+			<div
+				data-proof-preset-icons=""
+				className="flex flex-wrap items-center justify-center gap-1.5 pt-0.5"
+			>
+				{presetIconSlots.map((entry) => (
+					<span
+						key={entry.slotId}
+						className="inline-flex h-4 w-4 shrink-0 items-center justify-center"
+						style={{ color: entry.color }}
+					>
+						<PresetIconGlyph
+							presetIconId={entry.presetIconId}
+							className="h-full w-full"
+						/>
+					</span>
+				))}
+			</div>
+		) : null;
 
 	return (
 		<article className="grid gap-4 rounded-[var(--radius-sm)] border border-line bg-paper p-5 sm:grid-cols-12">
 			<div className="flex flex-col items-center justify-center rounded-[var(--radius-sm)] border border-line bg-linen/70 p-4 sm:col-span-5">
 				<div
-					className={`relative isolate flex flex-col items-center justify-center overflow-hidden border text-center shadow-xs ${
-						isCare ? "px-2 py-2.5" : "px-3 py-2"
-					}`}
+					data-proof-label-card=""
+					className="relative isolate flex flex-col items-center justify-center overflow-hidden border text-center shadow-xs"
 					style={{
 						backgroundColor: baseColor,
 						color: defaultTextColor,
 						borderColor: isDark ? "rgba(251,250,246,0.35)" : "#cfc8bb",
 						width: boxW,
 						minHeight: boxH,
+						paddingTop: padTop,
+						paddingBottom: padBottom,
+						paddingLeft: padLeft,
+						paddingRight: padRight,
 					}}
 				>
 					{effectiveMaterialTextureUrl ? (
@@ -171,7 +259,18 @@ function ItemProofCard({
 							}}
 						/>
 					) : null}
+					<SewGuideOverlaySvg
+						geometry={sewGeom}
+						widthMm={w}
+						heightMm={h}
+						pixelWidth={boxW}
+						pixelHeight={boxH}
+						darkSurface={isDark}
+						showSeamGuides={showSewGuides}
+						zIndexClass="z-20"
+					/>
 					<div
+						data-proof-content=""
 						data-proof-border-frame={hasBorderFrame ? "" : undefined}
 						style={
 							hasBorderFrame && borderFrameColor
@@ -203,9 +302,30 @@ function ItemProofCard({
 									{entry.text}
 								</span>
 							))}
+							{extraIconImages.length > 0 ? (
+								<div className="flex flex-wrap items-center justify-center gap-1.5 pt-0.5">
+									{extraIconImages.map((img) => (
+										<img
+											key={img.paramKey}
+											src={img.url}
+											alt={img.fileName}
+											className="max-h-8 max-w-full object-contain"
+										/>
+									))}
+								</div>
+							) : null}
+							{presetIconsRow}
 						</>
 					) : isCare ? (
 						<div className="flex w-full flex-col items-center gap-1 text-[10px]">
+							{careLogoUrl ? (
+								<img
+									data-proof-care-logo=""
+									src={careLogoUrl}
+									alt={content.brandName || logoText || "Logo"}
+									className="min-h-4 min-w-4 max-h-10 max-w-full object-contain"
+								/>
+							) : null}
 							{careHeaderEntries.length > 0 ? (
 								<div className="w-full space-y-0.5 border-b border-dashed border-current/35 pb-1.5">
 									{careHeaderEntries.map((entry) => (
@@ -275,6 +395,19 @@ function ItemProofCard({
 									{entry.text}
 								</span>
 							))}
+							{extraIconsExcludingCareLogo.length > 0 ? (
+								<div className="flex flex-wrap items-center justify-center gap-1.5 pt-0.5">
+									{extraIconsExcludingCareLogo.map((img) => (
+										<img
+											key={img.paramKey}
+											src={img.url}
+											alt={img.fileName}
+											className="max-h-8 max-w-full object-contain"
+										/>
+									))}
+								</div>
+							) : null}
+							{presetIconsRow}
 						</div>
 					) : (
 						<>
@@ -310,6 +443,19 @@ function ItemProofCard({
 											{content.logoNote}
 										</span>
 									) : null}
+							{extraIconImages.length > 0 ? (
+								<div className="flex flex-wrap items-center justify-center gap-1.5 pt-0.5">
+									{extraIconImages.map((img) => (
+										<img
+											key={img.paramKey}
+											src={img.url}
+											alt={img.fileName}
+											className="max-h-8 max-w-full object-contain"
+										/>
+									))}
+								</div>
+							) : null}
+							{presetIconsRow}
 						</>
 					)}
 					</div>
@@ -388,6 +534,7 @@ export function ProofPage() {
 	const [loading, setLoading] = useState(true);
 	const [error, setError] = useState<string | null>(null);
 	const [copied, setCopied] = useState(false);
+	const [showSewGuides, setShowSewGuides] = useState(false);
 	const [confirmed, setConfirmed] = useState(false);
 	const [orderMode, setOrderMode] = useState<"sample_first" | "bulk_direct">("sample_first");
 	const [customerNote, setCustomerNote] = useState("");
@@ -559,12 +706,34 @@ export function ProofPage() {
 
 			{/* Item previews */}
 			<section className="space-y-3">
-				<h2 className="font-display text-[length:var(--text-module)] text-ink">
-					01 · 设计稿与规格明细（共 {items.length} 件）
-				</h2>
+				<div className="flex flex-wrap items-center justify-between gap-2">
+					<h2 className="font-display text-[length:var(--text-module)] text-ink">
+						01 · 设计稿与规格明细（共 {items.length} 件）
+					</h2>
+					<button
+						type="button"
+						data-proof-toggle-sew-guides=""
+						aria-pressed={showSewGuides}
+						title="在设计稿上叠加车缝禁印区与车缝位辅助线（默认关闭）"
+						onClick={() => setShowSewGuides((v) => !v)}
+						className={`cursor-pointer rounded-[var(--radius-sm)] border px-2.5 py-1 text-[length:var(--text-mark)] transition-colors print:hidden ${
+							showSewGuides
+								? "border-brick bg-brick/10 text-brick"
+								: "border-line bg-paper text-brown hover:border-brown"
+						}`}
+					>
+						车缝位辅助
+					</button>
+				</div>
+				<GuideLegend compact keys={["seam", "stitch"]} />
 				<div className="space-y-3">
 					{items.map((item) => (
-						<ItemProofCard key={item.id} item={item} materials={materials} />
+						<ItemProofCard
+							key={item.id}
+							item={item}
+							materials={materials}
+							showSewGuides={showSewGuides}
+						/>
 					))}
 				</div>
 			</section>
@@ -588,27 +757,44 @@ export function ProofPage() {
 									<th className="px-3 py-2 font-medium">物料</th>
 									<th className="px-3 py-2 font-medium">数量</th>
 									<th className="px-3 py-2 font-medium">单价</th>
+									<th className="px-3 py-2 font-medium">版费 / 打样 / 附加</th>
 									<th className="px-3 py-2 font-medium text-right">小计</th>
 								</tr>
 							</thead>
 							<tbody className="divide-y divide-line">
-								{quote.itemLines.map((line) => (
-									<tr key={line.itemId}>
-										<td className="px-3 py-2 text-ink">{line.name}</td>
-										<td className="px-3 py-2 tabular-nums text-brown">
-											{line.quantity} pcs（{line.tierLabel}）
-										</td>
-										<td className="px-3 py-2 tabular-nums text-brown">
-											{formatUsd(line.unitCents)}
-										</td>
-										<td className="px-3 py-2 text-right tabular-nums text-ink">
-											{formatUsd(line.lineTotalCents)}
-										</td>
-									</tr>
-								))}
+								{quote.itemLines.map((line) => {
+									const surcharges =
+										line.materialSurchargeCents +
+										line.processSurchargeCents +
+										line.sewSurchargeCents;
+									return (
+										<tr key={line.itemId}>
+											<td className="px-3 py-2 text-ink">{line.name}</td>
+											<td className="px-3 py-2 tabular-nums text-brown">
+												{line.quantity} pcs（{line.tierLabel}）
+											</td>
+											<td className="px-3 py-2 tabular-nums text-brown">
+												{formatUsd(line.unitCents)}
+											</td>
+											<td className="px-3 py-2 tabular-nums text-brown">
+												版费 {formatUsd(line.plateFeeCents)} + 打样{" "}
+												{formatUsd(line.sampleFeeCents)}
+												{surcharges > 0
+													? ` · 附加 ${formatUsd(surcharges)}`
+													: ""}
+											</td>
+											<td className="px-3 py-2 text-right tabular-nums text-ink">
+												{formatUsd(line.lineTotalCents)}
+											</td>
+										</tr>
+									);
+								})}
 							</tbody>
 						</table>
 					</div>
+					<p className="text-[length:var(--text-mark)] text-brown/85">
+						每行小计 = 数量 × 阶梯单价 + 材质/工艺/车缝附加 + 制版费 + 打样费。
+					</p>
 
 					<dl className="space-y-1.5 text-[length:var(--text-meta)] text-brown">
 						<div className="flex items-baseline justify-between gap-2">

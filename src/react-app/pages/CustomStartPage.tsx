@@ -337,7 +337,7 @@ export function CustomStartPage() {
 					从空白标模板或上传开始
 				</h1>
 				<p className="mt-2 max-w-xl text-[length:var(--text-body)] text-brown">
-					折位、固定方式、安装位置与成品尺寸由后台空白标模板统一锁定，确保打样与大货生产严格对齐。
+					折位、固定方式、安装位置与成品尺寸由标准空白标模板统一锁定，确保打样与大货生产严格对齐。
 				</p>
 			</div>
 
@@ -563,7 +563,7 @@ export function CustomStartPage() {
 								</div>
 							</dl>
 							<p className="text-[11px] text-brown/85">
-								折位、固定方式与成品尺寸由后台模板统一设置，确保生产对齐。
+								折位、固定方式与成品尺寸由标准模板统一设置，确保生产对齐。
 							</p>
 							<p className="border-t border-dashed border-line pt-1 text-brown">
 								参考单价{" "}

@@ -11,11 +11,10 @@ import {
 import { GuideLegend } from "./GuideLegend";
 import { LabelFacePreviewDisplay } from "./LabelFacePreviewDisplay";
 import { SewGuideOverlaySvg } from "./SewGuideOverlaySvg";
-import { SwatchPreview } from "./SwatchPreview";
 
 const tabs: { id: DetailPreviewMode; label: string }[] = [
 	{ id: "flat", label: "实缝效果" },
-	{ id: "fold", label: "展开规格" },
+	{ id: "fold", label: "规格线稿" },
 	{ id: "garment", label: "衣服实装" },
 ];
 
@@ -87,13 +86,40 @@ export function StyleDetailPreview({
 		expanded: mode === "fold",
 	});
 
+	const hasHorizontalCenterCrease =
+		mode === "fold" &&
+		foldGeom.lines.some(
+			(line) => line.kind === "center_crease" && Math.abs(line.y1 - line.y2) < 1e-6,
+		);
+	const basePad = Math.max(4, Math.min(8, Math.min(w, h) * 0.05));
+	let safeLeft = basePad;
+	let safeTop = basePad;
+	let safeRight = w - basePad;
+	let safeBottom = h - basePad;
+	for (const zone of sewGeom.seamZones) {
+		if (zone.side === "top") safeTop = Math.max(safeTop, zone.height * scale + 3);
+		else if (zone.side === "bottom") safeBottom = Math.min(safeBottom, h - zone.height * scale - 3);
+		else if (zone.side === "left") safeLeft = Math.max(safeLeft, zone.width * scale + 3);
+		else if (zone.side === "right") safeRight = Math.min(safeRight, w - zone.width * scale - 3);
+	}
+	for (const line of foldGeom.lines) {
+		if (line.kind === "end_left") safeLeft = Math.max(safeLeft, line.x1 * scale + 3);
+		else if (line.kind === "end_right") safeRight = Math.min(safeRight, line.x1 * scale - 3);
+	}
+	if (hasHorizontalCenterCrease) {
+		safeBottom = Math.min(safeBottom, h / 2 - 4);
+	}
+	const safeW = Math.max(12, safeRight - safeLeft);
+	const safeH = Math.max(12, safeBottom - safeTop);
+
+	const stitchInsetPx = Math.ceil(sewGeom.stitchInsetMm * scale) + 4;
+	const flatPadTop = sewGeom.stitchLines.some((l) => l.side === "top") ? Math.max(8, stitchInsetPx) : 8;
+	const flatPadBottom = sewGeom.stitchLines.some((l) => l.side === "bottom") ? Math.max(8, stitchInsetPx) : 8;
+	const flatPadLeft = sewGeom.stitchLines.some((l) => l.side === "left") ? Math.max(8, stitchInsetPx) : 8;
+	const flatPadRight = sewGeom.stitchLines.some((l) => l.side === "right") ? Math.max(8, stitchInsetPx) : 8;
+
 	return (
 		<div className="space-y-3">
-			{extras.wovenSpecSummary ? (
-				<p className="rounded-[var(--radius-sm)] border border-line bg-linen/50 px-3 py-2 text-[length:var(--text-meta)] text-ink">
-					{extras.wovenSpecSummary}
-				</p>
-			) : null}
 			<div className="flex flex-wrap items-center justify-between gap-2">
 				<p className="font-display text-lg text-ink">样式预览</p>
 				<div className="flex flex-wrap items-center gap-2">
@@ -134,6 +160,11 @@ export function StyleDetailPreview({
 			</div>
 
 			<div className="relative min-h-[420px] border border-line bg-linen/40 p-6">
+				{badge ? (
+					<span className="absolute left-3 top-3 z-20 rounded-[var(--radius-sm)] border border-line bg-paper px-1.5 py-0.5 text-[length:var(--text-mark)] text-brown">
+						{badge}
+					</span>
+				) : null}
 				{mode === "garment" ? (
 					<GarmentPreview
 						materialType={materialType}
@@ -193,12 +224,13 @@ export function StyleDetailPreview({
 							) : null}
 							{mode === "fold" ? (
 								<div
+									data-detail-safe-area=""
 									className="pointer-events-none absolute z-10 border border-dashed"
 									style={{
-										left: Math.max(8, w * 0.08),
-										top: Math.max(8, h * 0.06),
-										right: Math.max(8, w * 0.08),
-										bottom: Math.max(8, h * 0.06),
+										left: safeLeft,
+										top: safeTop,
+										width: safeW,
+										height: safeH,
 										borderColor: dark
 											? GUIDE_COLORS.safeArea.strokeDark
 											: GUIDE_COLORS.safeArea.stroke,
@@ -214,15 +246,62 @@ export function StyleDetailPreview({
 								pixelHeight={h}
 								darkSurface={dark}
 								showSeamGuides={mode === "fold" ? true : showSewGuides}
+								showStitchLines={mode !== "fold"}
 								zIndexClass="z-20"
 							/>
-							<div className="relative z-10 flex h-full flex-col items-center justify-center gap-1 px-2 text-center">
-								<LabelFacePreviewDisplay
-									materialType={materialType}
-									face={facePreview}
-									dense={materialType === "single_end_care_label"}
-								/>
-							</div>
+							{mode === "fold" ? (
+								<>
+									<div
+										data-detail-face-content=""
+										className="absolute z-10 flex flex-col items-center justify-center overflow-hidden px-1 text-center"
+										style={{
+											left: safeLeft,
+											top: safeTop,
+											width: safeW,
+											height: safeH,
+										}}
+									>
+										<LabelFacePreviewDisplay
+											materialType={materialType}
+											face={facePreview}
+											dense={safeW < 115 || safeH < 130}
+										/>
+									</div>
+									{hasHorizontalCenterCrease ? (
+										<div
+											data-detail-back-face=""
+											className="pointer-events-none absolute z-10 flex items-center justify-center px-1 text-center"
+											style={{
+												left: basePad,
+												top: h / 2 + 4,
+												width: Math.max(12, w - basePad * 2),
+												height: Math.max(12, h / 2 - basePad - 4),
+											}}
+										>
+											<span className="text-[9px] text-current/45">
+												背面（对折后朝内）
+											</span>
+										</div>
+									) : null}
+								</>
+							) : (
+								<div
+									data-detail-face-content=""
+									className="relative z-10 flex h-full w-full flex-col items-center justify-center gap-1 overflow-hidden text-center"
+									style={{
+										paddingTop: flatPadTop,
+										paddingBottom: flatPadBottom,
+										paddingLeft: flatPadLeft,
+										paddingRight: flatPadRight,
+									}}
+								>
+									<LabelFacePreviewDisplay
+										materialType={materialType}
+										face={facePreview}
+										dense={w < 110 || h < 110}
+									/>
+								</div>
+							)}
 						</div>
 						<p className="text-center text-[length:var(--text-mark)] text-brown">
 							{mode === "fold" ? (
@@ -251,21 +330,6 @@ export function StyleDetailPreview({
 			<p className="text-[length:var(--text-mark)] text-brown">
 				折线、安全区与实装定位仅作示意。进入画板后可在模板允许的区域内编辑稿件。
 			</p>
-
-			<div className="border border-line bg-paper">
-				<SwatchPreview
-					preview={preview}
-					face={facePreview}
-					kind={materialType}
-					badge={badge}
-					materialTextureUrl={materialTextureUrl}
-					fixMethod={fixMethod}
-					dimensionsMm={{
-						widthMm: itemDefaults.finishedWidthMm,
-						heightMm: itemDefaults.finishedHeightMm,
-					}}
-				/>
-			</div>
 		</div>
 	);
 }
@@ -283,8 +347,18 @@ function GarmentPreview({
 	labelH: number;
 	preview: StylePreview;
 }) {
-	const isSide = sewPlacement.includes("侧缝");
-	const isNeck = sewPlacement.includes("后领");
+	const isSide =
+		sewPlacement.includes("侧缝") || materialType === "single_end_care_label";
+	const isHem = /下摆|衣摆|裾/.test(sewPlacement);
+	const isSleeve = sewPlacement.includes("袖");
+	const isWaist = /腰|裤/.test(sewPlacement);
+	const isNeck =
+		sewPlacement.includes("后领") || (!isSide && !isHem && !isSleeve && !isWaist);
+
+	const rectW = Math.max(10, Math.min(26, labelW * 0.22));
+	const rectH = Math.max(10, Math.min(34, labelH * 0.22));
+	const neckW = Math.min(34, Math.max(16, labelW * 0.28));
+	const neckH = Math.min(16, Math.max(8, labelH * 0.16));
 
 	return (
 		<div className="mx-auto flex max-w-md flex-col items-center gap-2">
@@ -307,21 +381,59 @@ function GarmentPreview({
 				/>
 				{isNeck && materialType !== "single_end_care_label" ? (
 					<rect
-						x={100 - labelW / 4}
-						y={38}
-						width={labelW / 2}
-						height={labelH / 3}
+						data-garment-marker="neck"
+						x={100 - neckW / 2}
+						y={40}
+						width={neckW}
+						height={neckH}
 						fill="var(--color-moss)"
 						fillOpacity={0.35}
 						stroke="var(--color-brick)"
 					/>
 				) : null}
-				{isSide || materialType === "single_end_care_label" ? (
+				{isSide ? (
 					<rect
-						x={isSide ? 158 : 155}
-						y={110}
-						width={labelH / 3}
-						height={labelW / 2}
+						data-garment-marker="side"
+						x={157 - rectW}
+						y={112}
+						width={rectW}
+						height={rectH}
+						fill="var(--color-moss)"
+						fillOpacity={0.35}
+						stroke="var(--color-brick)"
+					/>
+				) : null}
+				{isHem ? (
+					<rect
+						data-garment-marker="hem"
+						x={132 - rectW / 2}
+						y={196 - rectH}
+						width={rectW}
+						height={rectH}
+						fill="var(--color-moss)"
+						fillOpacity={0.35}
+						stroke="var(--color-brick)"
+					/>
+				) : null}
+				{isSleeve ? (
+					<rect
+						data-garment-marker="sleeve"
+						x={34}
+						y={74}
+						width={Math.min(16, rectW)}
+						height={Math.min(14, rectH)}
+						fill="var(--color-moss)"
+						fillOpacity={0.35}
+						stroke="var(--color-brick)"
+					/>
+				) : null}
+				{isWaist ? (
+					<rect
+						data-garment-marker="waist"
+						x={100 - rectW / 2}
+						y={152}
+						width={rectW}
+						height={Math.min(18, rectH)}
 						fill="var(--color-moss)"
 						fillOpacity={0.35}
 						stroke="var(--color-brick)"

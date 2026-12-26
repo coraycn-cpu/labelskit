@@ -19,14 +19,7 @@ import {
 	submitProject,
 } from "../../lib/projects-api";
 
-const MATERIAL_LABEL: Record<string, string> = {
-	care_label: "洗水标",
-	main_label: "主唛",
-	size_label: "码标",
-	hangtag: "吊牌",
-};
-
-import type { MaterialType } from "../../../shared/catalog";
+import { PRODUCT_TYPE_LABELS, type MaterialType } from "../../../shared/catalog";
 import type { ProductTypeSpec } from "../../../shared/product-types";
 
 interface ProjectQuotePanelProps {
@@ -274,26 +267,32 @@ function QuoteBreakdown({
 			<div className="space-y-2">
 				<p className="text-brown">物料明细</p>
 				<ul className="space-y-2">
-					{quote.itemLines.map((line) => (
-						<li
-							key={line.itemId}
-							className="rounded-[var(--radius-sm)] border border-line bg-paper px-2 py-2"
-						>
-							<p className="font-display text-ink">
-								{MATERIAL_LABEL[line.materialType] ?? line.name} ·{" "}
-								{nameById[line.itemId]?.name ?? line.name}
-							</p>
-							<p>
-								{line.quantity} pcs · 阶梯 {line.tierLabel} ·{" "}
-								{formatUsd(line.unitCents)}/pc
-							</p>
-							<p className="text-brown">
-								版费 {formatUsd(line.plateFeeCents)} · 打样{" "}
-								{formatUsd(line.sampleFeeCents)}
-							</p>
-							<p>小计 {formatUsd(line.lineTotalCents)}</p>
-						</li>
-					))}
+					{quote.itemLines.map((line) => {
+						const typeLabel =
+							PRODUCT_TYPE_LABELS[line.materialType] ?? line.name;
+						const itemName = nameById[line.itemId]?.name ?? line.name;
+						return (
+							<li
+								key={line.itemId}
+								className="rounded-[var(--radius-sm)] border border-line bg-paper px-2 py-2"
+							>
+								<p className="font-display text-ink">
+									{typeLabel === itemName
+										? itemName
+										: `${typeLabel} · ${itemName}`}
+								</p>
+								<p>
+									{line.quantity} pcs · 阶梯 {line.tierLabel} ·{" "}
+									{formatUsd(line.unitCents)}/pc
+								</p>
+								<p className="text-brown">
+									版费 {formatUsd(line.plateFeeCents)} · 打样{" "}
+									{formatUsd(line.sampleFeeCents)}
+								</p>
+								<p>小计 {formatUsd(line.lineTotalCents)}</p>
+							</li>
+						);
+					})}
 				</ul>
 			</div>
 			<div className="space-y-2">

@@ -106,9 +106,13 @@ export async function applyBrandDraftToProject(
 			});
 		}
 
-		if (logoFile && isMain) {
+		if (logoFile && item.materialType !== "single_end_size_label") {
 			const spec = getCodeProductTypeSpec(item.materialType);
-			const logoParamKey = primaryLogoImageParamKey(spec);
+			const logoParamKey =
+				primaryLogoImageParamKey(spec) ??
+				(item.materialType === "single_end_care_label"
+					? "extraIcon_logo"
+					: undefined);
 			if (logoParamKey) {
 				await uploadParamImage(projectId, item.id, logoParamKey, logoFile);
 			}

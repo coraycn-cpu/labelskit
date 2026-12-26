@@ -1,4 +1,5 @@
 import { useMemo } from "react";
+import { Link } from "react-router-dom";
 import type { DesignItemParams, DesignItemRecord } from "../../../shared/design";
 import {
 	CONFIRMATION_LABELS,
@@ -26,7 +27,7 @@ interface CustomerSpecsDrawerProps {
 	saving?: boolean;
 }
 
-/** 右侧「规格」：四轴与工厂参数只读；数量/交期与客户确认仍可编辑。 */
+/** 右侧「规格」：四轴、交期与工厂参数只读；数量与客户确认可编辑。 */
 export function CustomerSpecsDrawer({
 	item,
 	onChange,
@@ -118,7 +119,11 @@ export function CustomerSpecsDrawer({
 					) : null}
 				</dl>
 				<p className="text-[length:var(--text-meta)] text-brown/80">
-					由空白标设定，如需更换请返回样式库另选空白标。
+					由空白标设定，如需更换请返回{" "}
+					<Link to="/styles" className="text-brown underline hover:text-ink">
+						样式库
+					</Link>{" "}
+					另选空白标。
 				</p>
 			</section>
 
@@ -138,10 +143,10 @@ export function CustomerSpecsDrawer({
 
 			<fieldset className="space-y-2 border-0 p-0">
 				<legend className="text-brown">数量与交期</legend>
-				{formSchema.fields.map((field) => {
-					const key = field.key as keyof DesignItemParams;
-					if (field.type === "number") {
-						const min = field.min ?? 0;
+				{formSchema.fields
+					.filter((field) => field.key === "quantity" && field.type === "number")
+					.map((field) => {
+						const min = Math.max(1, p.moq, field.min ?? 1);
 						return (
 							<label key={field.key} className="block">
 								<span className="text-brown">{field.label}</span>
@@ -149,18 +154,31 @@ export function CustomerSpecsDrawer({
 									type="number"
 									min={min}
 									max={field.max}
-									step={key === "quantity" ? 10 : 1}
+									step={10}
 									className="mt-0.5 w-full border border-line bg-paper px-2 py-1 text-ink"
-									value={Number(p[key] ?? min)}
+									value={Number(p.quantity ?? min)}
 									onChange={(e) =>
-										setNumeric(key, e.target.value, min)
+										setNumeric("quantity", e.target.value, min)
 									}
 								/>
+								<span className="mt-0.5 block text-[11px] text-brown/80">
+									起订量 {p.moq} pcs
+								</span>
 							</label>
 						);
-					}
-					return null;
-				})}
+					})}
+				<div
+					data-specs-leadtime-readonly=""
+					className="rounded-[var(--radius-sm)] border border-line bg-linen/40 px-2 py-1.5 text-brown"
+				>
+					参考交期：
+					<span className="font-medium tabular-nums text-ink">
+						{p.leadTimeDaysMin}–{p.leadTimeDaysMax} 天
+					</span>
+					<span className="block text-[11px] text-brown/80">
+						实际交期以大货排产为准
+					</span>
+				</div>
 			</fieldset>
 
 			<fieldset className="space-y-2 border-0 p-0">

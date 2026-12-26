@@ -82,6 +82,14 @@ export class ItemSaveQueue<T> {
 		}
 	}
 
+	discard(key: string): void {
+		const entry = this.entries.get(key);
+		if (entry?.timer !== undefined) clearTimeout(entry.timer);
+		if (this.entries.delete(key)) {
+			this.changed();
+		}
+	}
+
 	/** Cleanup can flush the latest snapshots after navigating within the SPA. */
 	flushPending(): void {
 		for (const [key, entry] of this.entries) {

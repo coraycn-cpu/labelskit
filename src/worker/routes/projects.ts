@@ -868,6 +868,39 @@ projectRoutes.post("/:projectId/items", async (c) => {
 	return c.json(response, 201);
 });
 
+projectRoutes.delete("/:projectId/items/:itemId", async (c) => {
+	const projectId = c.req.param("projectId");
+	const itemId = c.req.param("itemId");
+	const db = createDb(c.env.DB);
+	const bundle = await loadProjectBundle(db, projectId);
+	if (!bundle) {
+		return c.json({ error: "project_not_found" }, 404);
+	}
+	if (!bundle.items.some((item) => item.id === itemId)) {
+		return c.json({ error: "item_not_found" }, 404);
+	}
+	if (bundle.items.length <= 1) {
+		return c.json({ error: "cannot_remove_last_item" }, 400);
+	}
+	await db.batch([
+		db
+			.delete(schema.designItems)
+			.where(
+				and(
+					eq(schema.designItems.id, itemId),
+					eq(schema.designItems.projectId, projectId),
+				),
+			),
+		db
+			.update(schema.projects)
+			.set({ updatedAt: new Date() })
+			.where(eq(schema.projects.id, projectId)),
+	]);
+	const updated = await loadProjectBundle(db, projectId);
+	if (!updated) return c.json({ error: "project_not_found" }, 404);
+	return c.json(updated, 200);
+});
+
 projectRoutes.post("/:projectId/copy", async (c) => {
 	const sourceId = c.req.param("projectId");
 	const body = (await c.req.json().catch(() => ({}))) as CopyProjectBody;

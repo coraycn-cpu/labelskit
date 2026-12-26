@@ -70,9 +70,19 @@ export function AppShell() {
 						</nav>
 					</div>
 					<div className="flex flex-wrap items-center gap-2">
-						<span className="px-2 text-[length:var(--text-meta)] text-brown/60">
-							登录
-						</span>
+						<NavLink
+							to="/projects"
+							className={({ isActive }) =>
+								[
+									"rounded-[var(--radius-sm)] px-3 py-1.5 text-[length:var(--text-meta)] no-underline transition-colors",
+									isActive
+										? "bg-linen text-ink"
+										: "text-brown hover:bg-linen hover:text-ink",
+								].join(" ")
+							}
+						>
+							我的项目
+						</NavLink>
 						<Link
 							to="/configure"
 							className="rounded-[var(--radius-sm)] bg-ink px-3 py-1.5 text-[length:var(--text-meta)] text-paper no-underline hover:text-paper hover:opacity-90"

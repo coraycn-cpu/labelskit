@@ -148,19 +148,33 @@ export function rowToStyleCard(row: typeof schema.productTemplates.$inferSelect)
 }
 
 export function rowToSuiteCard(row: typeof schema.styleSuites.$inferSelect): SuiteCard {
+	const materials = parseJson<string[]>(row.materialsJson, []).map(
+		migrateLegacyMaterialType,
+	);
+	const rawPreview = parseJson<StylePreview>(row.previewJson, {
+		brandMark: row.name,
+		tone: "paper",
+	});
+	const hasHangtag = materials.some((m) => String(m).includes("hangtag"));
+	const sanitizedSubtitle =
+		!hasHangtag && rawPreview.subtitle
+			? rawPreview.subtitle
+					.replace(/\s*[+＋·/]\s*吊牌/g, "")
+					.replace(/吊牌\s*[+＋·/]\s*/g, "")
+					.replace(/吊牌/g, "")
+					.trim()
+			: rawPreview.subtitle;
 	return {
 		id: row.id,
 		slug: row.slug,
 		name: row.name,
 		styleTags: parseJson<StyleTag[]>(row.styleTagsJson, []),
 		garmentTypes: parseJson<GarmentType[]>(row.garmentTypesJson, []),
-		preview: parseJson<StylePreview>(row.previewJson, {
-			brandMark: row.name,
-			tone: "paper",
-		}),
-		materials: parseJson<string[]>(row.materialsJson, []).map(
-			migrateLegacyMaterialType,
-		),
+		preview: {
+			...rawPreview,
+			...(sanitizedSubtitle !== undefined ? { subtitle: sanitizedSubtitle } : {}),
+		},
+		materials,
 		moq: row.moq,
 		referencePriceLabel: row.referencePriceLabel,
 		referencePriceCents: row.referencePriceCents,

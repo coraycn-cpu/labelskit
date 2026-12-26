@@ -6,7 +6,7 @@ export function CanvasShell() {
 		<div className="flex min-h-screen flex-col bg-linen text-ink">
 			<Outlet />
 			<footer className="border-t border-line bg-paper/80 px-3 py-1.5 text-center text-[length:var(--text-mark)] text-brown">
-				<Link to="/" className="text-brown">
+				<Link to="/styles" className="text-brown">
 					返回样式库
 				</Link>
 				<span className="mx-2 text-line">·</span>

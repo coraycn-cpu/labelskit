@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useState, type ChangeEvent } from "react";
 import { Link } from "react-router-dom";
 import type { StylePreview, SuiteCard as SuiteCardData } from "../../shared/catalog";
+import { computeSewGuideGeometryMm } from "../../shared/sew-guide-geometry";
 import { ProcessSteps } from "../components/ProcessSteps";
+import { SewGuideOverlaySvg } from "../components/SewGuideOverlaySvg";
 import {
 	loadBrandDraft,
 	saveBrandDraft,
@@ -90,6 +92,16 @@ function BrandSuitePreviewCard({
 	const brandQuery = brandName.trim()
 		? `&brand=${encodeURIComponent(brandName.trim())}`
 		: "";
+	const careGeom = computeSewGuideGeometryMm({
+		widthMm: 22,
+		heightMm: 60,
+		fixMethod: "top_sew",
+	});
+	const mainGeom = computeSewGuideGeometryMm({
+		widthMm: 50,
+		heightMm: 18,
+		fixMethod: "top_sew",
+	});
 
 	return (
 		<article className="flex flex-col overflow-hidden rounded-[var(--radius-sm)] border border-line bg-paper transition-colors hover:border-ink">
@@ -103,36 +115,54 @@ function BrandSuitePreviewCard({
 				<div className="flex items-center justify-center">
 					<div className={`relative isolate -mr-3 -rotate-3 overflow-hidden border px-2.5 py-4 opacity-90 ${surface}`}>
 						<HomeTextureOverlay url={careTextureUrl ?? mainTextureUrl} dark={dark} />
-						<span className="relative z-10 block text-[length:var(--text-mark)] opacity-85">
+						<SewGuideOverlaySvg
+							geometry={careGeom}
+							widthMm={22}
+							heightMm={60}
+							pixelWidth={56}
+							pixelHeight={72}
+							darkSurface={dark}
+							showSeamGuides={false}
+							zIndexClass="z-10"
+						/>
+						<span className="relative z-20 block text-[length:var(--text-mark)] opacity-85">
 							CARE
 						</span>
-						<span className="relative z-10 mt-1.5 block h-px w-7 border-t border-dashed border-brick/70" />
 					</div>
 					<div
 						className={`relative isolate z-10 min-w-[10.5rem] max-w-[13rem] overflow-hidden border px-4 py-3 text-center shadow-sm ${surface}`}
 					>
 						<HomeTextureOverlay url={mainTextureUrl} dark={dark} />
-						<span className="relative z-10 block border-t border-dashed border-brick/70 pb-1.5" />
+						<SewGuideOverlaySvg
+							geometry={mainGeom}
+							widthMm={50}
+							heightMm={18}
+							pixelWidth={168}
+							pixelHeight={60}
+							darkSurface={dark}
+							showSeamGuides={false}
+							zIndexClass="z-10"
+						/>
 						{logoDataUrl ? (
 							<img
 								src={logoDataUrl}
 								alt={displayBrand}
-								className="relative z-10 mx-auto h-7 max-w-[7.5rem] object-contain"
+								className="relative z-20 mx-auto h-7 max-w-[7.5rem] object-contain"
 							/>
 						) : (
-							<span className="relative z-10 block truncate font-display text-sm tracking-[0.12em] uppercase">
+							<span className="relative z-20 block truncate font-display text-sm tracking-[0.12em] uppercase">
 								{displayBrand}
 							</span>
 						)}
 						{suite.preview.subtitle ? (
-							<span className="relative z-10 mt-1 block truncate text-[length:var(--text-mark)] opacity-80">
+							<span className="relative z-20 mt-1 block truncate text-[length:var(--text-mark)] opacity-80">
 								{suite.preview.subtitle}
 							</span>
 						) : null}
 					</div>
 					<div className={`relative isolate -ml-2.5 rotate-3 overflow-hidden border px-2 py-2.5 text-center opacity-95 ${surface}`}>
 						<HomeTextureOverlay url={mainTextureUrl} dark={dark} />
-						<span className="relative z-10 block text-[length:var(--text-mark)] font-medium">
+						<span className="relative z-20 block text-[length:var(--text-mark)] font-medium">
 							M
 						</span>
 					</div>
@@ -332,7 +362,7 @@ export function HomePage() {
 								已有 Logo / 旧标快速开单
 							</p>
 							<p className="mt-0.5 text-[length:var(--text-mark)] text-brown">
-								选用后台空白标模板或上传旧标文件，确保生产规格一致
+								选用标准空白标模板或上传旧标文件，确保生产规格一致
 							</p>
 						</div>
 						<span aria-hidden="true" className="text-lg text-brown">
@@ -370,7 +400,7 @@ export function HomePage() {
 							精选品牌套装 · 实时预览
 						</h2>
 						<p className="text-[length:var(--text-meta)] text-brown">
-							数据实时来自目录接口 `/api/catalog`，点击任意套装即可开始定制。
+							选中任意套装即可代入你的品牌名，进入画板微调文字、配色与数量。
 						</p>
 					</div>
 					<Link

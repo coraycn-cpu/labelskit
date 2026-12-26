@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import type { MaterialRecord } from "../../shared/materials";
 import type { CatalogMeta } from "../lib/catalog-api";
 
@@ -65,6 +65,17 @@ export function CatalogFilters({
 	onChange,
 	materials,
 }: CatalogFiltersProps) {
+	const secondaryCount = [
+		filters.style,
+		filters.foldMethod,
+		filters.fixMethod,
+		filters.installPlacement,
+		filters.garment,
+		filters.materialId,
+	].filter(Boolean).length;
+	const [moreOpen, setMoreOpen] = useState(() => secondaryCount > 0);
+	const showSecondary = moreOpen || secondaryCount > 0;
+
 	const hasActiveFilters =
 		filters.category !== "all" ||
 		filters.style !== null ||
@@ -95,7 +106,11 @@ export function CatalogFilters({
 			aria-label="样式筛选"
 			className="space-y-4 rounded-[var(--radius-sm)] border border-line bg-paper p-4 sm:p-5"
 		>
-			<div className="flex flex-wrap items-center justify-between gap-2 border-b border-dashed border-line pb-3">
+			<div
+				className={`flex flex-wrap items-end justify-between gap-3 ${
+					showSecondary ? "border-b border-dashed border-line pb-3" : ""
+				}`}
+			>
 				<div className="space-y-2">
 					<p className="text-[length:var(--text-mark)] uppercase tracking-[0.12em] text-ochre">
 						样式分类
@@ -112,158 +127,151 @@ export function CatalogFilters({
 						))}
 					</div>
 				</div>
-				{hasActiveFilters ? (
+				<div className="flex flex-wrap items-center gap-2">
 					<button
 						type="button"
-						onClick={() => onChange(emptyFilters())}
-						className="cursor-pointer self-end rounded-[var(--radius-sm)] border border-line px-3 py-1.5 text-[length:var(--text-meta)] text-brick hover:border-brick"
+						data-catalog-more-filters=""
+						aria-expanded={showSecondary}
+						onClick={() => setMoreOpen((v) => !v)}
+						className="cursor-pointer rounded-[var(--radius-sm)] border border-line bg-linen px-3 py-1.5 text-[length:var(--text-meta)] text-ink hover:border-brown"
 					>
-						重置筛选
+						更多筛选{secondaryCount > 0 ? `（${secondaryCount}）` : ""}
+						{showSecondary ? " ▴" : " ▾"}
 					</button>
-				) : null}
+					{hasActiveFilters ? (
+						<button
+							type="button"
+							onClick={() => onChange(emptyFilters())}
+							className="cursor-pointer rounded-[var(--radius-sm)] border border-line px-3 py-1.5 text-[length:var(--text-meta)] text-brick hover:border-brick"
+						>
+							重置筛选
+						</button>
+					) : null}
+				</div>
 			</div>
 
-			<div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-				<FacetRow
-					title="按风格"
-					active={filters.style === null}
-					onClear={() => onChange({ ...filters, style: null })}
-				>
-					{meta.styleTags.map((tag) => (
-						<Chip
-							key={tag.id}
-							active={filters.style === tag.id}
-							onClick={() => onChange({ ...filters, style: tag.id })}
-						>
-							{tag.label}
-						</Chip>
-					))}
-				</FacetRow>
-
-				<FacetRow
-					title="标种"
-					active={filters.labelKind === null}
-					onClear={() => onChange({ ...filters, labelKind: null })}
-				>
-					{meta.labelKinds.map((m) => (
-						<Chip
-							key={m.id}
-							active={filters.labelKind === m.id}
-							onClick={() =>
-								onChange({
-									...filters,
-									labelKind: filters.labelKind === m.id ? null : m.id,
-								})
-							}
-						>
-							{m.label}
-						</Chip>
-					))}
-				</FacetRow>
-
-				<FacetRow
-					title="折叠"
-					active={filters.foldMethod === null}
-					onClear={() => onChange({ ...filters, foldMethod: null })}
-				>
-					{meta.foldMethods.map((m) => (
-						<Chip
-							key={m.id}
-							active={filters.foldMethod === m.id}
-							onClick={() =>
-								onChange({
-									...filters,
-									foldMethod: filters.foldMethod === m.id ? null : m.id,
-								})
-							}
-						>
-							{m.label}
-						</Chip>
-					))}
-				</FacetRow>
-
-				<FacetRow
-					title="固定"
-					active={filters.fixMethod === null}
-					onClear={() => onChange({ ...filters, fixMethod: null })}
-				>
-					{meta.fixMethods.map((m) => (
-						<Chip
-							key={m.id}
-							active={filters.fixMethod === m.id}
-							onClick={() =>
-								onChange({
-									...filters,
-									fixMethod: filters.fixMethod === m.id ? null : m.id,
-								})
-							}
-						>
-							{m.label}
-						</Chip>
-					))}
-				</FacetRow>
-
-				<FacetRow
-					title="安装位置"
-					active={filters.installPlacement === null}
-					onClear={() => onChange({ ...filters, installPlacement: null })}
-				>
-					{meta.installPlacements.map((m) => (
-						<Chip
-							key={m.id}
-							active={filters.installPlacement === m.id}
-							onClick={() =>
-								onChange({
-									...filters,
-									installPlacement:
-										filters.installPlacement === m.id ? null : m.id,
-								})
-							}
-						>
-							{m.label}
-						</Chip>
-					))}
-				</FacetRow>
-
-				<FacetRow
-					title="适用服装"
-					active={filters.garment === null}
-					onClear={() => onChange({ ...filters, garment: null })}
-				>
-					{meta.garmentTypes.map((g) => (
-						<Chip
-							key={g.id}
-							active={filters.garment === g.id}
-							onClick={() => onChange({ ...filters, garment: g.id })}
-						>
-							{g.label}
-						</Chip>
-					))}
-				</FacetRow>
-
-				{materials && materials.length > 0 ? (
+			{showSecondary ? (
+				<div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
 					<FacetRow
-						title="材质"
-						active={filters.materialId === null}
-						onClear={() => onChange({ ...filters, materialId: null })}
+						title="按风格"
+						active={filters.style === null}
+						onClear={() => onChange({ ...filters, style: null })}
 					>
-						{materials.map((mat) => (
+						{meta.styleTags.map((tag) => (
 							<Chip
-								key={mat.id}
-								active={filters.materialId === mat.id}
-								onClick={() =>
-									onChange({
-										...filters,
-										materialId: filters.materialId === mat.id ? null : mat.id,
-									})
-								}
+								key={tag.id}
+								active={filters.style === tag.id}
+								onClick={() => onChange({ ...filters, style: tag.id })}
 							>
-								{mat.name}
+								{tag.label}
 							</Chip>
 						))}
 					</FacetRow>
-				) : null}
-			</div>
+
+					<FacetRow
+						title="适用服装"
+						active={filters.garment === null}
+						onClear={() => onChange({ ...filters, garment: null })}
+					>
+						{meta.garmentTypes.map((g) => (
+							<Chip
+								key={g.id}
+								active={filters.garment === g.id}
+								onClick={() => onChange({ ...filters, garment: g.id })}
+							>
+								{g.label}
+							</Chip>
+						))}
+					</FacetRow>
+
+					{materials && materials.length > 0 ? (
+						<FacetRow
+							title="材质"
+							active={filters.materialId === null}
+							onClear={() => onChange({ ...filters, materialId: null })}
+						>
+							{materials.map((mat) => (
+								<Chip
+									key={mat.id}
+									active={filters.materialId === mat.id}
+									onClick={() =>
+										onChange({
+											...filters,
+											materialId: filters.materialId === mat.id ? null : mat.id,
+										})
+									}
+								>
+									{mat.name}
+								</Chip>
+							))}
+						</FacetRow>
+					) : null}
+
+					<FacetRow
+						title="折叠"
+						active={filters.foldMethod === null}
+						onClear={() => onChange({ ...filters, foldMethod: null })}
+					>
+						{meta.foldMethods.map((m) => (
+							<Chip
+								key={m.id}
+								active={filters.foldMethod === m.id}
+								onClick={() =>
+									onChange({
+										...filters,
+										foldMethod: filters.foldMethod === m.id ? null : m.id,
+									})
+								}
+							>
+								{m.label}
+							</Chip>
+						))}
+					</FacetRow>
+
+					<FacetRow
+						title="固定"
+						active={filters.fixMethod === null}
+						onClear={() => onChange({ ...filters, fixMethod: null })}
+					>
+						{meta.fixMethods.map((m) => (
+							<Chip
+								key={m.id}
+								active={filters.fixMethod === m.id}
+								onClick={() =>
+									onChange({
+										...filters,
+										fixMethod: filters.fixMethod === m.id ? null : m.id,
+									})
+								}
+							>
+								{m.label}
+							</Chip>
+						))}
+					</FacetRow>
+
+					<FacetRow
+						title="安装位置"
+						active={filters.installPlacement === null}
+						onClear={() => onChange({ ...filters, installPlacement: null })}
+					>
+						{meta.installPlacements.map((m) => (
+							<Chip
+								key={m.id}
+								active={filters.installPlacement === m.id}
+								onClick={() =>
+									onChange({
+										...filters,
+										installPlacement:
+											filters.installPlacement === m.id ? null : m.id,
+									})
+								}
+							>
+								{m.label}
+							</Chip>
+						))}
+					</FacetRow>
+				</div>
+			) : null}
 		</section>
 	);
 }
