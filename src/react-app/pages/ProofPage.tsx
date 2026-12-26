@@ -34,6 +34,10 @@ import {
 import { PresetIconGlyph } from "../components/canvas/PresetIconGlyph";
 import { fetchCatalogMaterials } from "../lib/catalog-api";
 import {
+	loadCustomerContact,
+	saveCustomerContact,
+} from "../lib/customer-contact";
+import {
 	explainProjectError,
 	fetchProjectBundle,
 	fetchProjectQuote,
@@ -387,6 +391,12 @@ export function ProofPage() {
 	const [confirmed, setConfirmed] = useState(false);
 	const [orderMode, setOrderMode] = useState<"sample_first" | "bulk_direct">("sample_first");
 	const [customerNote, setCustomerNote] = useState("");
+	const [contactName, setContactName] = useState(
+		() => loadCustomerContact().contactName,
+	);
+	const [contactInfo, setContactInfo] = useState(
+		() => loadCustomerContact().contactInfo,
+	);
 	const [submitting, setSubmitting] = useState(false);
 	const [submitMessage, setSubmitMessage] = useState<string | null>(null);
 
@@ -411,6 +421,14 @@ export function ProofPage() {
 				setItems(bundle.items);
 				setQuoteRes(quote);
 				setMaterials(mats.materials);
+				const ctx = bundle.project.context;
+				if (ctx.orderMode === "bulk_direct" || ctx.orderMode === "sample_first") {
+					setOrderMode(ctx.orderMode);
+				}
+				if (ctx.customerNote) setCustomerNote(ctx.customerNote);
+				const saved = loadCustomerContact();
+				setContactName(ctx.contactName?.trim() || saved.contactName);
+				setContactInfo(ctx.contactInfo?.trim() || saved.contactInfo);
 			})
 			.catch((err: unknown) => {
 				if (cancelled) return;
@@ -440,7 +458,9 @@ export function ProofPage() {
 	}
 
 	async function handleSubmit() {
-		if (!projectId || !confirmed) return;
+		const trimmedName = contactName.trim();
+		const trimmedInfo = contactInfo.trim();
+		if (!projectId || !confirmed || !trimmedName || !trimmedInfo) return;
 		setSubmitting(true);
 		setSubmitMessage(null);
 		try {
@@ -448,6 +468,12 @@ export function ProofPage() {
 				confirmQuote: true,
 				orderMode,
 				customerNote: customerNote.trim(),
+				contactName: trimmedName,
+				contactInfo: trimmedInfo,
+			});
+			saveCustomerContact({
+				contactName: trimmedName,
+				contactInfo: trimmedInfo,
 			});
 			setProject(res.project);
 			setQuoteRes(res.quote);
@@ -689,6 +715,17 @@ export function ProofPage() {
 									? "确认稿件直接大货"
 									: "先打样看实物"}
 							</span>
+							{project.context.contactName || project.context.contactInfo ? (
+								<span
+									data-proof-customer-contact=""
+									className="rounded-[var(--radius-sm)] border border-line bg-white px-2 py-0.5 text-ink"
+								>
+									联系人：
+									{[project.context.contactName, project.context.contactInfo]
+										.filter(Boolean)
+										.join(" · ")}
+								</span>
+							) : null}
 							{project.context.customerNote ? (
 								<span
 									data-proof-customer-note
@@ -716,6 +753,39 @@ export function ProofPage() {
 					</div>
 				) : (
 					<div className="space-y-4">
+						<div className="grid gap-3 sm:grid-cols-2">
+							<label className="block space-y-1">
+								<span className="text-[length:var(--text-mark)] text-brown">
+									联系人 *
+								</span>
+								<input
+									type="text"
+									required
+									maxLength={80}
+									data-proof-contact-name=""
+									value={contactName}
+									onChange={(e) => setContactName(e.target.value)}
+									placeholder="您的称呼或品牌联系人"
+									className="w-full rounded-[var(--radius-sm)] border border-line bg-white px-3 py-2 text-[length:var(--text-meta)] text-ink outline-none focus:border-brick"
+								/>
+							</label>
+							<label className="block space-y-1">
+								<span className="text-[length:var(--text-mark)] text-brown">
+									联系方式（微信 / 手机 / 邮箱）*
+								</span>
+								<input
+									type="text"
+									required
+									maxLength={120}
+									data-proof-contact-info=""
+									value={contactInfo}
+									onChange={(e) => setContactInfo(e.target.value)}
+									placeholder="微信号、手机号或邮箱"
+									className="w-full rounded-[var(--radius-sm)] border border-line bg-white px-3 py-2 text-[length:var(--text-meta)] text-ink outline-none focus:border-brick"
+								/>
+							</label>
+						</div>
+
 						<div className="space-y-1.5">
 							<p className="text-[length:var(--text-mark)] text-brown">
 								本次意向（可选，便于跟单快速安排）
@@ -768,6 +838,12 @@ export function ProofPage() {
 							<span>我已核对品牌拼写、尺寸、材质、成分与报价无误。</span>
 						</label>
 
+						{!contactName.trim() || !contactInfo.trim() ? (
+							<p className="text-[length:var(--text-mark)] text-brown">
+								请填写联系人与联系方式，以便跟单人员联系您确认与打样。
+							</p>
+						) : null}
+
 						{quote && !quote.canLock && quote.lockBlockedReason ? (
 							<p className="text-[length:var(--text-mark)] text-brick">
 								暂不能提交：{quote.lockBlockedReason}（请先返回画板补全）
@@ -782,7 +858,13 @@ export function ProofPage() {
 
 						<button
 							type="button"
-							disabled={submitting || !confirmed || Boolean(quote && !quote.canLock)}
+							disabled={
+								submitting ||
+								!confirmed ||
+								!contactName.trim() ||
+								!contactInfo.trim() ||
+								Boolean(quote && !quote.canLock)
+							}
 							onClick={handleSubmit}
 							className="h-10 cursor-pointer rounded-[var(--radius-sm)] bg-brick px-5 text-[length:var(--text-meta)] font-medium text-paper transition-opacity hover:opacity-90 disabled:opacity-50"
 						>

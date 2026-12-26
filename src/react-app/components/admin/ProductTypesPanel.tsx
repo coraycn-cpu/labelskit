@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { MaterialType } from "../../../shared/catalog";
 import type {
 	ProductParamSpec,
@@ -18,14 +18,21 @@ import {
 } from "../../lib/admin-api";
 import { ProductTypePresetImages } from "./ProductTypePresetImages";
 
-export function ProductTypesPanel() {
+export function ProductTypesPanel({
+	onDirtyChange,
+}: {
+	onDirtyChange?: (dirty: boolean) => void;
+}) {
 	const [types, setTypes] = useState<ProductTypeApiRecord[]>([]);
 	const [selected, setSelected] = useState<MaterialType>("double_end_main_label");
 	const [draft, setDraft] = useState<ProductTypeEditableBody | null>(null);
+	const [materialPresetsText, setMaterialPresetsText] = useState("");
+	const [savedSnapshot, setSavedSnapshot] = useState("");
 	const [loading, setLoading] = useState(true);
 	const [saving, setSaving] = useState(false);
 	const [message, setMessage] = useState<string | null>(null);
 	const [error, setError] = useState<string | null>(null);
+	const loadedTypeIdRef = useRef<MaterialType | null>(null);
 
 	const refresh = useCallback(async () => {
 		const res = await listAdminProductTypes();
@@ -56,10 +63,32 @@ export function ProductTypesPanel() {
 
 	const active = types.find((t) => t.id === selected) ?? types[0];
 
+	function applyLoadedSpec(spec: ProductTypeApiRecord) {
+		const nextDraft = editableBodyFromSpec(spec);
+		const nextText = nextDraft.materialPresets.join("\n");
+		loadedTypeIdRef.current = spec.id;
+		setDraft(nextDraft);
+		setMaterialPresetsText(nextText);
+		setSavedSnapshot(JSON.stringify({ ...nextDraft, materialPresetsText: nextText }));
+	}
+
 	useEffect(() => {
 		if (!active) return;
-		setDraft(editableBodyFromSpec(active));
-	}, [active?.id, active]);
+		if (loadedTypeIdRef.current === active.id) return;
+		applyLoadedSpec(active);
+	}, [active]);
+
+	const isDirty = Boolean(
+		draft &&
+			savedSnapshot &&
+			JSON.stringify({ ...draft, materialPresetsText }) !== savedSnapshot,
+	);
+
+	useEffect(() => {
+		onDirtyChange?.(isDirty);
+	}, [isDirty, onDirtyChange]);
+
+	useEffect(() => () => onDirtyChange?.(false), [onDirtyChange]);
 
 	if (loading) {
 		return (
@@ -77,11 +106,36 @@ export function ProductTypesPanel() {
 
 	async function handleSave() {
 		if (!draft || !active) return;
+		if (
+			draft.dimensionBounds.finishedWidthMm.min >
+				draft.dimensionBounds.finishedWidthMm.max ||
+			draft.dimensionBounds.finishedHeightMm.min >
+				draft.dimensionBounds.finishedHeightMm.max
+		) {
+			setMessage("尺寸最小值不能大于最大值，请核对后再保存。");
+			return;
+		}
+		const mergedPresets = materialPresetsText
+			.split("\n")
+			.map((s) => s.trim())
+			.filter(Boolean);
+		const payload: ProductTypeEditableBody = {
+			...draft,
+			materialPresets: mergedPresets,
+		};
 		setSaving(true);
 		setMessage(null);
 		try {
-			await patchAdminProductType(active.id, draft);
-			await refresh();
+			await patchAdminProductType(active.id, payload);
+			const list = await refresh();
+			const next = list.find((t) => t.id === active.id);
+			if (next) applyLoadedSpec(next);
+			else {
+				const nextText = mergedPresets.join("\n");
+				setDraft(payload);
+				setMaterialPresetsText(nextText);
+				setSavedSnapshot(JSON.stringify({ ...payload, materialPresetsText: nextText }));
+			}
 			setMessage("已保存产品类型定义");
 		} catch (err: unknown) {
 			setMessage(
@@ -103,7 +157,7 @@ export function ProductTypesPanel() {
 			await resetAdminProductTypeFromCode(active.id);
 			const list = await refresh();
 			const next = list.find((t) => t.id === active.id);
-			if (next) setDraft(editableBodyFromSpec(next));
+			if (next) applyLoadedSpec(next);
 			setMessage("已从代码默认恢复");
 		} catch (err: unknown) {
 			setMessage(
@@ -130,13 +184,25 @@ export function ProductTypesPanel() {
 		});
 	}
 
+	function handleSelectType(nextId: MaterialType) {
+		if (nextId === active?.id) return;
+		if (
+			isDirty &&
+			!window.confirm("当前产品类型有未保存的修改，确定放弃修改并切换吗？")
+		) {
+			return;
+		}
+		setMessage(null);
+		setSelected(nextId);
+	}
+
 	return (
 		<div className="space-y-4">
 			<p className="text-[length:var(--text-body)] text-brown">
 				四类缝法只存在于代码，决定折线/车缝线如何绘制，后台不能新建第五种。此处仅维护类型文案与参数说明；可售空白标请在「空白标」菜单新建（类型+材料+尺寸+折位/车缝+案例图合一）。
 			</p>
 			{message ? (
-				<p className="border border-line bg-ai px-3 py-2 text-brown">{message}</p>
+				<p role="status" className="border border-line bg-ai px-3 py-2 text-brown">{message}</p>
 			) : null}
 			<div className="grid gap-4 lg:grid-cols-[220px_1fr]">
 				<aside className="border border-line bg-paper p-3">
@@ -153,7 +219,7 @@ export function ProductTypesPanel() {
 											? "w-full rounded-[var(--radius-sm)] bg-moss/20 px-2 py-1.5 text-left text-ink"
 											: "w-full rounded-[var(--radius-sm)] px-2 py-1.5 text-left text-brown hover:bg-ai"
 									}
-									onClick={() => setSelected(t.id)}
+									onClick={() => handleSelectType(t.id)}
 								>
 									{t.label}
 									<span className="mt-0.5 block text-[length:var(--text-mark)]">
@@ -168,11 +234,11 @@ export function ProductTypesPanel() {
 
 				{active && draft ? (
 					<div className="space-y-4 border border-line bg-paper p-5">
-						<div className="flex flex-wrap gap-2">
+						<div className="flex flex-wrap items-center gap-2">
 							<button
 								type="button"
 								disabled={saving}
-								className="rounded-[var(--radius-sm)] bg-brick px-3 py-1.5 text-paper disabled:opacity-50"
+								className="cursor-pointer rounded-[var(--radius-sm)] bg-brick px-3 py-1.5 text-paper disabled:opacity-50"
 								onClick={() => void handleSave()}
 							>
 								保存定义
@@ -180,11 +246,16 @@ export function ProductTypesPanel() {
 							<button
 								type="button"
 								disabled={saving}
-								className="rounded-[var(--radius-sm)] border border-line px-3 py-1.5 text-brown disabled:opacity-50"
+								className="cursor-pointer rounded-[var(--radius-sm)] border border-line px-3 py-1.5 text-brown disabled:opacity-50"
 								onClick={() => void handleReset()}
 							>
 								恢复代码默认
 							</button>
+							{isDirty ? (
+								<span className="text-[length:var(--text-mark)] text-ochre">
+									有未保存修改
+								</span>
+							) : null}
 						</div>
 						<div className="grid gap-3 sm:grid-cols-2">
 							<label className="block text-[length:var(--text-mark)] text-brown">
@@ -307,17 +378,11 @@ export function ProductTypesPanel() {
 						<label className="block text-[length:var(--text-mark)] text-brown">
 							画布材质预设（每行一项）
 							<textarea
+								data-product-type-presets-textarea=""
 								className="mt-0.5 w-full border border-line bg-paper px-2 py-1 font-mono text-sm text-ink"
 								rows={4}
-								value={draft.materialPresets.join("\n")}
-								onChange={(e) =>
-									patchDraft({
-										materialPresets: e.target.value
-											.split("\n")
-											.map((s) => s.trim())
-											.filter(Boolean),
-									})
-								}
+								value={materialPresetsText}
+								onChange={(e) => setMaterialPresetsText(e.target.value)}
 							/>
 						</label>
 						<div>
@@ -328,6 +393,15 @@ export function ProductTypesPanel() {
 									draft={draft}
 									onDraftImagesChange={(presetParamImages) => {
 										patchDraft({ presetParamImages });
+										setSavedSnapshot((prev) => {
+											if (!prev) return prev;
+											try {
+												const parsed = JSON.parse(prev) as Record<string, unknown>;
+												return JSON.stringify({ ...parsed, presetParamImages });
+											} catch {
+												return prev;
+											}
+										});
 										void refresh();
 									}}
 								/>

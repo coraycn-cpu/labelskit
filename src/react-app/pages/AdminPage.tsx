@@ -107,6 +107,7 @@ export function AdminPage() {
 	const [checkErrors, setCheckErrors] = useState<string[]>([]);
 	const [checkWarnings, setCheckWarnings] = useState<string[]>([]);
 	const [section, setSection] = useState<AdminSection>("templates");
+	const [activePanelDirty, setActivePanelDirty] = useState(false);
 	const [stitchTypeSpecs, setStitchTypeSpecs] = useState<
 		Partial<Record<MaterialType, ProductTypeSpec>>
 	>({});
@@ -286,6 +287,46 @@ export function AdminPage() {
 	const templateBusy = Boolean(selected && selected.id === templateBusyId);
 	const needsSave = Boolean(selected && bundle?.template.id === selected.id &&
 		JSON.stringify(selected) !== JSON.stringify(bundle.template));
+	const anyDirty = section === "templates" ? Boolean(needsSave || sampleGuard) : activePanelDirty;
+
+	useEffect(() => {
+		if (!anyDirty) return;
+		const onBeforeUnload = (e: BeforeUnloadEvent) => {
+			e.preventDefault();
+			e.returnValue = "";
+		};
+		window.addEventListener("beforeunload", onBeforeUnload);
+		return () => window.removeEventListener("beforeunload", onBeforeUnload);
+	}, [anyDirty]);
+
+	function handleSwitchSection(next: AdminSection) {
+		if (next === section) return;
+		if (
+			anyDirty &&
+			!window.confirm("当前页面有未保存的修改，确定放弃修改并切换标签吗？")
+		) {
+			return;
+		}
+		setActivePanelDirty(false);
+		setSection(next);
+	}
+
+	async function handleSelectTemplate(nextId: string) {
+		if (nextId === selectedId) return;
+		if (needsSave || sampleGuard) {
+			if (!window.confirm("当前空白标有未保存的修改，确定放弃修改并切换吗？")) {
+				return;
+			}
+			if (bundle?.template) {
+				const prevTemplate = bundle.template;
+				setTemplates((prev) =>
+					prev.map((row) => (row.id === prevTemplate.id ? prevTemplate : row)),
+				);
+				setSampleGuards((prev) => ({ ...prev, [prevTemplate.id]: undefined }));
+			}
+		}
+		await loadBundle(nextId);
+	}
 
 	async function handleUploadPhysicalCase(file: File) {
 		if (!selected || templateBusy) return;
@@ -721,22 +762,22 @@ export function AdminPage() {
 								? "border-brick bg-brick text-paper"
 								: "border-line text-brown hover:border-brown"
 						}`}
-						onClick={() => setSection(id)}
+						onClick={() => handleSwitchSection(id)}
 					>
 						{label}
 					</button>
 				))}
 			</div>
 			{section === "materials" ? (
-				<MaterialsPanel />
+				<MaterialsPanel onDirtyChange={setActivePanelDirty} />
 			) : section === "suites" ? (
-				<SuitesPanel />
+				<SuitesPanel onDirtyChange={setActivePanelDirty} />
 			) : section === "retail-goods" ? (
-				<RetailGoodsPanel />
+				<RetailGoodsPanel onDirtyChange={setActivePanelDirty} />
 			) : section === "work-orders" ? (
 				<WorkOrdersPanel />
 			) : section === "product-types" ? (
-				<ProductTypesPanel />
+				<ProductTypesPanel onDirtyChange={setActivePanelDirty} />
 			) : (
 				<>
 					<div className="flex flex-wrap items-end justify-between gap-3">
@@ -919,7 +960,7 @@ export function AdminPage() {
 														? "w-full rounded-[var(--radius-sm)] bg-moss/20 px-2 py-1.5 text-left text-ink"
 														: "w-full rounded-[var(--radius-sm)] px-2 py-1.5 text-left text-brown hover:bg-ai"
 												}
-												onClick={() => void loadBundle(t.id)}
+												onClick={() => void handleSelectTemplate(t.id)}
 											>
 												<span className="flex items-start justify-between gap-1.5">
 													<span className="text-[length:var(--text-body)] leading-snug">
@@ -1034,9 +1075,11 @@ export function AdminPage() {
 									</div>
 								</div>
 
-								{selected.status === "draft" && (needsSave || sampleGuard) && (
-									<p className="text-sm text-brown">
-										表单有未保存的编辑；请先保存，再检查发布。
+								{(needsSave || sampleGuard) && (
+									<p className="text-sm text-ochre">
+										{selected.status === "published"
+											? "当前已发布空白标有未保存的编辑；点击「保存」后将同步至前台样式库。"
+											: "表单有未保存的编辑；请先保存，再检查发布。"}
 									</p>
 								)}
 

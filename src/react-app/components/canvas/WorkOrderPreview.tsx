@@ -102,6 +102,18 @@ export function WorkOrderPreview({
 							: "先打样看实物"}
 					</p>
 				) : null}
+				{bundle.project.context.contactName?.trim() ||
+				bundle.project.context.contactInfo?.trim() ? (
+					<p>
+						客户联系：
+						{[
+							bundle.project.context.contactName?.trim(),
+							bundle.project.context.contactInfo?.trim(),
+						]
+							.filter(Boolean)
+							.join(" · ")}
+					</p>
+				) : null}
 				{bundle.project.context.customerNote?.trim() ? (
 					<p>客户备注：{bundle.project.context.customerNote.trim()}</p>
 				) : null}

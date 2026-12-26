@@ -31,10 +31,30 @@ const emptyDraft = (): MaterialWritableBody => ({
 	imageAssetKey: null,
 });
 
-export function MaterialsPanel() {
+function draftFromMaterial(m: MaterialRecord): MaterialWritableBody {
+	return {
+		name: m.name,
+		slug: m.slug,
+		composition: m.composition,
+		description: m.description,
+		colors: m.colors,
+		compatibleProductTypes: m.compatibleProductTypes,
+		status: m.status,
+		imageAssetKey: m.imageAssetKey,
+	};
+}
+
+export function MaterialsPanel({
+	onDirtyChange,
+}: {
+	onDirtyChange?: (dirty: boolean) => void;
+}) {
 	const [materials, setMaterials] = useState<MaterialRecord[]>([]);
 	const [selectedId, setSelectedId] = useState<string | null>(null);
 	const [draft, setDraft] = useState<MaterialWritableBody>(emptyDraft());
+	const [savedSnapshot, setSavedSnapshot] = useState(() =>
+		JSON.stringify(emptyDraft()),
+	);
 	const [loading, setLoading] = useState(true);
 	const [saving, setSaving] = useState(false);
 	const [uploadingImage, setUploadingImage] = useState(false);
@@ -58,17 +78,10 @@ export function MaterialsPanel() {
 				if (!initializedRef.current) {
 					initializedRef.current = true;
 					if (list[0]) {
+						const next = draftFromMaterial(list[0]);
 						setSelectedId(list[0].id);
-						setDraft({
-							name: list[0].name,
-							slug: list[0].slug,
-							composition: list[0].composition,
-							description: list[0].description,
-							colors: list[0].colors,
-							compatibleProductTypes: list[0].compatibleProductTypes,
-							status: list[0].status,
-							imageAssetKey: list[0].imageAssetKey,
-						});
+						setDraft(next);
+						setSavedSnapshot(JSON.stringify(next));
 					}
 				}
 			})
@@ -87,28 +100,48 @@ export function MaterialsPanel() {
 		};
 	}, [refresh]);
 
+	const isDirty = Boolean(JSON.stringify(draft) !== savedSnapshot);
+
+	useEffect(() => {
+		onDirtyChange?.(isDirty);
+	}, [isDirty, onDirtyChange]);
+
+	useEffect(() => () => onDirtyChange?.(false), [onDirtyChange]);
+
 	const selected = materials.find((m) => m.id === selectedId) ?? null;
 
-	function selectMaterial(m: MaterialRecord) {
+	function applyMaterial(m: MaterialRecord) {
+		const next = draftFromMaterial(m);
 		setCreating(false);
 		setSelectedId(m.id);
-		setDraft({
-			name: m.name,
-			slug: m.slug,
-			composition: m.composition,
-			description: m.description,
-			colors: m.colors,
-			compatibleProductTypes: m.compatibleProductTypes,
-			status: m.status,
-			imageAssetKey: m.imageAssetKey,
-		});
+		setDraft(next);
+		setSavedSnapshot(JSON.stringify(next));
 		setMessage(null);
 	}
 
+	function selectMaterial(m: MaterialRecord) {
+		if (!creating && m.id === selectedId) return;
+		if (
+			isDirty &&
+			!window.confirm("当前材质有未保存的修改，确定放弃修改并切换吗？")
+		) {
+			return;
+		}
+		applyMaterial(m);
+	}
+
 	function startCreate() {
+		if (
+			isDirty &&
+			!window.confirm("当前材质有未保存的修改，确定放弃修改并新建吗？")
+		) {
+			return;
+		}
+		const empty = emptyDraft();
 		setCreating(true);
 		setSelectedId(null);
-		setDraft(emptyDraft());
+		setDraft(empty);
+		setSavedSnapshot(JSON.stringify(empty));
 		setMessage(null);
 	}
 
@@ -119,12 +152,12 @@ export function MaterialsPanel() {
 			if (creating || !selectedId) {
 				const { material } = await createAdminMaterial(draft);
 				await refresh();
-				selectMaterial(material);
+				applyMaterial(material);
 				setMessage("已创建材质");
 			} else {
 				const { material } = await updateAdminMaterial(selectedId, draft);
 				await refresh();
-				selectMaterial(material);
+				applyMaterial(material);
 				setMessage("已保存材质（已同步关联空白标名称）");
 			}
 		} catch (err: unknown) {
@@ -146,10 +179,12 @@ export function MaterialsPanel() {
 		try {
 			await deleteAdminMaterial(selectedId);
 			const list = await refresh();
-			if (list[0]) selectMaterial(list[0]);
+			if (list[0]) applyMaterial(list[0]);
 			else {
+				const empty = emptyDraft();
 				setSelectedId(null);
-				setDraft(emptyDraft());
+				setDraft(empty);
+				setSavedSnapshot(JSON.stringify(empty));
 			}
 			setMessage("已删除材质");
 		} catch (err: unknown) {
@@ -172,6 +207,14 @@ export function MaterialsPanel() {
 		try {
 			const { material } = await uploadAdminMaterialImage(selectedId, file);
 			setDraft((prev) => ({ ...prev, imageAssetKey: material.imageAssetKey }));
+			setSavedSnapshot((prev) => {
+				try {
+					const parsed = JSON.parse(prev) as MaterialWritableBody;
+					return JSON.stringify({ ...parsed, imageAssetKey: material.imageAssetKey });
+				} catch {
+					return prev;
+				}
+			});
 			await refresh();
 			setMessage("已上传材质底图");
 		} catch (err: unknown) {

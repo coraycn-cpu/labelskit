@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import type { ProjectListEntry } from "../../shared/design";
 import { projectStatusLabel } from "../../shared/project-status";
+import { getMyProjectIds } from "../lib/my-projects";
 import {
 	copyProject,
 	explainProjectError,
@@ -23,6 +24,7 @@ export function ProjectsHistoryPage() {
 	const [loading, setLoading] = useState(true);
 	const [error, setError] = useState<string | null>(null);
 	const [copyingId, setCopyingId] = useState<string | null>(null);
+	const [lookupId, setLookupId] = useState("");
 	const [styleCode, setStyleCode] = useState("");
 	const [composition, setComposition] = useState("");
 	const [sizeLabel, setSizeLabel] = useState("");
@@ -30,7 +32,8 @@ export function ProjectsHistoryPage() {
 
 	useEffect(() => {
 		let cancelled = false;
-		listProjects(30)
+		const ids = getMyProjectIds();
+		listProjects(ids)
 			.then((data) => {
 				if (!cancelled) setProjects(data.projects);
 			})
@@ -108,14 +111,51 @@ export function ProjectsHistoryPage() {
 		}
 	}
 
+	const trimmedLookup = lookupId.trim();
+
 	return (
 		<section className="mx-auto max-w-3xl space-y-6">
 			<div>
 				<p className="text-[length:var(--text-meta)] text-ochre">历史项目</p>
 				<h1 className="font-display text-[length:var(--text-hero)]">复购与复制</h1>
 				<p className="mt-2 text-[length:var(--text-body)] text-brown">
-					复制后生成新的 DesignProject，原项目保持不变；报价与工单将重新计算。
+					仅展示本机创建或打开过的设计项目。复制后将生成新项目，原项目保持不变，报价与工单会重新计算。
 				</p>
+			</div>
+
+			<div className="flex flex-wrap items-end gap-2 rounded-[var(--radius-sm)] border border-line bg-paper p-4">
+				<label className="min-w-[14rem] flex-1 block">
+					<span className="text-[length:var(--text-mark)] text-brown">
+						按项目单号查找（换设备时使用）
+					</span>
+					<input
+						data-project-lookup-input=""
+						className="mt-1 w-full border border-line bg-paper px-2.5 py-1.5 text-[length:var(--text-meta)] text-ink outline-none focus:border-brick"
+						value={lookupId}
+						onChange={(e) => setLookupId(e.target.value)}
+						placeholder="粘贴完整的项目单号"
+					/>
+				</label>
+				<button
+					type="button"
+					disabled={!trimmedLookup}
+					onClick={() =>
+						void navigate(`/proof/${encodeURIComponent(trimmedLookup)}`)
+					}
+					className="cursor-pointer rounded-[var(--radius-sm)] border border-brown px-3 py-1.5 text-[length:var(--text-meta)] text-brown hover:border-brick hover:text-brick disabled:cursor-not-allowed disabled:opacity-40"
+				>
+					打开确认单
+				</button>
+				<button
+					type="button"
+					disabled={!trimmedLookup}
+					onClick={() =>
+						void navigate(`/canvas?projectId=${encodeURIComponent(trimmedLookup)}`)
+					}
+					className="cursor-pointer rounded-[var(--radius-sm)] border border-ink bg-paper px-3 py-1.5 text-[length:var(--text-meta)] text-ink hover:border-brick hover:text-brick disabled:cursor-not-allowed disabled:opacity-40"
+				>
+					进画板
+				</button>
 			</div>
 
 			<div className="rounded-[var(--radius-sm)] border border-line bg-linen/20 p-4 space-y-3">
@@ -163,12 +203,12 @@ export function ProjectsHistoryPage() {
 			</div>
 
 			{loading ? <p className="text-brown">加载中…</p> : null}
-			{error ? <p className="text-ochre">{error}</p> : null}
+			{error ? <p className="text-brick">{error}</p> : null}
 
 			<ul className="divide-y divide-line border border-line">
 				{projects.length === 0 && !loading ? (
 					<li className="p-4 text-brown">
-						暂无项目。从
+						本机暂无项目记录。可从
 						<Link to="/styles" className="mx-1 underline">
 							样式库
 						</Link>
@@ -176,7 +216,7 @@ export function ProjectsHistoryPage() {
 						<Link to="/custom" className="mx-1 underline">
 							自定义开始
 						</Link>
-						创建第一个设计项目。
+						创建第一个设计项目，或用上方单号查找已有项目。
 					</li>
 				) : null}
 				{projects.map((p) => (

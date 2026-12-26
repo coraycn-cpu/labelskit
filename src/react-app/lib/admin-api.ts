@@ -41,11 +41,16 @@ const ADMIN_ERROR_ALIASES: Record<string, string> = {
 	goods_not_found: "未找到该常规商品",
 	file_required: "请选择图片文件",
 	image_required: "仅支持上传图片文件",
+	cannot_remove_published_sample_image: "已发布模板不可移除实物案例图，请先下架为草稿后再移除。",
+	published_template_invalid: "已发布模板保存失败：请核对名称、Slug、价格、MOQ、材质与可印区。",
 };
 
 export function explainAdminError(message: string): string {
 	if (message.startsWith("admin_request_failed:")) {
 		return `${ADMIN_ERROR_ALIASES.admin_request_failed}（${message.split(":")[1] ?? ""}）`;
+	}
+	if (message.startsWith("published_template_invalid:")) {
+		return `${ADMIN_ERROR_ALIASES.published_template_invalid}（${message.slice("published_template_invalid:".length)}）`;
 	}
 	return ADMIN_ERROR_ALIASES[message] ?? userFacingThrownError(message);
 }
@@ -81,7 +86,13 @@ async function json<T>(
 		headers: adminHeaders(init?.headers),
 	});
 	if (!res.ok) {
-		const body = (await res.json().catch(() => ({}))) as { error?: string };
+		const body = (await res.json().catch(() => ({}))) as {
+			error?: string;
+			errors?: string[];
+		};
+		if (body.error && Array.isArray(body.errors) && body.errors.length > 0) {
+			throw new Error(`${body.error}:${body.errors.join("；")}`);
+		}
 		throw new Error(body.error ?? `admin_request_failed:${res.status}`);
 	}
 	return res.json() as Promise<T>;
@@ -493,6 +504,12 @@ export async function uploadAdminRetailGoodImage(
 		throw new Error(body.error ?? `admin_request_failed:${res.status}`);
 	}
 	return { good: body.good! };
+}
+
+export function listAdminProjects(limit = 50): Promise<{
+	projects: import("../../shared/design").ProjectListEntry[];
+}> {
+	return json(`/api/admin/projects?limit=${encodeURIComponent(String(limit))}`);
 }
 
 export function listAdminRetailOrders(limit = 50): Promise<{

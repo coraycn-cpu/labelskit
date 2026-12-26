@@ -91,7 +91,11 @@ function draftFromSuite(
 	};
 }
 
-export function SuitesPanel() {
+export function SuitesPanel({
+	onDirtyChange,
+}: {
+	onDirtyChange?: (dirty: boolean) => void;
+}) {
 	const [suites, setSuites] = useState<StyleSuiteRecord[]>([]);
 	const [templates, setTemplates] = useState<ProductTemplateRecord[]>([]);
 	const [materials, setMaterials] = useState<MaterialRecord[]>([]);
@@ -102,6 +106,9 @@ export function SuitesPanel() {
 	const [message, setMessage] = useState<string | null>(null);
 	const [error, setError] = useState<string | null>(null);
 	const [draft, setDraft] = useState<SuiteDraft>(emptySuiteDraft());
+	const [savedSnapshot, setSavedSnapshot] = useState(() =>
+		JSON.stringify(emptySuiteDraft()),
+	);
 	const initializedRef = useRef(false);
 
 	const refresh = useCallback(async () => {
@@ -125,8 +132,10 @@ export function SuitesPanel() {
 				if (!initializedRef.current) {
 					initializedRef.current = true;
 					if (list[0]) {
+						const next = draftFromSuite(list[0], tpls);
 						setSelectedId(list[0].id);
-						setDraft(draftFromSuite(list[0], tpls));
+						setDraft(next);
+						setSavedSnapshot(JSON.stringify(next));
 					}
 				}
 			})
@@ -145,6 +154,14 @@ export function SuitesPanel() {
 		};
 	}, [refresh]);
 
+	const isDirty = Boolean(JSON.stringify(draft) !== savedSnapshot);
+
+	useEffect(() => {
+		onDirtyChange?.(isDirty);
+	}, [isDirty, onDirtyChange]);
+
+	useEffect(() => () => onDirtyChange?.(false), [onDirtyChange]);
+
 	const templatesByRole = useMemo(() => {
 		const map: Record<SuiteRole, ProductTemplateRecord[]> = {
 			main: [],
@@ -157,20 +174,44 @@ export function SuitesPanel() {
 		return map;
 	}, [templates]);
 
+	function applySuite(
+		s: StyleSuiteRecord,
+		tplList: readonly ProductTemplateRecord[] = templates,
+	) {
+		const next = draftFromSuite(s, tplList);
+		setCreating(false);
+		setSelectedId(s.id);
+		setDraft(next);
+		setSavedSnapshot(JSON.stringify(next));
+		setMessage(null);
+	}
+
 	function selectSuite(
 		s: StyleSuiteRecord,
 		tplList: readonly ProductTemplateRecord[] = templates,
 	) {
-		setCreating(false);
-		setSelectedId(s.id);
-		setDraft(draftFromSuite(s, tplList));
-		setMessage(null);
+		if (!creating && s.id === selectedId) return;
+		if (
+			isDirty &&
+			!window.confirm("当前套装有未保存的修改，确定放弃修改并切换吗？")
+		) {
+			return;
+		}
+		applySuite(s, tplList);
 	}
 
 	function startCreate() {
+		if (
+			isDirty &&
+			!window.confirm("当前套装有未保存的修改，确定放弃修改并新建吗？")
+		) {
+			return;
+		}
+		const empty = emptySuiteDraft();
 		setCreating(true);
 		setSelectedId(null);
-		setDraft(emptySuiteDraft());
+		setDraft(empty);
+		setSavedSnapshot(JSON.stringify(empty));
 		setMessage(null);
 	}
 
@@ -216,12 +257,12 @@ export function SuitesPanel() {
 			if (creating || !selected) {
 				const { suite } = await createAdminSuite(payload);
 				const next = await refresh();
-				selectSuite(suite, next.templates);
+				applySuite(suite, next.templates);
 				setMessage("已创建品牌套装");
 			} else {
 				const { suite } = await updateAdminSuite(selected.id, payload);
 				const next = await refresh();
-				selectSuite(suite, next.templates);
+				applySuite(suite, next.templates);
 				setMessage("已保存品牌套装");
 			}
 		} catch (err: unknown) {
@@ -244,10 +285,12 @@ export function SuitesPanel() {
 			await deleteAdminSuite(selected.id);
 			const next = await refresh();
 			if (next.suites[0]) {
-				selectSuite(next.suites[0], next.templates);
+				applySuite(next.suites[0], next.templates);
 			} else {
+				const empty = emptySuiteDraft();
 				setSelectedId(null);
-				setDraft(emptySuiteDraft());
+				setDraft(empty);
+				setSavedSnapshot(JSON.stringify(empty));
 			}
 			setMessage("已删除品牌套装");
 		} catch (err: unknown) {

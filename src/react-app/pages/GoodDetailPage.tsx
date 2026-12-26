@@ -3,7 +3,11 @@ import { Link, useParams } from "react-router-dom";
 import type { RetailGoodRecord } from "../../shared/retail-goods";
 import { RETAIL_GOOD_CATEGORY_LABELS } from "../../shared/retail-goods";
 import { RETAIL_ORDER_STATUS_LABELS } from "../../shared/retail-goods";
-import { formatReferencePrice } from "../lib/catalog-api";
+import { formatUsdCents } from "../lib/catalog-api";
+import {
+	loadCustomerContact,
+	saveCustomerContact,
+} from "../lib/customer-contact";
 import {
 	createRetailOrder,
 	explainRetailError,
@@ -17,8 +21,12 @@ export function GoodDetailPage() {
 	const [loading, setLoading] = useState(true);
 	const [error, setError] = useState<string | null>(null);
 	const [quantity, setQuantity] = useState(100);
-	const [contactName, setContactName] = useState("");
-	const [contactEmail, setContactEmail] = useState("");
+	const [contactName, setContactName] = useState(
+		() => loadCustomerContact().contactName,
+	);
+	const [contactEmail, setContactEmail] = useState(
+		() => loadCustomerContact().contactInfo,
+	);
 	const [note, setNote] = useState("");
 	const [submitting, setSubmitting] = useState(false);
 	const [submitError, setSubmitError] = useState<string | null>(null);
@@ -55,15 +63,25 @@ export function GoodDetailPage() {
 
 	async function handleSubmit() {
 		if (!good) return;
+		const trimmedName = contactName.trim();
+		const trimmedContact = contactEmail.trim();
+		if (!trimmedName || !trimmedContact) {
+			setSubmitError("请填写联系人与联系方式（微信 / 手机 / 邮箱）。");
+			return;
+		}
 		setSubmitting(true);
 		setSubmitError(null);
 		try {
 			const { order } = await createRetailOrder({
 				goodsId: good.id,
 				quantity,
-				contactName: contactName.trim() || undefined,
-				contactEmail: contactEmail.trim() || undefined,
+				contactName: trimmedName,
+				contactEmail: trimmedContact,
 				note: note.trim() || undefined,
+			});
+			saveCustomerContact({
+				contactName: trimmedName,
+				contactInfo: trimmedContact,
 			});
 			setOrderId(order.id);
 		} catch (e) {
@@ -127,7 +145,7 @@ export function GoodDetailPage() {
 					</p>
 					<p className="mt-3 text-[length:var(--text-meta)] text-ochre">
 						{RETAIL_GOOD_CATEGORY_LABELS[good.category]} · MOQ {good.moq} ·{" "}
-						{formatReferencePrice(good.unitPriceCents)}/件
+						{formatUsdCents(good.unitPriceCents)} / 件
 					</p>
 				</div>
 			</div>
@@ -162,13 +180,15 @@ export function GoodDetailPage() {
 							/>
 						</label>
 						<p className="text-[length:var(--text-body)] text-ink">
-							预估小计 {formatReferencePrice(lineTotal)}
+							预估小计 {formatUsdCents(lineTotal)}
 						</p>
 						<label className="block">
 							<span className="text-[length:var(--text-mark)] text-brown">
-								联系人（可选）
+								联系人 *
 							</span>
 							<input
+								required
+								placeholder="您的称呼或品牌联系人"
 								className="mt-1 w-full border border-line px-2 py-1.5"
 								value={contactName}
 								onChange={(e) => setContactName(e.target.value)}
@@ -176,10 +196,12 @@ export function GoodDetailPage() {
 						</label>
 						<label className="block">
 							<span className="text-[length:var(--text-mark)] text-brown">
-								邮箱（可选）
+								联系方式（微信 / 手机 / 邮箱）*
 							</span>
 							<input
-								type="email"
+								type="text"
+								required
+								placeholder="微信号、手机号或邮箱"
 								className="mt-1 w-full border border-line px-2 py-1.5"
 								value={contactEmail}
 								onChange={(e) => setContactEmail(e.target.value)}

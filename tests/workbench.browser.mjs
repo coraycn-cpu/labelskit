@@ -371,7 +371,30 @@ test("两端折的模板规格待核实：画布提示，工单只阻止该件�
 			},
 		}),
 	});
-	assert.equal(overrideRes.status, 200);
+	assert.equal(overrideRes.status, 400);
+	const db = await worker.getD1Database("DB");
+	const badSpec = {
+		...original.sewingSpec,
+		finishedWidthMm: 12,
+		finishedHeightMm: 50,
+		foldBackMm: 6,
+		sizePresets: [{ label: "12×50", widthMm: 12, heightMm: 50 }],
+	};
+	const prevPreset = await db
+		.prepare("SELECT id, display_size, item_params_json FROM parameter_presets WHERE template_id = ? AND is_default = 1")
+		.bind("tpl-double-end-main-minimal")
+		.first();
+	await db
+		.prepare("UPDATE product_templates SET default_size = ?, sewing_spec_json = ? WHERE id = ?")
+		.bind("12×50mm", JSON.stringify(badSpec), "tpl-double-end-main-minimal")
+		.run();
+	if (prevPreset) {
+		const prevParams = JSON.parse(prevPreset.item_params_json || "{}");
+		await db
+			.prepare("UPDATE parameter_presets SET display_size = ?, item_params_json = ? WHERE id = ?")
+			.bind("12×50mm", JSON.stringify({ ...prevParams, finishedWidthMm: 12, finishedHeightMm: 50, foldBackMm: 6 }), prevPreset.id)
+			.run();
+	}
 	const page = await newPage();
 	try {
 		const initial = await worker.dispatchFetch(`${origin}/api/projects/from-selection`, {
@@ -392,14 +415,16 @@ test("两端折的模板规格待核实：画布提示，工单只阻止该件�
 		await page.getByText("下载工厂稿 SVG 前，请在元素面板填写本洗标的实际成分。").waitFor();
 		assert.deepEqual(pageErrors, []);
 	} finally {
-		await worker.dispatchFetch(tplUrl, {
-			method: "PATCH",
-			headers: { "Content-Type": "application/json", ...adminHeaders },
-			body: JSON.stringify({
-				defaultSize: original.defaultSize,
-				sewingSpec: original.sewingSpec,
-			}),
-		});
+		await db
+			.prepare("UPDATE product_templates SET default_size = ?, sewing_spec_json = ? WHERE id = ?")
+			.bind(original.defaultSize, JSON.stringify(original.sewingSpec), "tpl-double-end-main-minimal")
+			.run();
+		if (prevPreset) {
+			await db
+				.prepare("UPDATE parameter_presets SET display_size = ?, item_params_json = ? WHERE id = ?")
+				.bind(prevPreset.display_size, prevPreset.item_params_json, prevPreset.id)
+				.run();
+		}
 		await page.close();
 	}
 });
@@ -756,6 +781,12 @@ test("快速配置单标（100件+暗底+副标+上传图+自由文字+改底色
 		const submitRes = page.waitForResponse((res) =>
 			res.request().method() === "POST" && res.url().endsWith(`/projects/${projectId}/submit`));
 		await page.getByRole("button", { name: "提交人工确认" }).click();
+		const contactForm = page.locator("[data-canvas-contact-form]");
+		if (await contactForm.isVisible().catch(() => false)) {
+			await contactForm.getByLabel("联系人").fill("林设计师");
+			await contactForm.getByLabel("联系方式").fill("wechat-lin");
+			await contactForm.getByRole("button", { name: "确认并提交" }).click();
+		}
 		assert.equal((await submitRes).status(), 200);
 		await page.getByText("已锁定报价", { exact: false }).first().waitFor();
 
@@ -888,6 +919,12 @@ test("套装与洗标场景：竖标比例、三件套比例、确认单对齐�
 		const careSubmit = page.getByRole("button", { name: "提交人工确认" });
 		assert.equal(await careSubmit.isDisabled(), false);
 		await careSubmit.click();
+		const careContactForm = page.locator("[data-canvas-contact-form]");
+		if (await careContactForm.isVisible().catch(() => false)) {
+			await careContactForm.getByLabel("联系人").fill("洗标测试员");
+			await careContactForm.getByLabel("联系方式").fill("care@test.local");
+			await careContactForm.getByRole("button", { name: "确认并提交" }).click();
+		}
 		await page.getByText("已锁定报价", { exact: false }).first().waitFor();
 
 		const careBundle = await (await worker.dispatchFetch(`${origin}/api/projects/${careProjectId}`)).json();
@@ -972,6 +1009,12 @@ test("套装与洗标场景：竖标比例、三件套比例、确认单对齐�
 		const submitDone = page.waitForResponse((res) =>
 			res.request().method() === "POST" && res.url().endsWith(`/projects/${suiteId}/submit`));
 		await suiteSubmit.click();
+		const suiteContactForm = page.locator("[data-canvas-contact-form]");
+		if (await suiteContactForm.isVisible().catch(() => false)) {
+			await suiteContactForm.getByLabel("联系人").fill("陈品牌");
+			await suiteContactForm.getByLabel("联系方式").fill("chen@brand.test");
+			await suiteContactForm.getByRole("button", { name: "确认并提交" }).click();
+		}
 		assert.equal((await submitDone).status(), 200);
 
 		await page.goto(`${origin}/proof/${suiteId}`);
@@ -1068,9 +1111,11 @@ test("browser: standalone size label, opt-in suite companions, canvas undo/redo/
 		await redoBtn.click();
 		assert.equal((await redoSaved).status(), 200);
 
-		// 4. Proof page order mode + customer note persistence
+		// 4. Proof page order mode + customer note + contact persistence
 		await page.goto(`${origin}/proof/${suiteId}`);
 		await page.locator("article").nth(2).waitFor();
+		await page.locator("[data-proof-contact-name]").fill("NORTH 联系人");
+		await page.locator("[data-proof-contact-info]").fill("13800138000");
 		await page.getByText("确认稿件直接大货", { exact: true }).click();
 		await page.locator("textarea").fill("织唛底色偏暖米白");
 		await page.locator("input[type=checkbox]").last().check();
@@ -1080,11 +1125,13 @@ test("browser: standalone size label, opt-in suite companions, canvas undo/redo/
 		assert.equal((await submitDone).status(), 200);
 		await page.locator("[data-proof-customer-note]").waitFor();
 		assert.match(await page.locator("[data-proof-customer-note]").textContent(), /织唛底色偏暖米白/);
+		assert.match(await page.locator("[data-proof-customer-contact]").textContent(), /NORTH 联系人 · 13800138000/);
 		assert.match(await page.locator("main").textContent(), /确认稿件直接大货/);
 
 		await page.reload();
 		await page.locator("[data-proof-customer-note]").waitFor();
 		assert.match(await page.locator("[data-proof-customer-note]").textContent(), /织唛底色偏暖米白/);
+		assert.match(await page.locator("[data-proof-customer-contact]").textContent(), /NORTH 联系人 · 13800138000/);
 		assert.match(await page.locator("main").textContent(), /确认稿件直接大货/);
 		assert.deepEqual(pageErrors, []);
 	} finally {
@@ -1126,9 +1173,11 @@ test("browser: quick scene links, care logo upload, history/work-order sync, and
 		assert.ok(careBundle.items[0].content.logoAssetKey || careBundle.items[0].content.canvasElements?.logoImage,
 			"expected care label uploaded logo to persist into project");
 
-		// 3. Submit via /proof/:id with orderMode + customerNote -> verify in /projects and WorkOrderPreview
+		// 3. Submit via /proof/:id with orderMode + customerNote + contact -> verify in /projects and WorkOrderPreview
 		await page.goto(`${origin}/proof/${careProjectId}`);
 		await page.locator("article").first().waitFor();
+		await page.locator("[data-proof-contact-name]").fill("洗标客户");
+		await page.locator("[data-proof-contact-info]").fill("wx-care-01");
 		await page.getByText("确认稿件直接大货", { exact: true }).click();
 		await page.locator("textarea").fill("洗标耐水洗油墨");
 		await page.locator("input[type=checkbox]").last().check();
@@ -1147,6 +1196,7 @@ test("browser: quick scene links, care logo upload, history/work-order sync, and
 		await page.locator("[data-canvas-active]").waitFor();
 		await page.getByRole("button", { name: "预览生产工单" }).click();
 		await page.getByText("下单意向：确认稿件直接大货").waitFor();
+		await page.getByText("客户联系：洗标客户 · wx-care-01").waitFor();
 		await page.getByText("客户备注：洗标耐水洗油墨").waitFor();
 
 		// 4. 390px mobile horizontal overflow check across core Phase 1 routes
@@ -1741,6 +1791,7 @@ test("browser: 视觉几何审计 — 车缝针迹与辅助线严格在标签内
 		// 5. /custom 仅通过已发布模板或上传文件建项，无自由折法/车缝位编辑入口
 		await page.goto(`${origin}/custom`);
 		await page.locator("[data-custom-template-picker]").waitFor();
+		await page.locator("[data-custom-total]").waitFor();
 		assert.equal(await page.locator("select").count(), 1, "expected only 物料类型 select on /custom template tab");
 		assert.equal(await page.getByText("折叠方式").count(), 1, "expected read-only 折叠方式 label on /custom");
 
@@ -2007,6 +2058,100 @@ test("browser: 后台空白标上传顺序、实缝与规格线稿比例一致�
 		assert.deepEqual(pageErrors, []);
 	} finally {
 		await page.close();
+	}
+});
+
+test("browser: Batch 1 privacy isolation, retail goods price/contact, custom quote, schematic Y-containment, and admin upload/textarea fixes", { timeout: 60_000 }, async () => {
+	const png1x1 = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACklEQVR4nGNgAAIAAAUAAen63NgAAAAASUVORK5CYII=", "base64");
+	const freshPage = await newPage();
+	const pageErrors = [];
+	freshPage.on("pageerror", (err) => pageErrors.push(err.message));
+	try {
+		// 1. Fresh browser session on /projects must see 0 leaked projects
+		await freshPage.goto(`${origin}/projects`);
+		await freshPage.getByText("本机暂无项目记录", { exact: false }).waitFor();
+		assert.equal(await freshPage.locator("main ul li a[href^='/proof/']").count(), 0);
+		assert.doesNotMatch((await freshPage.locator("main").textContent()) ?? "", /DesignProject/);
+		assert.ok(await freshPage.locator("[data-project-lookup-input]").isVisible());
+
+		// 2. /goods and /goods/universal-poly-bag formatting + required contact guard
+		await freshPage.goto(`${origin}/goods`);
+		await freshPage.getByText("通用OPP包装袋", { exact: true }).waitFor();
+		const goodsText = (await freshPage.locator("main").textContent()) ?? "";
+		assert.match(goodsText, /\$8\.50 \/ 件/);
+		assert.doesNotMatch(goodsText, /\/pc 起/);
+
+		await freshPage.goto(`${origin}/goods/universal-poly-bag`);
+		await freshPage.getByText("预估小计 $850.00", { exact: true }).waitFor();
+		const detailText = (await freshPage.locator("main").textContent()) ?? "";
+		assert.match(detailText, /\$8\.50 \/ 件/);
+		assert.doesNotMatch(detailText, /\/pc 起/);
+		await freshPage.getByRole("button", { name: "提交人工确认" }).click();
+		await freshPage.getByText("请填写联系人与联系方式", { exact: false }).waitFor();
+		await freshPage.getByPlaceholder("您的称呼或品牌联系人").fill("零售客户");
+		await freshPage.getByPlaceholder("微信号、手机号或邮箱").fill("wx-retail-01");
+		const orderRes = freshPage.waitForResponse((res) =>
+			res.request().method() === "POST" && res.url().endsWith("/api/retail/orders"));
+		await freshPage.getByRole("button", { name: "提交人工确认" }).click();
+		assert.equal((await orderRes).status(), 200);
+		await freshPage.getByText("已提交", { exact: true }).waitFor();
+
+		// 3. /custom hides template quote on upload tab and settles on template quote
+		await freshPage.goto(`${origin}/custom`);
+		await freshPage.locator("[data-custom-total]").waitFor();
+		const customTotal = ((await freshPage.locator("[data-custom-total]").textContent()) ?? "").trim();
+		assert.match(customTotal, /^\$\d+\.\d{2}$/);
+		await freshPage.getByRole("button", { name: "上传已有文件" }).click();
+		assert.equal(await freshPage.locator("[data-custom-total]").count(), 0);
+
+		// 4. /admin 规格线稿 SVG Y-containment (no 44px downward shift)
+		await freshPage.goto(`${origin}/admin`);
+		await freshPage.getByLabel("管理口令").fill(adminToken);
+		await freshPage.getByRole("button", { name: "进入后台" }).click();
+		await freshPage.getByRole("button", { name: "新建空白标", exact: true }).click();
+		await freshPage.getByLabel("新空白标名称").fill("线稿Y轴回归测试");
+		await freshPage.getByRole("button", { name: "确认创建", exact: true }).click();
+		await freshPage.getByText("已创建草稿空白标", { exact: true }).waitFor();
+		await freshPage.getByRole("button", { name: "规格线稿", exact: true }).click();
+		const specBodyBox = await freshPage.locator("[data-spec-label-body]").boundingBox();
+		const safeBox = await freshPage.locator("[data-spec-safe-area]").boundingBox();
+		const primaryTextBox = await freshPage.locator("[data-schematic-primary]").boundingBox();
+		assert.ok(specBodyBox && safeBox && primaryTextBox, "missing schematic boxes");
+		assertBoxStrictlyInside(primaryTextBox, safeBox, "schematic primary text inside safe area", 0, 0);
+		const safeCenterY = safeBox.y + safeBox.height / 2;
+		const textCenterY = primaryTextBox.y + primaryTextBox.height / 2;
+		assert.ok(
+			Math.abs(textCenterY - safeCenterY) < safeBox.height * 0.35,
+			`schematic text vertically shifted: textCenterY=${textCenterY}, safeCenterY=${safeCenterY}`,
+		);
+
+		// 5. /admin 产品类型规格 textarea preserves Enter newlines & trailing spaces
+		await freshPage.getByRole("button", { name: "产品类型规格", exact: true }).click();
+		const presetsArea = freshPage.locator("[data-product-type-presets-textarea]");
+		await presetsArea.waitFor();
+		await presetsArea.fill("棉 100%\nOrganic Cotton ");
+		assert.equal(await presetsArea.inputValue(), "棉 100%\nOrganic Cotton ");
+
+		// 6. /admin 常规商品 uploading an image preserves unsaved 简短说明 edits
+		freshPage.once("dialog", (dialog) => dialog.accept());
+		await freshPage.getByRole("button", { name: "常规商品", exact: true }).click();
+		await freshPage.getByText("通用OPP包装袋").first().waitFor();
+		const descBox = freshPage.getByLabel("简短说明");
+		await descBox.fill("未保存的新描述测试");
+		const uploadGoodRes = freshPage.waitForResponse((res) =>
+			res.request().method() === "POST" && res.url().includes("/api/admin/retail-goods/") && res.url().endsWith("/image"));
+		await freshPage.locator('input[type="file"]').setInputFiles({
+			name: "good-test.png",
+			mimeType: "image/png",
+			buffer: png1x1,
+		});
+		assert.equal((await uploadGoodRes).status(), 200);
+		await freshPage.getByText("已上传图片", { exact: true }).waitFor();
+		assert.equal(await descBox.inputValue(), "未保存的新描述测试");
+
+		assert.deepEqual(pageErrors, []);
+	} finally {
+		await freshPage.close();
 	}
 });
 

@@ -326,7 +326,19 @@ async function seedCatalogFromMock(db: Db): Promise<void> {
 
 	for (const suite of suiteSeed) {
 		const members = suite.materials
-			.map((mt) => styleSeed.find((s) => s.materialType === mt && s.status === "published"))
+			.map((mt) => {
+				const candidates = styleSeed.filter(
+					(s) =>
+						s.materialType === mt &&
+						s.status === "published" &&
+						!s.isPlaceholder,
+				);
+				return (
+					candidates.find((s) =>
+						s.styleTags.some((tag) => suite.styleTags.includes(tag)),
+					) ?? candidates[0]
+				);
+			})
 			.filter((x): x is (typeof styleSeed)[number] => Boolean(x));
 		await db.insert(schema.styleSuites).values({
 			id: suite.id,
@@ -494,6 +506,185 @@ async function migrateLegacyProductTypeIds(db: Db): Promise<void> {
 	legacyMigrationCheckedClean = true;
 }
 
+const SUITE_ORDER_RANK: Record<MaterialType, number> = {
+	double_end_main_label: 0,
+	single_end_main_label: 1,
+	single_end_size_label: 2,
+	single_end_care_label: 3,
+};
+
+let legacyAlignmentRepaired = false;
+
+function inferMaterialIdForLegacyTemplate(
+	defaultMaterial: string,
+	materialType: MaterialType,
+	materialsByName: Map<string, string>,
+	materialIds: Set<string>,
+): string | null {
+	const raw = defaultMaterial.trim();
+	if (raw && materialsByName.has(raw)) {
+		return materialsByName.get(raw)!;
+	}
+	const lower = raw.toLowerCase();
+	const pick = (...candidates: string[]) =>
+		candidates.find((id) => materialIds.has(id)) ?? null;
+	if (raw.includes("棉") || lower.includes("cotton")) {
+		return pick("mat-cotton-label", "mat-damask-woven");
+	}
+	if (
+		raw.includes("缎") ||
+		raw.includes("洗标带") ||
+		raw.includes("印唛") ||
+		lower.includes("satin")
+	) {
+		if (materialType === "single_end_care_label") {
+			return pick("mat-satin-care", "mat-satin-label");
+		}
+		if (materialType === "single_end_size_label") {
+			return pick("mat-narrow-satin", "mat-satin-label");
+		}
+		return pick("mat-satin-label", "mat-damask-woven");
+	}
+	if (raw.includes("再生") || raw.includes("环保") || lower.includes("recycled")) {
+		return pick("mat-recycled-poly", "mat-damask-woven");
+	}
+	if (
+		raw.includes("高密") ||
+		raw.includes("提花") ||
+		lower.includes("high-density") ||
+		lower.includes("damask")
+	) {
+		if (raw.includes("高密")) {
+			return pick("mat-high-density", "mat-damask-woven");
+		}
+		return pick("mat-damask-woven", "mat-high-density");
+	}
+	if (raw.includes("涤纶") || raw.includes("织唛") || lower.includes("poly")) {
+		return pick("mat-poly-damask", "mat-damask-woven");
+	}
+	if (materialType === "single_end_care_label") {
+		return pick("mat-satin-care", "mat-satin-label");
+	}
+	if (materialType === "single_end_size_label") {
+		return pick("mat-narrow-satin", "mat-poly-damask", "mat-damask-woven");
+	}
+	return pick("mat-high-density", "mat-damask-woven", "mat-poly-damask");
+}
+
+async function repairLegacyCatalogAlignment(db: Db): Promise<void> {
+	if (legacyAlignmentRepaired) return;
+	const [matRows, tplRows, suiteRows] = await Promise.all([
+		db.select({ id: schema.materials.id, name: schema.materials.name }).from(schema.materials).all(),
+		db.select().from(schema.productTemplates).all(),
+		db.select().from(schema.styleSuites).all(),
+	]);
+	const materialIds = new Set(matRows.map((m) => m.id));
+	const materialsByName = new Map(matRows.map((m) => [m.name.trim(), m.id]));
+
+	// A. Backfill missing materialId on non-placeholder templates
+	for (const row of tplRows) {
+		if (row.isPlaceholder || (row.materialId && row.materialId.trim())) continue;
+		const mt = migrateLegacyMaterialType(row.materialType);
+		const target = inferMaterialIdForLegacyTemplate(
+			row.defaultMaterial,
+			mt,
+			materialsByName,
+			materialIds,
+		);
+		if (target) {
+			await db
+				.update(schema.productTemplates)
+				.set({ materialId: target })
+				.where(eq(schema.productTemplates.id, row.id));
+			row.materialId = target;
+		}
+	}
+
+	// B. Repair broken suites containing placeholder members, duplicate materialTypes, or misordered members
+	const tplById = new Map(tplRows.map((t) => [t.id, t]));
+	const publishedNonPlaceholder = tplRows.filter(
+		(t) => t.status === "published" && !t.isPlaceholder,
+	);
+	for (const suite of suiteRows) {
+		const rawIds = parseJson<string[]>(suite.memberTemplateIdsJson, []);
+		const rawMaterials = parseJson<string[]>(suite.materialsJson, []).map((m) =>
+			migrateLegacyMaterialType(m),
+		);
+		const suiteTags = parseJson<string[]>(suite.styleTagsJson, []);
+		const hasPlaceholder = rawIds.some((id) => tplById.get(id)?.isPlaceholder);
+		const hasDuplicateMaterial = new Set(rawMaterials).size !== rawMaterials.length;
+		const memberTpls = rawIds
+			.map((id) => tplById.get(id))
+			.filter((t): t is NonNullable<typeof t> => Boolean(t));
+		const memberMaterials = memberTpls.map((t) =>
+			migrateLegacyMaterialType(t.materialType),
+		);
+		const hasMain = memberMaterials.some(
+			(mt) => mt === "double_end_main_label" || mt === "single_end_main_label",
+		);
+		const mainNotFirst =
+			hasMain &&
+			rawMaterials.length > 0 &&
+			rawMaterials[0] !== "double_end_main_label" &&
+			rawMaterials[0] !== "single_end_main_label";
+
+		if (!hasPlaceholder && !hasDuplicateMaterial && !mainNotFirst) {
+			continue;
+		}
+
+		const byType = new Map<MaterialType, typeof tplRows[number]>();
+		for (const member of memberTpls) {
+			if (member.isPlaceholder) continue;
+			const mt = migrateLegacyMaterialType(member.materialType);
+			let chosen = member;
+			if (hasPlaceholder && suiteTags.length > 0) {
+				const memberTags = parseJson<string[]>(member.styleTagsJson, []);
+				const matchesSuite = memberTags.some((tag) => suiteTags.includes(tag));
+				if (!matchesSuite) {
+					const better = publishedNonPlaceholder.find(
+						(cand) =>
+							migrateLegacyMaterialType(cand.materialType) === mt &&
+							parseJson<string[]>(cand.styleTagsJson, []).some((tag) =>
+								suiteTags.includes(tag),
+							),
+					);
+					if (better) chosen = better;
+				}
+			}
+			const existing = byType.get(mt);
+			if (!existing) {
+				byType.set(mt, chosen);
+			} else if (suiteTags.length > 0) {
+				const existingMatch = parseJson<string[]>(existing.styleTagsJson, []).some(
+					(tag) => suiteTags.includes(tag),
+				);
+				const chosenMatch = parseJson<string[]>(chosen.styleTagsJson, []).some(
+					(tag) => suiteTags.includes(tag),
+				);
+				if (!existingMatch && chosenMatch) byType.set(mt, chosen);
+			}
+		}
+
+		const sortedEntries = Array.from(byType.entries()).sort(
+			([mtA], [mtB]) => (SUITE_ORDER_RANK[mtA] ?? 9) - (SUITE_ORDER_RANK[mtB] ?? 9),
+		);
+		if (sortedEntries.length > 0) {
+			await db
+				.update(schema.styleSuites)
+				.set({
+					memberTemplateIdsJson: JSON.stringify(
+						sortedEntries.map(([, tpl]) => tpl.id),
+					),
+					materialsJson: JSON.stringify(sortedEntries.map(([mt]) => mt)),
+					updatedAt: new Date(),
+				})
+				.where(eq(schema.styleSuites.id, suite.id));
+		}
+	}
+
+	legacyAlignmentRepaired = true;
+}
+
 export async function ensureCatalogReady(db: Db): Promise<void> {
 	if (catalogReadyPromise) return catalogReadyPromise;
 	catalogReadyPromise = (async () => {
@@ -505,6 +696,7 @@ export async function ensureCatalogReady(db: Db): Promise<void> {
 		await seedMaterialsIfEmpty(db);
 		await seedRetailGoodsIfEmpty(db);
 		await seedCatalogFromMock(db);
+		await repairLegacyCatalogAlignment(db);
 	})().catch((err) => {
 		catalogReadyPromise = null;
 		throw err;
@@ -524,7 +716,12 @@ async function loadPublishedCatalog(db: Db): Promise<{
 				db
 					.select()
 					.from(schema.productTemplates)
-					.where(eq(schema.productTemplates.status, "published")),
+					.where(
+						and(
+							eq(schema.productTemplates.status, "published"),
+							eq(schema.productTemplates.isPlaceholder, false),
+						),
+					),
 				db
 					.select()
 					.from(schema.styleSuites)
@@ -569,7 +766,7 @@ export async function getStyleByIdOrSlug(
 			),
 		)
 		.get();
-	if (!row || row.status !== "published") return undefined;
+	if (!row || row.status !== "published" || row.isPlaceholder) return undefined;
 	return rowToStyleCard(row);
 }
 
@@ -695,6 +892,9 @@ export async function clearBlankLabelPhysicalCaseImage(
 		.where(eq(schema.productTemplates.id, templateId))
 		.get();
 	if (!row) throw new Error("template_not_found");
+	if (row.status === "published") {
+		throw new Error("cannot_remove_published_sample_image");
+	}
 	const materialType = migrateLegacyMaterialType(row.materialType);
 	const sewing = parseSewingSpec(row.sewingSpecJson, materialType, row);
 	const diagramAssetKeys = { ...sewing.diagramAssetKeys };

@@ -108,6 +108,10 @@ export function formatReferencePrice(cents: number): string {
 	return `$${(cents / 100).toFixed(2)}/pc 起`;
 }
 
+export function formatUsdCents(cents: number): string {
+	return `$${(cents / 100).toFixed(2)}`;
+}
+
 export function formatMoq(moq: number): string {
 	return `${moq} pcs 起`;
 }

@@ -9,11 +9,11 @@ import {
 } from "../../../shared/retail-goods";
 import {
 	explainAdminError,
+	listAdminProjects,
 	listAdminRetailOrders,
 	patchAdminRetailOrder,
 } from "../../lib/admin-api";
-import { formatReferencePrice } from "../../lib/catalog-api";
-import { explainProjectError, listProjects } from "../../lib/projects-api";
+import { formatUsdCents } from "../../lib/catalog-api";
 
 export function WorkOrdersPanel() {
 	const [tab, setTab] = useState<"design" | "retail">("design");
@@ -28,14 +28,14 @@ export function WorkOrdersPanel() {
 		setError(null);
 		try {
 			const [p, r] = await Promise.all([
-				listProjects(40),
+				listAdminProjects(50),
 				listAdminRetailOrders(40),
 			]);
 			setProjects(p.projects);
 			setRetailOrders(r.orders);
 		} catch (e) {
 			setError(
-				explainProjectError(e instanceof Error ? e.message : "load_failed"),
+				explainAdminError(e instanceof Error ? e.message : "admin_request_failed"),
 			);
 		} finally {
 			setLoading(false);
@@ -128,6 +128,7 @@ export function WorkOrdersPanel() {
 							<tr>
 								<th className="px-3 py-2 font-normal">项目</th>
 								<th className="px-3 py-2 font-normal">状态 / 意向</th>
+								<th className="px-3 py-2 font-normal">客户联系</th>
 								<th className="px-3 py-2 font-normal">物料数</th>
 								<th className="px-3 py-2 font-normal">更新</th>
 								<th className="px-3 py-2 font-normal">查看 / 导出</th>
@@ -136,7 +137,7 @@ export function WorkOrdersPanel() {
 						<tbody>
 							{projects.length === 0 ? (
 								<tr>
-									<td colSpan={5} className="px-3 py-4 text-brown">
+									<td colSpan={6} className="px-3 py-4 text-brown">
 										暂无设计项目。客户在画板提交后会出现于此。
 									</td>
 								</tr>
@@ -173,6 +174,20 @@ export function WorkOrdersPanel() {
 														: "先打样"}
 												</span>
 											) : null}
+										</td>
+										<td className="px-3 py-2 text-brown">
+											{p.contactName || p.contactInfo ? (
+												<>
+													<span className="block text-ink">
+														{p.contactName || "—"}
+													</span>
+													{p.contactInfo ? (
+														<span className="block">{p.contactInfo}</span>
+													) : null}
+												</>
+											) : (
+												"—"
+											)}
 										</td>
 										<td className="px-3 py-2">{p.itemCount}</td>
 										<td className="px-3 py-2 text-brown">
@@ -254,7 +269,7 @@ export function WorkOrdersPanel() {
 											) : null}
 										</td>
 										<td className="px-3 py-2">
-											{formatReferencePrice(o.totalCents)}
+											{formatUsdCents(o.totalCents)}
 										</td>
 										<td className="px-3 py-2">
 											<select
