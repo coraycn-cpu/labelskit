@@ -5,6 +5,8 @@ const ERROR_MESSAGES: Record<string, string> = {
 	invalid_style_selection: "请分别选择一款主唛、码标和洗水标",
 	invalid_style_selection_roles: "所选模板必须分别属于主唛、码标和洗水标",
 	material_type_already_in_project: "这个标种已经在项目中",
+	item_not_found: "未找到该物料",
+	cannot_remove_last_item: "项目至少需要保留 1 件物料，无法删除最后一件",
 	style_material_type_mismatch: "模板与要添加的标种不匹配",
 	item_save_conflict: "服务器稿件已有更新，当前草稿仍保留，请重试",
 	wash_label_composition_required: "请在元素面板填写洗标的实际成分后再下载工厂稿或提交人工工单；模板示例不算。",

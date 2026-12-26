@@ -305,6 +305,10 @@ export function ProductDetailPage() {
 						首页
 					</Link>
 					{" / "}
+					<Link to="/styles" className="text-brown">
+						样式库
+					</Link>
+					{" / "}
 					{breadcrumbMaterial}
 					{" / "}
 					<span className="text-ink">{detail.item.name}</span>
@@ -326,8 +330,8 @@ export function ProductDetailPage() {
 					<p className="text-brick">
 						{explainCatalogError(error)}
 					</p>
-					<Link to="/" className="text-brown">
-						返回首页样式库
+					<Link to="/styles" className="text-brown">
+						返回样式库
 					</Link>
 				</div>
 			) : null}
@@ -468,7 +472,7 @@ export function ProductDetailPage() {
 										: "进画板编辑内容"}
 								</button>
 								<Link
-									to="/"
+									to="/styles"
 									className="rounded-[var(--radius-sm)] border border-line px-4 py-2 text-brown no-underline hover:border-brown"
 								>
 									返回样式库
@@ -569,8 +573,8 @@ export function ProductDetailPage() {
 							<Link
 								to={
 									detail.item.styleTags[0]
-										? `/?style=${detail.item.styleTags[0]}&category=suite`
-										: "/?category=suite"
+										? `/styles?style=${detail.item.styleTags[0]}&category=suite`
+										: "/styles?category=suite"
 								}
 								className="rounded-[var(--radius-sm)] border border-line px-4 py-2 text-brown no-underline hover:border-brown"
 							>

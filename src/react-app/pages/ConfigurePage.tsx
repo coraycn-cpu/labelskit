@@ -101,15 +101,15 @@ const SCENES = [
 	},
 	{
 		id: "shirt",
-		label: "衬衫 / 针织",
-		materialType: "double_end_main_label" as MaterialType,
-		fold: "end_fold" as WovenFoldMethod,
-		fix: "double_end_sew" as FixMethod,
+		label: "衬衫 / 外套（单端主唛）",
+		materialType: "single_end_main_label" as MaterialType,
+		fold: "center_fold" as WovenFoldMethod,
+		fix: "top_sew" as FixMethod,
 		placement: "back_neck" as InstallPlacement,
-		w: 60,
-		h: 25,
-		foldBackMm: 5,
-		seamAllowanceMm: 3,
+		w: 35,
+		h: 40,
+		foldBackMm: 0,
+		seamAllowanceMm: 4,
 	},
 	{
 		id: "size",
@@ -591,6 +591,7 @@ export function ConfigurePage() {
 	}, [materialsLoaded, selectedTemplateDetail, matchingTemplates.length, availableMaterials]);
 
 	const effectiveMoq = selectedTemplateDetail?.detail.itemDefaults.moq ?? 100;
+	const effectiveQty = Math.max(effectiveMoq, qty);
 	const effectiveRefPriceCents =
 		selectedTemplateDetail?.detail.itemDefaults.referencePriceCents ??
 		activeMaterial.baseCents;
@@ -621,7 +622,7 @@ export function ConfigurePage() {
 			seamAllowanceMm,
 			...(isSize ? { sizePipMm } : {}),
 			moq: effectiveMoq,
-			quantity: Math.max(effectiveMoq, qty),
+			quantity: effectiveQty,
 			referencePriceCents: effectiveRefPriceCents,
 			wovenTaxonomy: taxonomy,
 			wovenSpecSummary: formatWovenSpecSummary(activeMaterial.name, taxonomy),
@@ -631,6 +632,7 @@ export function ConfigurePage() {
 			activeMaterial.name,
 			effectiveRefPriceCents,
 			effectiveMoq,
+			effectiveQty,
 			widthMm,
 			heightMm,
 			foldMethod,
@@ -640,7 +642,6 @@ export function ConfigurePage() {
 			seamAllowanceMm,
 			sizePipMm,
 			isSize,
-			qty,
 			taxonomy,
 		],
 	);
@@ -667,7 +668,7 @@ export function ConfigurePage() {
 		const params = selectedTemplateDetail
 			? {
 					...selectedTemplateDetail.detail.itemDefaults,
-					quantity: Math.max(effectiveMoq, qty),
+					quantity: effectiveQty,
 					material: activeMaterial.name,
 					materialId: activeMaterial.id,
 					paramConfirmations: confirmed,
@@ -676,7 +677,7 @@ export function ConfigurePage() {
 					...sharedItemParams,
 					paramConfirmations: confirmed,
 				});
-		const quote = computeProjectQuote([
+		const quoteItems = [
 			{
 				id: "configure-preview",
 				projectId: "configure-preview",
@@ -686,19 +687,62 @@ export function ConfigurePage() {
 				name: activeMaterial.name,
 				params,
 				content: DEFAULT_ITEM_CONTENT,
-				status: "draft",
+				status: "draft" as const,
 				sortOrder: 0,
 			},
-		]);
+		];
+		if (!isCare && !isSize && includeSuiteCompanions) {
+			const companionTypes = [
+				"single_end_size_label",
+				"single_end_care_label",
+			] as const;
+			companionTypes.forEach((cType, idx) => {
+				const tpl = catalogStyles.find((s) => s.materialType === cType);
+				const cached = tpl ? templateDetailCache[tpl.id] : undefined;
+				const companionParams = cached
+					? {
+							...cached.detail.itemDefaults,
+							quantity: effectiveQty,
+							paramConfirmations: confirmed,
+						}
+					: buildCustomItemParams(cType, {
+							quantity: effectiveQty,
+							...(tpl
+								? {
+										moq: tpl.moq,
+										referencePriceCents: tpl.referencePriceCents,
+									}
+								: {}),
+							paramConfirmations: confirmed,
+						});
+				quoteItems.push({
+					id: `configure-companion-${cType}`,
+					projectId: "configure-preview",
+					templateId: tpl?.id ?? null,
+					source: tpl ? "template" : "custom",
+					materialType: cType,
+					name: tpl?.name ?? (cType === "single_end_size_label" ? "配套码标" : "配套洗水标"),
+					params: companionParams,
+					content: DEFAULT_ITEM_CONTENT,
+					status: "draft" as const,
+					sortOrder: idx + 1,
+				});
+			});
+		}
+		const quote = computeProjectQuote(quoteItems);
 		return { quote, line: quote.itemLines[0] };
 	}, [
 		selectedTemplateDetail,
-		effectiveMoq,
-		qty,
+		effectiveQty,
 		activeMaterial.id,
 		activeMaterial.name,
 		materialType,
 		sharedItemParams,
+		isCare,
+		isSize,
+		includeSuiteCompanions,
+		catalogStyles,
+		templateDetailCache,
 	]);
 
 	const qtyTierLines = useMemo(
@@ -870,7 +914,7 @@ export function ConfigurePage() {
 
 					if (isCareImage) {
 						const imgH = Math.max(5.5, usableH * 0.16);
-						careElements.logoImage = {
+						careElements["extraIcon:logo"] = {
 							xMm: pad,
 							yMm: curY,
 							widthMm: usableW,
@@ -965,6 +1009,7 @@ export function ConfigurePage() {
 							careTextZh: { ...careFontSpec, fontSizeMm: 1.6, color: activeTheme.fg },
 							sizeLabel: { ...careFontSpec, color: activeTheme.fg },
 						},
+						...(isCareImage ? { extraIconSlotIds: ["logo"] } : {}),
 						...(careSlotIds.length > 0
 							? {
 									textSlotIds: careSlotIds,
@@ -1086,7 +1131,7 @@ export function ConfigurePage() {
 							materialType: "single_end_size_label",
 						});
 						await patchDesignItemParams(result.project.id, sizeRes.addedItemId, {
-							quantity: qty,
+							quantity: effectiveQty,
 							paramConfirmations: allConfirmed,
 						});
 						await patchDesignItemContent(result.project.id, sizeRes.addedItemId, {
@@ -1102,7 +1147,7 @@ export function ConfigurePage() {
 							materialType: "single_end_care_label",
 						});
 						await patchDesignItemParams(result.project.id, careRes.addedItemId, {
-							quantity: qty,
+							quantity: effectiveQty,
 							paramConfirmations: allConfirmed,
 						});
 						await patchDesignItemContent(result.project.id, careRes.addedItemId, {
@@ -1323,102 +1368,77 @@ export function ConfigurePage() {
 					<section className="space-y-4 rounded-[var(--radius-sm)] border border-line bg-paper p-5">
 						<div className="flex flex-wrap items-center justify-between gap-2">
 							<h2 className="text-[length:var(--text-body)] font-medium text-ink">
-								02 · 品牌标识与内容
+								{isSize ? "02 · 尺码内容与样式" : "02 · 品牌标识与内容"}
 							</h2>
-							<div className="flex rounded-[var(--radius-sm)] border border-line bg-linen p-0.5 text-[length:var(--text-mark)]">
-								<button
-									type="button"
-									onClick={() => setLogoMode("text")}
-									className={`cursor-pointer rounded-[var(--radius-sm)] px-2.5 py-1 ${
-										logoMode === "text" ? "bg-paper text-ink shadow-xs" : "text-brown"
-									}`}
-								>
-									文字 Logo
-								</button>
-								<button
-									type="button"
-									onClick={() => setLogoMode("image")}
-									className={`cursor-pointer rounded-[var(--radius-sm)] px-2.5 py-1 ${
-										logoMode === "image" ? "bg-paper text-ink shadow-xs" : "text-brown"
-									}`}
-								>
-									上传图片
-								</button>
-							</div>
+							{!isSize ? (
+								<div className="flex rounded-[var(--radius-sm)] border border-line bg-linen p-0.5 text-[length:var(--text-mark)]">
+									<button
+										type="button"
+										onClick={() => setLogoMode("text")}
+										className={`cursor-pointer rounded-[var(--radius-sm)] px-2.5 py-1 ${
+											logoMode === "text" ? "bg-paper text-ink shadow-xs" : "text-brown"
+										}`}
+									>
+										文字 Logo
+									</button>
+									<button
+										type="button"
+										onClick={() => setLogoMode("image")}
+										className={`cursor-pointer rounded-[var(--radius-sm)] px-2.5 py-1 ${
+											logoMode === "image" ? "bg-paper text-ink shadow-xs" : "text-brown"
+										}`}
+									>
+										上传图片
+									</button>
+								</div>
+							) : null}
 						</div>
 
-						<div className="grid gap-3 sm:grid-cols-2">
-							<label className="space-y-1">
-								<span className="block text-[length:var(--text-mark)] text-brown">
-									品牌名
-								</span>
-								<input
-									type="text"
-									maxLength={24}
-									value={brandName}
-									onChange={(e) => setBrandName(e.target.value)}
-									className="h-10 w-full rounded-[var(--radius-sm)] border border-line bg-white px-3 text-[length:var(--text-body)] text-ink outline-none focus:border-brick"
-								/>
-							</label>
-							<label className="space-y-1">
-								<span className="block text-[length:var(--text-mark)] text-brown">
-									副标 / 产地（可选）
-								</span>
-								<input
-									type="text"
-									maxLength={28}
-									value={subtitle}
-									onChange={(e) => setSubtitle(e.target.value)}
-									className="h-10 w-full rounded-[var(--radius-sm)] border border-line bg-white px-3 text-[length:var(--text-body)] text-ink outline-none focus:border-brick"
-								/>
-							</label>
-						</div>
-
-						{logoMode === "text" ? (
-							<div className="space-y-3 border-t border-dashed border-line pt-3">
-								<div>
-									<p className="mb-1.5 text-[length:var(--text-mark)] text-brown">
-										字体风格
+						{isSize ? (
+							<div className="space-y-3">
+								<div className="space-y-2">
+									<p className="text-[length:var(--text-mark)] text-brown">
+										选择尺码内容（进入画板后可继续调整字体与位置）
 									</p>
-									<div className="flex flex-wrap gap-1.5">
-										{FONT_STYLES.map((f) => (
+									<div className="flex flex-wrap gap-1.5" data-configure-size-picker>
+										{SIZE_OPTIONS.map((opt) => (
 											<button
-												key={f.id}
+												key={opt}
 												type="button"
-												onClick={() => setFontStyleId(f.id)}
-												className={`cursor-pointer rounded-[var(--radius-sm)] border px-2.5 py-1 text-[length:var(--text-mark)] ${
-													fontStyleId === f.id
+												onClick={() => setSizeValue(opt)}
+												className={`cursor-pointer rounded-[var(--radius-sm)] border px-3 py-1 text-[length:var(--text-mark)] font-medium transition-colors ${
+													sizeValue === opt
 														? "border-ink bg-ink text-paper"
 														: "border-line bg-white text-brown hover:border-ink"
 												}`}
 											>
-												{f.label}
+												{opt}
 											</button>
 										))}
 									</div>
 								</div>
-
-								<div className="flex flex-wrap items-center gap-4">
-									<div className="flex items-center gap-1.5">
-										<span className="text-[length:var(--text-mark)] text-brown">
-											字间距
-										</span>
-										{TRACKING_OPTIONS.map((t) => (
-											<button
-												key={t.id}
-												type="button"
-												onClick={() => setTrackingId(t.id)}
-												className={`cursor-pointer rounded-[var(--radius-sm)] border px-2 py-0.5 text-[length:var(--text-mark)] ${
-													trackingId === t.id
-														? "border-brick bg-brick/10 text-brick"
-														: "border-line bg-white text-brown"
-												}`}
-											>
-												{t.label}
-											</button>
-										))}
+								<div className="space-y-3 border-t border-dashed border-line pt-3">
+									<div>
+										<p className="mb-1.5 text-[length:var(--text-mark)] text-brown">
+											字体风格
+										</p>
+										<div className="flex flex-wrap gap-1.5">
+											{FONT_STYLES.map((f) => (
+												<button
+													key={f.id}
+													type="button"
+													onClick={() => setFontStyleId(f.id)}
+													className={`cursor-pointer rounded-[var(--radius-sm)] border px-2.5 py-1 text-[length:var(--text-mark)] ${
+														fontStyleId === f.id
+															? "border-ink bg-ink text-paper"
+															: "border-line bg-white text-brown hover:border-ink"
+													}`}
+												>
+													{f.label}
+												</button>
+											))}
+										</div>
 									</div>
-
 									<label className="inline-flex cursor-pointer items-center gap-1.5 text-[length:var(--text-mark)] text-brown">
 										<input
 											type="checkbox"
@@ -1431,58 +1451,141 @@ export function ConfigurePage() {
 								</div>
 							</div>
 						) : (
-							<div className="flex flex-wrap items-center gap-3 border-t border-dashed border-line pt-3">
-								<label className="inline-flex h-10 cursor-pointer items-center rounded-[var(--radius-sm)] border border-line bg-linen px-3 text-[length:var(--text-meta)] text-ink hover:border-brown">
-									<span>{logoDataUrl ? "更换 Logo 图片" : "选择 PNG / JPG / SVG"}</span>
-									<input
-										type="file"
-										accept="image/png,image/jpeg,image/svg+xml"
-										onChange={handleLogoUpload}
-										className="hidden"
-									/>
-								</label>
-								{logoDataUrl ? (
-									<button
-										type="button"
-										onClick={() => setLogoDataUrl(null)}
-										className="cursor-pointer text-[length:var(--text-mark)] text-brick underline"
-									>
-										移除图片
-									</button>
-								) : null}
-								<p className="text-[length:var(--text-mark)] text-brown/80">
-									{isSize
-										? "码标以尺码展示为主；如需 Logo 图请切换到主唛或洗水标。"
-										: "已选图片将随项目自动上传至画板；进入后可继续微调位置与大小。"}
-								</p>
-							</div>
-						)}
-
-						{isSize || (!isCare && includeSuiteCompanions) ? (
-							<div className="space-y-2 border-t border-dashed border-line pt-3">
-								<p className="text-[length:var(--text-mark)] text-brown">
-									{isSize
-										? "选择尺码内容（进入画板后可继续调整字体与位置）"
-										: "配套码标默认尺码"}
-								</p>
-								<div className="flex flex-wrap gap-1.5" data-configure-size-picker>
-									{SIZE_OPTIONS.map((opt) => (
-										<button
-											key={opt}
-											type="button"
-											onClick={() => setSizeValue(opt)}
-											className={`cursor-pointer rounded-[var(--radius-sm)] border px-3 py-1 text-[length:var(--text-mark)] font-medium transition-colors ${
-												sizeValue === opt
-													? "border-ink bg-ink text-paper"
-													: "border-line bg-white text-brown hover:border-ink"
-											}`}
-										>
-											{opt}
-										</button>
-									))}
+							<>
+								<div className="grid gap-3 sm:grid-cols-2">
+									<label className="space-y-1">
+										<span className="block text-[length:var(--text-mark)] text-brown">
+											品牌名
+										</span>
+										<input
+											type="text"
+											maxLength={24}
+											value={brandName}
+											onChange={(e) => setBrandName(e.target.value)}
+											className="h-10 w-full rounded-[var(--radius-sm)] border border-line bg-white px-3 text-[length:var(--text-body)] text-ink outline-none focus:border-brick"
+										/>
+									</label>
+									<label className="space-y-1">
+										<span className="block text-[length:var(--text-mark)] text-brown">
+											副标 / 产地（可选）
+										</span>
+										<input
+											type="text"
+											maxLength={28}
+											value={subtitle}
+											onChange={(e) => setSubtitle(e.target.value)}
+											className="h-10 w-full rounded-[var(--radius-sm)] border border-line bg-white px-3 text-[length:var(--text-body)] text-ink outline-none focus:border-brick"
+										/>
+									</label>
 								</div>
-							</div>
-						) : null}
+
+								{logoMode === "text" ? (
+									<div className="space-y-3 border-t border-dashed border-line pt-3">
+										<div>
+											<p className="mb-1.5 text-[length:var(--text-mark)] text-brown">
+												字体风格
+											</p>
+											<div className="flex flex-wrap gap-1.5">
+												{FONT_STYLES.map((f) => (
+													<button
+														key={f.id}
+														type="button"
+														onClick={() => setFontStyleId(f.id)}
+														className={`cursor-pointer rounded-[var(--radius-sm)] border px-2.5 py-1 text-[length:var(--text-mark)] ${
+															fontStyleId === f.id
+																? "border-ink bg-ink text-paper"
+																: "border-line bg-white text-brown hover:border-ink"
+														}`}
+													>
+														{f.label}
+													</button>
+												))}
+											</div>
+										</div>
+
+										<div className="flex flex-wrap items-center gap-4">
+											<div className="flex items-center gap-1.5">
+												<span className="text-[length:var(--text-mark)] text-brown">
+													字间距
+												</span>
+												{TRACKING_OPTIONS.map((t) => (
+													<button
+														key={t.id}
+														type="button"
+														onClick={() => setTrackingId(t.id)}
+														className={`cursor-pointer rounded-[var(--radius-sm)] border px-2 py-0.5 text-[length:var(--text-mark)] ${
+															trackingId === t.id
+																? "border-brick bg-brick/10 text-brick"
+																: "border-line bg-white text-brown"
+														}`}
+													>
+														{t.label}
+													</button>
+												))}
+											</div>
+
+											<label className="inline-flex cursor-pointer items-center gap-1.5 text-[length:var(--text-mark)] text-brown">
+												<input
+													type="checkbox"
+													checked={showFrame}
+													onChange={(e) => setShowFrame(e.target.checked)}
+													className="accent-brick"
+												/>
+												<span>加细边框</span>
+											</label>
+										</div>
+									</div>
+								) : (
+									<div className="flex flex-wrap items-center gap-3 border-t border-dashed border-line pt-3">
+										<label className="inline-flex h-10 cursor-pointer items-center rounded-[var(--radius-sm)] border border-line bg-linen px-3 text-[length:var(--text-meta)] text-ink hover:border-brown">
+											<span>{logoDataUrl ? "更换 Logo 图片" : "选择 PNG / JPG / SVG"}</span>
+											<input
+												type="file"
+												accept="image/png,image/jpeg,image/svg+xml"
+												onChange={handleLogoUpload}
+												className="hidden"
+											/>
+										</label>
+										{logoDataUrl ? (
+											<button
+												type="button"
+												onClick={() => setLogoDataUrl(null)}
+												className="cursor-pointer text-[length:var(--text-mark)] text-brick underline"
+											>
+												移除图片
+											</button>
+										) : null}
+										<p className="text-[length:var(--text-mark)] text-brown/80">
+											已选图片将随项目自动上传至画板；进入后可继续微调位置与大小。
+										</p>
+									</div>
+								)}
+
+								{!isCare && includeSuiteCompanions ? (
+									<div className="space-y-2 border-t border-dashed border-line pt-3">
+										<p className="text-[length:var(--text-mark)] text-brown">
+											配套码标默认尺码
+										</p>
+										<div className="flex flex-wrap gap-1.5" data-configure-size-picker>
+											{SIZE_OPTIONS.map((opt) => (
+												<button
+													key={opt}
+													type="button"
+													onClick={() => setSizeValue(opt)}
+													className={`cursor-pointer rounded-[var(--radius-sm)] border px-3 py-1 text-[length:var(--text-mark)] font-medium transition-colors ${
+														sizeValue === opt
+															? "border-ink bg-ink text-paper"
+															: "border-line bg-white text-brown hover:border-ink"
+													}`}
+												>
+													{opt}
+												</button>
+											))}
+										</div>
+									</div>
+								) : null}
+							</>
+						)}
 
 						{isCare ? (
 							<div className="space-y-2 border-t border-dashed border-line pt-3">
@@ -1526,7 +1629,7 @@ export function ConfigurePage() {
 						{printableTemplates.length > 0 ? (
 							<div className="space-y-1.5" data-configure-template-picker>
 								<p className="text-[length:var(--text-mark)] text-brown">
-									选择后台空白标模板（决定成品尺寸、折法与固定方式）
+									选择标准空白标模板（决定成品尺寸、折法与固定方式）
 								</p>
 								<div className="grid gap-2 sm:grid-cols-2">
 									{printableTemplates.map((entry) => {
@@ -1570,7 +1673,7 @@ export function ConfigurePage() {
 							className="space-y-1.5 rounded-[var(--radius-sm)] border border-line bg-linen/50 p-3 text-[length:var(--text-mark)]"
 						>
 							<p className="font-medium text-ink">
-								工艺规格（由后台模板锁定，只读）
+								工艺规格（由模板统一锁定，只读）
 							</p>
 							<dl className="grid gap-x-4 gap-y-1 text-brown sm:grid-cols-2">
 								<div className="flex justify-between gap-2 sm:block">
@@ -1625,7 +1728,7 @@ export function ConfigurePage() {
 								) : null}
 							</dl>
 							<p className="text-[11px] text-brown/85">
-								折位、固定方式与成品尺寸由后台空白标模板统一锁定，确保打样与大货生产严格对齐。
+								折位、固定方式与成品尺寸由标准模板统一锁定，确保打样与大货生产严格对齐。
 							</p>
 						</div>
 
@@ -1723,6 +1826,29 @@ export function ConfigurePage() {
 									</span>
 								</button>
 							))}
+						</div>
+						<div className="flex flex-wrap items-center gap-3 pt-1 text-[length:var(--text-mark)]">
+							<label className="inline-flex items-center gap-2 text-brown">
+								<span>自定义数量（pcs）</span>
+								<input
+									type="number"
+									data-configure-custom-qty=""
+									min={effectiveMoq}
+									step={50}
+									value={qty}
+									onChange={(e) => {
+										const n = Number(e.target.value);
+										if (Number.isFinite(n) && n > 0) setQty(Math.round(n));
+									}}
+									className="h-8 w-28 rounded-[var(--radius-sm)] border border-line bg-white px-2 text-[length:var(--text-meta)] tabular-nums text-ink outline-none focus:border-brick"
+								/>
+							</label>
+							<span className="text-brown/80">起订量 {effectiveMoq} pcs</span>
+							{qty < effectiveMoq ? (
+								<span className="text-ochre">
+									低于起订量，将按 {effectiveMoq} pcs 计价
+								</span>
+							) : null}
 						</div>
 						{!isCare && !isSize ? (
 							<label className="flex cursor-pointer items-start gap-2.5 rounded-[var(--radius-sm)] border border-dashed border-line bg-linen/45 px-3 py-2.5 text-[length:var(--text-mark)] text-brown hover:border-brick/60">
@@ -1925,7 +2051,7 @@ export function ConfigurePage() {
 										</p>
 										{activeMaterialTextureUrl ? (
 											<p className="text-[11px] text-brown/75">
-												底图来源：后台材料库实拍纹理
+												材质纹理示意（实拍布面）
 											</p>
 										) : null}
 									</div>
@@ -2245,23 +2371,51 @@ export function ConfigurePage() {
 						</div>
 
 						<div className="space-y-2 border-t border-line bg-white p-5">
-							<div className="flex items-baseline justify-between gap-2 text-[length:var(--text-meta)]">
-								<span className="text-brown">参考单价</span>
-								<span className="font-medium tabular-nums text-ink">
-									{formatUsd(liveQuote.line.unitCents)} / pc（阶梯 {liveQuote.line.tierLabel}）
-								</span>
-							</div>
-							<div className="flex items-baseline justify-between gap-2 text-[length:var(--text-mark)] text-brown">
-								<span>标签小计（{qty} pcs）</span>
-								<span className="tabular-nums text-ink">
-									{formatUsd(
-										liveQuote.line.subtotalCents +
-											liveQuote.line.materialSurchargeCents +
-											liveQuote.line.processSurchargeCents +
-											liveQuote.line.sewSurchargeCents,
-									)}
-								</span>
-							</div>
+							{liveQuote.quote.itemLines.length > 1 ? (
+								<>
+									<div className="flex items-baseline justify-between gap-2 text-[length:var(--text-meta)]">
+										<span className="text-brown">
+											套组物料合计（{liveQuote.quote.itemLines.length} 件 · 各 {effectiveQty} pcs，含版/打样）
+										</span>
+										<span className="font-medium tabular-nums text-ink">
+											{formatUsd(liveQuote.quote.itemsSubtotalCents)}
+										</span>
+									</div>
+									<ul className="space-y-1 text-[length:var(--text-mark)] text-brown/90">
+										{liveQuote.quote.itemLines.map((line) => (
+											<li
+												key={line.itemId}
+												className="flex items-baseline justify-between gap-2"
+											>
+												<span className="truncate">{line.name}</span>
+												<span className="shrink-0 tabular-nums text-ink">
+													{formatUsd(line.unitCents)}/pc · {formatUsd(line.lineTotalCents)}
+												</span>
+											</li>
+										))}
+									</ul>
+								</>
+							) : (
+								<>
+									<div className="flex items-baseline justify-between gap-2 text-[length:var(--text-meta)]">
+										<span className="text-brown">参考单价</span>
+										<span className="font-medium tabular-nums text-ink">
+											{formatUsd(liveQuote.line.unitCents)} / pc（阶梯 {liveQuote.line.tierLabel}）
+										</span>
+									</div>
+									<div className="flex items-baseline justify-between gap-2 text-[length:var(--text-mark)] text-brown">
+										<span>标签小计（{effectiveQty} pcs）</span>
+										<span className="tabular-nums text-ink">
+											{formatUsd(
+												liveQuote.line.subtotalCents +
+													liveQuote.line.materialSurchargeCents +
+													liveQuote.line.processSurchargeCents +
+													liveQuote.line.sewSurchargeCents,
+											)}
+										</span>
+									</div>
+								</>
+							)}
 							{liveQuote.line.materialSurchargeCents > 0 ||
 							liveQuote.line.sewSurchargeCents > 0 ? (
 								<p className="text-[length:var(--text-mark)] text-brown/80">
@@ -2279,12 +2433,37 @@ export function ConfigurePage() {
 								</p>
 							) : null}
 							<div className="flex items-baseline justify-between gap-2 text-[length:var(--text-mark)] text-brown">
-								<span>制版费 + 打样费</span>
+								<span>
+									{liveQuote.quote.itemLines.length > 1
+										? "其中制版费 + 打样费"
+										: "制版费 + 打样费"}
+								</span>
 								<span className="tabular-nums text-ink">
-									{formatUsd(liveQuote.line.plateFeeCents)} +{" "}
-									{formatUsd(liveQuote.line.sampleFeeCents)}
+									{formatUsd(
+										liveQuote.quote.itemLines.reduce(
+											(sum, l) => sum + l.plateFeeCents,
+											0,
+										),
+									)}{" "}
+									+{" "}
+									{formatUsd(
+										liveQuote.quote.itemLines.reduce(
+											(sum, l) => sum + l.sampleFeeCents,
+											0,
+										),
+									)}
 								</span>
 							</div>
+							{liveQuote.quote.fees.bundleDiscountCents > 0 ? (
+								<div className="flex items-baseline justify-between gap-2 text-[length:var(--text-mark)] text-moss">
+									<span>
+										套装折扣（{liveQuote.quote.fees.bundleDiscountPercent}%）
+									</span>
+									<span className="tabular-nums">
+										−{formatUsd(liveQuote.quote.fees.bundleDiscountCents)}
+									</span>
+								</div>
+							) : null}
 							<div className="flex items-baseline justify-between gap-2 text-[length:var(--text-mark)] text-brown">
 								<span>包装 + 合并物流</span>
 								<span className="tabular-nums text-ink">

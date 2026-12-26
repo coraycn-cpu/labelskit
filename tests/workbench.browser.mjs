@@ -1170,8 +1170,11 @@ test("browser: quick scene links, care logo upload, history/work-order sync, and
 		await page.locator("[data-canvas-active]").waitFor();
 		const careBundle = await (await worker.dispatchFetch(`${origin}/api/projects/${careProjectId}`)).json();
 		assert.equal(careBundle.items[0].materialType, "single_end_care_label");
-		assert.ok(careBundle.items[0].content.logoAssetKey || careBundle.items[0].content.canvasElements?.logoImage,
-			"expected care label uploaded logo to persist into project");
+		assert.ok(
+			careBundle.items[0].content.paramImages?.some((img) => img.paramKey === "extraIcon_logo") &&
+				careBundle.items[0].content.canvasElements?.["extraIcon:logo"],
+			"expected care label uploaded logo to persist into project",
+		);
 
 		// 3. Submit via /proof/:id with orderMode + customerNote + contact -> verify in /projects and WorkOrderPreview
 		await page.goto(`${origin}/proof/${careProjectId}`);
@@ -1471,6 +1474,7 @@ test("后台新建材质/空白标/套装/常规商品与前台全链路实时�
 
 		// 5. 验证前台 /styles：新材质筛选、新空白标、新套装均一致
 		await page.goto(`${origin}/styles`);
+		await page.locator("[data-catalog-more-filters]").click();
 		const matFilterBtn = page.getByRole("button", { name: "有机棉织带", exact: true });
 		await matFilterBtn.waitFor();
 		await matFilterBtn.click();
@@ -2154,5 +2158,168 @@ test("browser: Batch 1 privacy isolation, retail goods price/contact, custom quo
 		await freshPage.close();
 	}
 });
+
+test("browser: 批次2 预览几何包含、折叠筛选、配置器配套报价、画板移除与确认单辅助线", { timeout: 90_000 }, async () => {
+	const png1x1 = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACklEQVR4nGNgAAIAAAUAAen63NgAAAAASUVORK5CYII=", "base64");
+	const p = await newPage();
+	await p.setViewportSize({ width: 1440, height: 900 });
+	const pageErrors = [];
+	p.on("pageerror", (err) => pageErrors.push(err.message));
+
+	const parseUsd = (text) => Number((text ?? "").replace(/[^0-9.]/g, ""));
+
+	try {
+		// 1. Header nav has 我的项目 and no dead 登录; HomePage has no /api/catalog jargon
+		await p.goto(`${origin}/`);
+		await p.getByRole("link", { name: "我的项目", exact: true }).waitFor();
+		assert.equal(await p.locator("header").getByText("登录", { exact: true }).count(), 0);
+		assert.doesNotMatch((await p.locator("main").textContent()) ?? "", /\/api\/catalog/);
+
+		// 2. /styles filters collapsed, no 标种 duplicate facet, first card above the fold, swatches contained
+		await p.goto(`${origin}/styles`);
+		await p.locator('[data-swatch-label-box]').first().waitFor();
+		const moreBtn = p.locator("[data-catalog-more-filters]");
+		assert.equal(await moreBtn.getAttribute("aria-expanded"), "false");
+		assert.equal(
+			await p.locator('[aria-label="样式筛选"] p').filter({ hasText: /^标种$/ }).count(),
+			0,
+		);
+		const firstCardBox = await p.locator("main article").first().boundingBox();
+		assert.ok(firstCardBox && firstCardBox.y < 880, `first style card below fold: ${JSON.stringify(firstCardBox)}`);
+
+		const swatchCheck = await p.evaluate(() => {
+			const issues = [];
+			const boxes = document.querySelectorAll("[data-swatch-label-box]");
+			for (const box of boxes) {
+				const br = box.getBoundingClientRect();
+				const content = box.querySelector("[data-swatch-content]");
+				if (!content) continue;
+				const cr = content.getBoundingClientRect();
+				if (cr.left < br.left - 1 || cr.right > br.right + 1 || cr.top < br.top - 1 || cr.bottom > br.bottom + 1) {
+					issues.push({ kind: "content_outside", br: br.toJSON(), cr: cr.toJSON() });
+				}
+				if (content.scrollWidth > content.clientWidth + 1) {
+					issues.push({ kind: "content_scroll_overflow", sw: content.scrollWidth, cw: content.clientWidth });
+				}
+				for (const child of content.querySelectorAll("[data-face-preview], [data-preview-composition], [data-preview-care-text], [data-preview-care-symbols]")) {
+					const rr = child.getBoundingClientRect();
+					if (rr.left < br.left - 1 || rr.right > br.right + 1 || rr.top < br.top - 1 || rr.bottom > br.bottom + 1) {
+						issues.push({ kind: "child_outside", tag: child.tagName, br: br.toJSON(), rr: rr.toJSON() });
+					}
+				}
+			}
+			return { count: boxes.length, issues };
+		});
+		assert.ok(swatchCheck.count > 0, "expected swatches on /styles");
+		assert.deepEqual(swatchCheck.issues, [], JSON.stringify(swatchCheck.issues));
+
+		// 3. /products/:slug care detail page: no redundant swatch, /styles back link, crease clears content
+		const catRes = await worker.dispatchFetch(`${origin}/api/catalog`);
+		const catJson = await catRes.json();
+		const careStyle = catJson.styles.find((s) => s.materialType === "single_end_care_label");
+		assert.ok(careStyle, "expected a published care style");
+
+		await p.goto(`${origin}/products/${careStyle.slug}`);
+		await p.locator("[data-detail-preview-surface]").waitFor();
+		assert.equal(await p.locator("[data-swatch-label-box]").count(), 0);
+		assert.equal(
+			await p.getByRole("link", { name: "返回样式库" }).getAttribute("href"),
+			"/styles",
+		);
+		assert.ok((await p.locator("[data-detail-preview-surface] [data-sew-stitch]").count()) > 0);
+		assert.equal(await p.locator("[data-detail-preview-surface] [data-sew-guide-zone]").count(), 0);
+
+		await p.locator("[data-detail-toggle-sew-guides]").click();
+		const detailSurfaceBox = await p.locator("[data-detail-preview-surface]").boundingBox();
+		const detailZoneBox = await p.locator("[data-detail-preview-surface] [data-sew-guide-zone]").first().boundingBox();
+		assert.ok(detailSurfaceBox && detailZoneBox);
+		assertBoxStrictlyInside(detailZoneBox, detailSurfaceBox, "detail seam zone inside surface", 0, 0);
+
+		await p.getByRole("button", { name: "规格线稿", exact: true }).click();
+		const creaseLine = p.locator('[data-detail-fold-line="center_crease"]');
+		await creaseLine.waitFor({ state: "attached" });
+		const foldSurfaceBox = await p.locator("[data-detail-preview-surface]").boundingBox();
+		const foldSafeBox = await p.locator("[data-detail-safe-area]").boundingBox();
+		const foldContentBox = await p.locator("[data-detail-face-content]").boundingBox();
+		const creaseBox = await creaseLine.evaluate((el) => el.getBoundingClientRect().toJSON());
+		assert.ok(foldSurfaceBox && foldSafeBox && foldContentBox && creaseBox);
+		assertBoxStrictlyInside(foldSafeBox, foldSurfaceBox, "detail safe area inside surface", 0, 0);
+		assertBoxStrictlyInside(foldContentBox, foldSurfaceBox, "detail face content inside surface", 0, 0);
+		assert.ok(
+			foldContentBox.y + foldContentBox.height <= creaseBox.top + 1,
+			`care face content crosses center crease: contentBottom=${foldContentBox.y + foldContentBox.height}, creaseTop=${creaseBox.top}`,
+		);
+
+		// 4. /configure scenes, companion quote parity, custom qty, canvas specs & item removal
+		await p.goto(`${origin}/configure`);
+		await p.locator("[data-configure-total]").waitFor();
+		await p.getByRole("button", { name: "衬衫 / 外套（单端主唛）" }).click();
+		await p.locator("[data-configure-locked-specs]").getByText("中心折").waitFor();
+		await p.locator("[data-configure-locked-specs]").getByText("上端缝").waitFor();
+
+		await p.getByRole("button", { name: "码标 / 领口·侧缝" }).click();
+		await p.locator("[data-configure-size-picker]").waitFor();
+		assert.equal(await p.getByLabel("品牌名").count(), 0);
+
+		await p.getByRole("button", { name: "T恤 / 卫衣" }).click();
+		await p.locator("[data-configure-total]").waitFor();
+		const singleTotal = parseUsd(await p.locator("[data-configure-total]").textContent());
+		await p.locator("[data-configure-include-suite]").check();
+		await p.waitForFunction((prev) => {
+			const el = document.querySelector("[data-configure-total]");
+			return el && Number((el.textContent || "").replace(/[^0-9.]/g, "")) > prev;
+		}, singleTotal);
+		await p.locator("[data-configure-custom-qty]").fill("600");
+		await p.getByRole("button", { name: "保存并进入设计稿确认 →" }).click();
+		await p.waitForURL(/\/canvas\?projectId=/);
+		await p.locator("[data-remove-item]").first().waitFor();
+		assert.equal(await p.locator("[data-remove-item]").count(), 3);
+
+		// Check Canvas specs drawer read-only lead time & MOQ min
+		await p.getByRole("button", { name: "规格", exact: true }).click();
+		await p.locator("[data-specs-leadtime-readonly]").waitFor();
+		const qtyMin = Number(await p.locator('fieldset input[type="number"]').first().getAttribute("min"));
+		assert.ok(qtyMin >= 50, `expected quantity min >= moq, got ${qtyMin}`);
+
+		// Remove one companion item and verify persistence across reload
+		await p.locator("[data-remove-item]").nth(1).click();
+		await p.locator("[data-confirm-remove-item]").click();
+		await p.waitForFunction(() => document.querySelectorAll("[data-remove-item]").length === 2);
+		await p.reload();
+		await p.locator("[data-remove-item]").first().waitFor();
+		assert.equal(await p.locator("[data-remove-item]").count(), 2);
+
+		// 5. /configure?scene=care with uploaded Logo -> /proof/:projectId
+		await p.goto(`${origin}/configure?scene=care`);
+		await p.locator("[data-configure-total]").waitFor();
+		await p.getByRole("button", { name: "上传图片", exact: true }).click();
+		await p.locator('input[type="file"]').setInputFiles({
+			name: "care-logo.png",
+			mimeType: "image/png",
+			buffer: png1x1,
+		});
+		await p.getByRole("button", { name: "保存并进入设计稿确认 →" }).click();
+		await p.waitForURL(/\/canvas\?projectId=/);
+		await p.getByRole("link", { name: "客户确认单" }).click();
+		await p.waitForURL(/\/proof\//);
+		await p.locator("[data-proof-care-logo]").waitFor();
+		const proofCard = p.locator("[data-proof-label-card]").first();
+		assert.ok((await proofCard.locator("[data-sew-stitch]").count()) > 0);
+		assert.equal(await proofCard.locator("[data-sew-guide-zone]").count(), 0);
+		await p.locator("[data-proof-toggle-sew-guides]").click();
+		const proofCardBox = await proofCard.boundingBox();
+		const proofZoneBox = await proofCard.locator("[data-sew-guide-zone]").first().boundingBox();
+		assert.ok(proofCardBox && proofZoneBox);
+		assertBoxStrictlyInside(proofZoneBox, proofCardBox, "proof seam zone inside label card", 0, 0);
+		const proofText = (await p.locator("main").textContent()) ?? "";
+		assert.match(proofText, /版费/);
+		assert.match(proofText, /打样/);
+
+		assert.deepEqual(pageErrors, []);
+	} finally {
+		await p.close();
+	}
+});
+
 
 

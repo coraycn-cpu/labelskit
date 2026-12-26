@@ -186,6 +186,18 @@ export function SwatchPreview({
 	const boxW = Math.round(widthMm * scale * 10) / 10;
 	const boxH = Math.round(heightMm * scale * 10) / 10;
 
+	const isNarrow = boxW < 84;
+	const stitchTopPx = sewGeom.stitchLines.some((l) => l.side === "top")
+		? Math.ceil(sewGeom.stitchInsetMm * scale) + 3
+		: 0;
+	const stitchSidePx = sewGeom.stitchLines.some(
+		(l) => l.side === "left" || l.side === "right",
+	)
+		? Math.ceil(sewGeom.stitchInsetMm * scale) + 3
+		: 0;
+	const padTop = Math.max(isNarrow ? 4 : 6, stitchTopPx);
+	const padSide = Math.max(isNarrow ? 4 : 10, stitchSidePx);
+
 	return (
 		<div
 			className={`relative flex h-40 items-center justify-center overflow-hidden border-b border-line p-4 ${backdropTone[preview.tone]}`}
@@ -197,8 +209,15 @@ export function SwatchPreview({
 			) : null}
 			<div
 				data-swatch-label-box=""
-				className={`relative isolate flex items-center justify-center overflow-hidden border px-2.5 py-1.5 text-center ${surface}`}
-				style={{ width: boxW, height: boxH }}
+				className={`relative isolate flex items-center justify-center overflow-hidden border text-center ${surface}`}
+				style={{
+					width: boxW,
+					height: boxH,
+					paddingTop: padTop,
+					paddingBottom: isNarrow ? 4 : 6,
+					paddingLeft: padSide,
+					paddingRight: padSide,
+				}}
 			>
 				<TextureLayer url={materialTextureUrl} dark={dark} />
 				<SewGuideOverlaySvg
@@ -211,14 +230,18 @@ export function SwatchPreview({
 					showSeamGuides={false}
 					zIndexClass="z-10"
 				/>
-				<div className="relative z-20 flex max-h-full max-w-full flex-col items-center justify-center overflow-hidden">
+				<div
+					data-swatch-content=""
+					className="relative z-20 flex h-full w-full max-h-full max-w-full flex-col items-center justify-center overflow-hidden"
+				>
 					<LabelFacePreviewDisplay
 						materialType={kind}
 						face={resolvedFace}
 						dense={
 							kind === "single_end_care_label" ||
 							kind === "single_end_size_label" ||
-							boxH < 56
+							boxH < 56 ||
+							isNarrow
 						}
 					/>
 				</div>

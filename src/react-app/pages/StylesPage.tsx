@@ -338,8 +338,7 @@ export function StylesPage() {
 
 				{error ? (
 					<p className="border border-brick/40 bg-paper p-6 text-[length:var(--text-body)] text-brick">
-						样式库加载失败：{explainCatalogError(error)}。请确认 API{" "}
-						`/api/catalog` 可用。
+						样式库加载失败：{explainCatalogError(error)}。请刷新页面或稍后重试。
 					</p>
 				) : null}
 

@@ -150,5 +150,28 @@ export function useWorkbenchProject(projectId: string, initialBundle: ProjectBun
 		queue.retry();
 	}
 
-	return { bundle, bundleRef, update, edit, upload, queue, editKey, retry, hasConflict: conflicts.size > 0 };
+	const discardItem = useCallback(
+		(itemId: string) => {
+			for (const field of ["params", "content"] as const) {
+				const key = editKey(itemId, field);
+				queue.discard(key);
+				versions.delete(key);
+				conflicts.delete(key);
+			}
+		},
+		[conflicts, queue, versions],
+	);
+
+	return {
+		bundle,
+		bundleRef,
+		update,
+		edit,
+		upload,
+		queue,
+		editKey,
+		retry,
+		discardItem,
+		hasConflict: conflicts.size > 0,
+	};
 }

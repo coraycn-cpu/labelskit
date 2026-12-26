@@ -512,3 +512,39 @@ test("不同字段独立原子保存，迟到的旧版本不能覆盖新稿", as
 	assert.ok(!("_workbenchWriteId" in final.items[0].params));
 	assert.ok(!("_workbenchWriteId" in final.items[0].content));
 });
+
+test("DELETE /api/projects/:projectId/items/:itemId 支持移除配套物料并保护最后一件", async () => {
+	const { data: created } = await request("projects/from-detail", { sourceStyleId: singleMain });
+	assert.equal(created.project?.id ? 201 : 500, 201);
+	const projectPath = `projects/${created.project.id}`;
+	const added = await request(`${projectPath}/items`, {
+		materialType: "single_end_size_label",
+		styleId: size,
+	});
+	assert.equal(added.status, 201);
+	assert.equal(added.data.items.length, 2);
+
+	const del = async (itemId) => {
+		const res = await worker.dispatchFetch(`http://local.test/api/${projectPath}/items/${itemId}`, {
+			method: "DELETE",
+		});
+		return { status: res.status, data: await res.json() };
+	};
+
+	const missing = await del("non-existent-id");
+	assert.equal(missing.status, 404);
+	assert.equal(missing.data.error, "item_not_found");
+
+	const removed = await del(added.data.addedItemId);
+	assert.equal(removed.status, 200);
+	assert.equal(removed.data.items.length, 1);
+
+	const lastId = removed.data.items[0].id;
+	const blocked = await del(lastId);
+	assert.equal(blocked.status, 400);
+	assert.equal(blocked.data.error, "cannot_remove_last_item");
+
+	const after = await request(projectPath);
+	assert.equal(after.data.items.length, 1);
+	assert.equal(after.data.items[0].id, lastId);
+});

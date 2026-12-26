@@ -8,6 +8,7 @@ import {
 import { templateItemContent } from "../src/shared/item-content";
 import { SUITE_ROLE_LABELS } from "../src/shared/suite-roles";
 import { LABEL_KIND_LABELS } from "../src/shared/woven-taxonomy";
+import { rowToSuiteCard } from "../src/worker/catalog/store";
 
 describe("admin-frontend data alignment", () => {
 	test("SUITE_ROLE_LABELS matches LABEL_KIND_LABELS", () => {
@@ -57,5 +58,34 @@ describe("admin-frontend data alignment", () => {
 		);
 		expect(paperContent.canvasVisual?.baseColor).toBe("#f5f2eb");
 		expect(paperContent.companyPresetContent?.textStyles?.logoText?.color).toBe("#252422");
+	});
+
+	test("rowToSuiteCard strips stale hangtag subtitle when materials omit hangtag", () => {
+		const now = new Date();
+		const card = rowToSuiteCard({
+			id: "suite-cotton",
+			slug: "cotton-suite",
+			name: "棉麻自然风套装",
+			styleTagsJson: '["natural"]',
+			garmentTypesJson: '["tee"]',
+			previewJson: JSON.stringify({
+				brandMark: "LINEN",
+				subtitle: "主唛 + 码标 + 洗水标 + 吊牌",
+				tone: "linen",
+			}),
+			materialsJson: JSON.stringify([
+				"double_end_main_label",
+				"single_end_size_label",
+				"single_end_care_label",
+			]),
+			moq: 100,
+			referencePriceLabel: "套装参考",
+			referencePriceCents: 68,
+			status: "published",
+			sortOrder: 0,
+			createdAt: now,
+			updatedAt: now,
+		});
+		expect(card.preview.subtitle).toBe("主唛 + 码标 + 洗水标");
 	});
 });

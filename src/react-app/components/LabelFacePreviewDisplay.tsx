@@ -26,15 +26,16 @@ export function LabelFacePreviewDisplay({
 	schematicMarkPx = 9,
 	schematicMetaPx = 7,
 }: LabelFacePreviewDisplayProps) {
+	const compactDense = dense && !schematic;
 	const markClass = schematic
 		? "font-display tracking-[0.06em] leading-tight whitespace-nowrap"
-		: dense
-			? "font-display text-xs tracking-wide"
+		: compactDense
+			? "font-display text-[10px] leading-tight tracking-wide max-w-full truncate"
 			: "font-display text-sm tracking-[0.08em]";
 	const metaClass = schematic
 		? "leading-snug text-ink"
-		: dense
-			? "text-[length:var(--text-mark)]"
+		: compactDense
+			? "text-[8.5px] leading-[1.2] max-w-full"
 			: "text-[10px] leading-snug";
 	const markStyle = schematic
 		? { fontSize: schematicMarkPx, maxWidth: "100%" as const }
@@ -47,17 +48,20 @@ export function LabelFacePreviewDisplay({
 
 	if (materialType === "single_end_care_label") {
 		const symbols = face.careSymbols ?? [];
+		const shownSymbols = compactDense ? symbols.slice(0, 4) : symbols;
 		const careLines = (face.careTextZh ?? "")
 			.split("\n")
 			.map((line) => line.trim())
 			.filter(Boolean)
-			.slice(0, dense ? 3 : 6);
+			.slice(0, schematic ? 3 : compactDense ? 1 : 6);
 		return (
 			<div
 				className={
 					schematic
 						? schematicRoot
-						: `flex flex-col items-center gap-1 text-center ${className}`
+						: compactDense
+							? `flex w-full max-w-full flex-col items-center gap-0.5 overflow-hidden text-center ${className}`
+							: `flex w-full max-w-full flex-col items-center gap-1 overflow-hidden text-center ${className}`
 				}
 				data-face-preview="care"
 			>
@@ -68,7 +72,7 @@ export function LabelFacePreviewDisplay({
 				) : null}
 				{face.composition ? (
 					<span
-						className={`${metaClass} ${schematic ? "line-clamp-2" : dense ? "line-clamp-2" : ""}`}
+						className={`${metaClass} ${schematic ? "line-clamp-2" : compactDense ? "max-w-full truncate" : ""}`}
 						style={metaStyle}
 						data-preview-composition=""
 					>
@@ -77,19 +81,19 @@ export function LabelFacePreviewDisplay({
 				) : null}
 				{careLines.length > 0 ? (
 					<div
-						className={`${metaClass} ${schematic ? "text-brown line-clamp-2" : dense ? "opacity-80 line-clamp-2" : "opacity-80 whitespace-pre-line"}`}
+						className={`${metaClass} ${schematic ? "text-brown line-clamp-2" : compactDense ? "max-w-full truncate opacity-80" : "opacity-80 whitespace-pre-line"}`}
 						style={metaStyle}
 						data-preview-care-text=""
 					>
-						{schematic || dense ? careLines.join(" · ") : careLines.join("\n")}
+						{schematic || compactDense ? careLines.join(" · ") : careLines.join("\n")}
 					</div>
 				) : null}
-				{symbols.length > 0 ? (
+				{shownSymbols.length > 0 ? (
 					<div
-						className={`mt-0.5 flex flex-wrap items-center justify-center gap-0.5 border-t border-dashed border-current/25 pt-0.5 ${schematic ? "max-w-full" : ""}`}
+						className={`mt-0.5 flex flex-wrap items-center justify-center gap-0.5 border-t border-dashed border-current/25 pt-0.5 ${schematic || compactDense ? "max-w-full overflow-hidden" : ""}`}
 						data-preview-care-symbols=""
 					>
-						{symbols.map((id) => {
+						{shownSymbols.map((id) => {
 							const presetId = presetIconIdForCareSymbol(id);
 							return presetId ? (
 								<span
@@ -97,7 +101,9 @@ export function LabelFacePreviewDisplay({
 									className={
 										schematic
 											? "inline-flex h-3.5 w-3.5 shrink-0 items-center justify-center"
-											: "inline-flex h-5 w-5 shrink-0 items-center justify-center"
+											: compactDense
+												? "inline-flex h-2.5 w-2.5 shrink-0 items-center justify-center"
+												: "inline-flex h-4 w-4 shrink-0 items-center justify-center"
 									}
 									title={findCareSymbolDefinition(id)?.label ?? id}
 								>
@@ -120,16 +126,19 @@ export function LabelFacePreviewDisplay({
 				className={
 					schematic
 						? schematicRoot
-						: `flex flex-col items-center text-center ${className}`
+						: `flex w-full max-w-full flex-col items-center overflow-hidden text-center ${className}`
 				}
 				data-face-preview="size"
 			>
-				<span className={`${markClass} leading-none`} style={markStyle}>
+				<span
+					className={`${markClass} leading-none ${compactDense ? "max-w-full truncate" : ""}`}
+					style={markStyle}
+				>
 					{face.sizeLabel ?? face.logoText}
 				</span>
 				{face.subtitle ? (
 					<span
-						className={`mt-0.5 ${metaClass} ${schematic ? "text-brown" : ""} opacity-75`}
+						className={`mt-0.5 ${metaClass} ${schematic ? "text-brown" : ""} ${compactDense ? "max-w-full truncate" : ""} opacity-75`}
 						style={metaStyle}
 					>
 						{face.subtitle}
@@ -144,16 +153,19 @@ export function LabelFacePreviewDisplay({
 			className={
 				schematic
 					? schematicRoot
-					: `flex flex-col items-center text-center ${className}`
+					: `flex w-full max-w-full flex-col items-center overflow-hidden text-center ${className}`
 			}
 			data-face-preview="main"
 		>
-			<span className={`${markClass} block`} style={markStyle}>
+			<span
+				className={`${markClass} block ${compactDense ? "max-w-full truncate" : ""}`}
+				style={markStyle}
+			>
 				{face.logoText}
 			</span>
 			{face.subtitle ? (
 				<span
-					className={`mt-0.5 block ${metaClass} ${schematic ? "text-brown" : ""} opacity-75`}
+					className={`mt-0.5 block ${metaClass} ${schematic ? "text-brown" : ""} ${compactDense ? "max-w-full truncate" : ""} opacity-75`}
 					style={metaStyle}
 				>
 					{face.subtitle}

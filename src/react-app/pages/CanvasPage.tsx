@@ -68,7 +68,7 @@ export function CanvasPage() {
 					请从商品详情页进入画板，或附带 <code>projectId</code>{" "}
 					查询参数。
 				</p>
-				<Link to="/" className="text-brown">
+				<Link to="/styles" className="text-brown">
 					返回样式库
 				</Link>
 			</div>
@@ -90,7 +90,7 @@ export function CanvasPage() {
 					无法加载项目：
 					{error ? explainProjectError(error) : "未知错误"}
 				</p>
-				<Link to="/" className="text-brown">
+				<Link to="/styles" className="text-brown">
 					返回样式库
 				</Link>
 			</div>

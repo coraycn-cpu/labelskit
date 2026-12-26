@@ -38,7 +38,6 @@ export function ProductParamFields({
 	onChange,
 }: ProductParamFieldsProps) {
 	const spec = getProductTypeSpec(materialType);
-	const formStats = spec.params.filter((p) => p.editSurface === "form");
 
 	function patch(partial: Partial<ProductParamDraft>) {
 		onChange({ ...draft, ...partial });
@@ -50,7 +49,7 @@ export function ProductParamFields({
 		<div className="space-y-4">
 			<fieldset className="space-y-2 border-0 p-0">
 				<legend className="text-[length:var(--text-mark)] text-brown">
-					空白标规格（由后台模板锁定，确保与大货生产一致）
+					标准规格（由模板统一锁定，确保打样与大货一致）
 				</legend>
 				<p className="text-[length:var(--text-meta)] text-brown/90">
 					{spec.summary}
@@ -99,28 +98,26 @@ export function ProductParamFields({
 
 			<fieldset className="space-y-2 border-0 p-0">
 				<legend className="text-[length:var(--text-mark)] text-brown">
-					必须表单（共 {formStats.length} 项中的下单项）
+					下单数量与交期
 				</legend>
-				<div>
-					<dt className="text-[length:var(--text-mark)] text-brown">数量</dt>
-					<dd>
-						<input
-							type="number"
-							min={itemDefaults.moq}
-							step={10}
-							className="mt-0.5 w-full border border-line bg-paper px-2 py-1 text-ink"
-							value={draft.quantity}
-							onChange={(e) =>
-								patch({
-									quantity: Math.max(
-										itemDefaults.moq,
-										Number(e.target.value) || itemDefaults.moq,
-									),
-								})
-							}
-						/>
-					</dd>
-				</div>
+				<label className="block">
+					<span className="text-[length:var(--text-mark)] text-brown">数量</span>
+					<input
+						type="number"
+						min={itemDefaults.moq}
+						step={10}
+						className="mt-0.5 w-full border border-line bg-paper px-2 py-1 text-ink"
+						value={draft.quantity}
+						onChange={(e) =>
+							patch({
+								quantity: Math.max(
+									itemDefaults.moq,
+									Number(e.target.value) || itemDefaults.moq,
+								),
+							})
+						}
+					/>
+				</label>
 				{showLanguages ? (
 					<label className="block">
 						<span className="text-[length:var(--text-mark)] text-brown">
@@ -138,12 +135,10 @@ export function ProductParamFields({
 						</span>
 					</label>
 				) : null}
-				<div>
-					<dt className="text-[length:var(--text-mark)] text-brown">
-						参考交期
-					</dt>
+				<dl className="flex items-baseline justify-between gap-2 text-[length:var(--text-meta)]">
+					<dt className="text-brown">参考交期</dt>
 					<dd className="text-ink">{extras.leadTimeLabel}</dd>
-				</div>
+				</dl>
 			</fieldset>
 		</div>
 	);
